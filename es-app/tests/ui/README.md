@@ -248,8 +248,10 @@ The runner owns the write end of the readiness pipe and passes it as `NITROPIE_R
 each launch it asserts that the pipe carried exactly `READY <nonce> chooser\n` and nothing else.
 The chooser draws its focus graphically, so the UI test driver adds one scene line,
 `chooser focus=<index> entries=<name>|<name>|...`, read from the chooser controller and rendered
-nowhere. `chooser-boot` drives the keyboard path through the default mapping (no `es_input.xml`
-is staged; controller scenarios arrive after the appliance provisions the mapping seed).
+nowhere. `chooser-boot` drives the keyboard path through the default mapping. No `es_input.xml`
+is staged: ES-DE applies its default keyboard mapping, and when no `es_input.xml` exists it also
+applies its default SDL controller mapping, so controller navigation needs no mapping seed and
+the controller scenarios exercise the same default path as the appliance.
 
 `exitStatus` replaces the default 0 status comparison; a chooser selection exits 42 and uses
 `expect-exit` in its script. `request` checks the switch request: `{"expect": "absent"}` requires
@@ -274,7 +276,16 @@ focus from last-profile), `chooser-navigate` (single-row clamping and inert vert
 `chooser-rows` (six entries, rows of four, column clamping), `chooser-select` (accept, exit 42,
 whole request bytes, a second accept after a move must not rewrite it), `chooser-no-escape`
 (back/start/X/Y/Back and idle frames leave the screen unchanged) and
-`chooser-unresolved-selectable` (the placeholder entry is selectable).
+`chooser-unresolved-selectable` (the placeholder entry is selectable). The controller-path
+scenarios use the same fixture and the UI driver's virtual controller with ES-DE's default
+mapping: `chooser-controller-navigate` (D-pad clamping), `chooser-controller-select` (A, exit
+42, whole request bytes, a second A after a D-pad move must not rewrite it) and
+`chooser-controller-no-escape` (B, Start, Back/Select, X, Y and both shoulders are inert and the
+screen is unchanged after 300 idle frames). Their `logPresent` check requires
+`Added controller with default configuration`, proving the path under test. These scenarios
+stage a minimal `es_settings.xml` with `InputDeviceNotifications=false` so the device-added
+popup cannot perturb the scene; no `es_input.xml` is staged, and the runner asserts it stays
+absent.
 
 A `chooser.notice` block stages `R/session-notice.json` with a `kind`, an optional `profileId`
 (a fixture slug or a canonical UUIDv4) and an optional `message`; `chooser.invalidNotice` writes

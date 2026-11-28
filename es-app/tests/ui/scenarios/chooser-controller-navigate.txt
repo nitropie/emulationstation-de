@@ -1,0 +1,37 @@
+# The virtual controller is added with ES-DE's default mapping (no es_input.xml), so the D-pad
+# follows the same rules as the keyboard arrows: clamps at the row edges and no wrapping.
+wait-text "SELECT PROFILE" 300
+wait-text "chooser focus=1 entries=David|Dolly|Unresolved profile" 300
+capture start
+
+controller left down
+controller left up
+wait-text "chooser focus=0 entries=David|Dolly|Unresolved profile" 60
+
+controller left down
+controller left up
+wait-frames 3
+assert-text "chooser focus=0 entries=David|Dolly|Unresolved profile"
+
+controller right down
+controller right up
+wait-text "chooser focus=1 entries=David|Dolly|Unresolved profile" 60
+controller right down
+controller right up
+wait-text "chooser focus=2 entries=David|Dolly|Unresolved profile" 60
+controller right down
+controller right up
+wait-frames 3
+assert-text "chooser focus=2 entries=David|Dolly|Unresolved profile"
+
+controller up down
+controller up up
+wait-frames 3
+assert-text "chooser focus=2 entries=David|Dolly|Unresolved profile"
+controller down down
+controller down up
+wait-frames 3
+assert-text "chooser focus=2 entries=David|Dolly|Unresolved profile"
+
+capture end
+quit

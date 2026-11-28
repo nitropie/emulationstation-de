@@ -277,6 +277,24 @@ def stage_chooser(fixture_root, run_dir, chooser, nonce):
     home = os.path.join(session_root, "chooser-home")
     os.makedirs(home)
 
+    # A scenario may stage a minimal es_settings.xml under the chooser HOME. The controller
+    # scenarios disable the input-device notification popup so the scene stays deterministic.
+    settings = chooser.get("settings", {})
+    if settings:
+        if not isinstance(settings, dict):
+            fail("chooser.settings must be an object of boolean settings")
+        settings_dir = os.path.join(home, "ES-DE", "settings")
+        os.makedirs(settings_dir, exist_ok=True)
+        with open(os.path.join(settings_dir, "es_settings.xml"), "w", encoding="utf-8") as handle:
+            handle.write('<?xml version="1.0" encoding="UTF-8"?>\n<settings>\n')
+            for name, value in sorted(settings.items()):
+                if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9]+", name):
+                    fail(f"chooser.settings has an invalid name {name!r}")
+                if not isinstance(value, bool):
+                    fail(f"chooser.settings[{name!r}] must be a boolean")
+                handle.write(f'    <bool name="{name}" value="{str(value).lower()}" />\n')
+            handle.write("</settings>\n")
+
     # A scenario may add profiles by display name, so the six-entry row variant reuses this
     # fixture instead of copying it. The generated ids are canonical lowercase UUIDv4 values.
     extra = chooser.get("extraProfiles", [])

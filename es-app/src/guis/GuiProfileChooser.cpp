@@ -259,7 +259,7 @@ bool GuiProfileChooser::input(InputConfig* config, Input input)
         action = ProfileChooser::Controller::Action::Cancel;
     else if (config->isMappedTo("start", input))
         action = ProfileChooser::Controller::Action::Start;
-    else if (config->isMappedTo("select", input))
+    else if (config->isMappedTo("select", input) || config->isMappedTo("back", input))
         action = ProfileChooser::Controller::Action::Select;
     else
         return false;

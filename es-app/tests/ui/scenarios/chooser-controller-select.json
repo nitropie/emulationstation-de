@@ -1,0 +1,22 @@
+{
+  "runs": 2,
+  "chooser": {
+    "fixture": "chooser-boot",
+    "lastProfile": "dolly",
+    "settings": {
+      "InputDeviceNotifications": false
+    }
+  },
+  "launch": [
+    "chooser-controller-select.txt"
+  ],
+  "exitStatus": 42,
+  "request": {
+    "expect": "bytes",
+    "golden": "switch-request-david.golden.json"
+  },
+  "unchanged": true,
+  "logPresent": [
+    "Added controller with default configuration"
+  ]
+}

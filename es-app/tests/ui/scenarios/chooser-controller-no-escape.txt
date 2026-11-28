@@ -1,0 +1,45 @@
+# No controller escape path: B, Start, Back (the Select action), X, Y and both shoulders are
+# pressed repeatedly, then the chooser idles for several hundred frames. The scene and the focus
+# must not change, and the process must still be alive when the driver quits it.
+wait-text "SELECT PROFILE" 300
+wait-text "chooser focus=1 entries=David|Dolly|Unresolved profile" 300
+capture idle-before
+
+controller b down
+controller b up
+controller start down
+controller start up
+controller back down
+controller back up
+controller x down
+controller x up
+controller y down
+controller y up
+controller leftshoulder down
+controller leftshoulder up
+controller rightshoulder down
+controller rightshoulder up
+wait-frames 2
+assert-text "chooser focus=1 entries=David|Dolly|Unresolved profile"
+
+controller b down
+controller b up
+controller start down
+controller start up
+controller back down
+controller back up
+controller x down
+controller x up
+controller y down
+controller y up
+controller leftshoulder down
+controller leftshoulder up
+controller rightshoulder down
+controller rightshoulder up
+wait-frames 300
+
+assert-text "SELECT PROFILE"
+assert-text "chooser focus=1 entries=David|Dolly|Unresolved profile"
+assert-absent "MAIN MENU"
+capture idle-after
+quit

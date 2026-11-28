@@ -1,0 +1,27 @@
+{
+  "runs": 2,
+  "chooser": {
+    "fixture": "chooser-boot",
+    "lastProfile": "dolly",
+    "settings": {
+      "InputDeviceNotifications": false
+    }
+  },
+  "launch": [
+    "chooser-controller-no-escape.txt"
+  ],
+  "exitStatus": 0,
+  "request": {
+    "expect": "absent"
+  },
+  "unchanged": true,
+  "sameFrames": [
+    [
+      "idle-before",
+      "idle-after"
+    ]
+  ],
+  "logPresent": [
+    "Added controller with default configuration"
+  ]
+}

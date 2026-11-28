@@ -1,0 +1,17 @@
+# Controller accept: move from Dolly to David with the D-pad and press A. The second A is
+# preceded by a right move; if the in-flight guard or the selection latch failed, the request
+# would target Dolly instead of David.
+wait-text "SELECT PROFILE" 300
+wait-text "chooser focus=1 entries=David|Dolly|Unresolved profile" 300
+controller left down
+controller left up
+wait-text "chooser focus=0 entries=David|Dolly|Unresolved profile" 60
+capture before-select
+
+controller a down
+controller a up
+controller right down
+controller right up
+controller a down
+controller a up
+expect-exit

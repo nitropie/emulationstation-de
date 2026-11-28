@@ -1,0 +1,16 @@
+{
+  "runs": 2,
+  "chooser": {
+    "fixture": "chooser-boot",
+    "lastProfile": "dolly"
+  },
+  "launch": [
+    "chooser-select.txt"
+  ],
+  "exitStatus": 42,
+  "request": {
+    "expect": "bytes",
+    "golden": "switch-request-david.golden.json"
+  },
+  "unchanged": true
+}

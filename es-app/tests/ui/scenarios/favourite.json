@@ -9,5 +9,10 @@
       "name": "Super Mario World",
       "favorite": "true"
     }
-  }
+  },
+  "logPresent": [
+    "Populating game systems",
+    "Parsing gamelist file",
+    "Checking for available themes"
+  ]
 }

@@ -1,0 +1,20 @@
+{
+  "runs": 2,
+  "chooser": {
+    "fixture": "chooser-boot",
+    "lastProfile": "dolly"
+  },
+  "launch": [
+    "chooser-no-systems.txt"
+  ],
+  "exitStatus": 0,
+  "request": {
+    "expect": "absent"
+  },
+  "unchanged": true,
+  "logAbsent": [
+    "Populating game systems",
+    "Parsing gamelist file",
+    "Checking for available themes"
+  ]
+}

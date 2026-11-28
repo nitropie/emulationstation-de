@@ -1,0 +1,13 @@
+# The unresolved third entry shows the placeholder name and is still selectable. The runner
+# checks exit status 42 and the request target id.
+wait-text "SELECT PROFILE" 300
+wait-text "chooser focus=1 entries=David|Dolly|Unresolved profile" 300
+key right down
+key right up
+wait-text "chooser focus=2 entries=David|Dolly|Unresolved profile" 60
+assert-text "Unresolved profile"
+capture before-select
+
+key return down
+key return up
+expect-exit

@@ -219,8 +219,10 @@ whose character appears in the field after A.
 
 A scenario with a `chooser` block runs the boot chooser instead of a normal library. The block
 may name the fixture (`fixture`), the committed profile to highlight (`lastProfile`: `david`,
-`dolly` or `broken`; default `david`) and an optional `notice` (`kind` plus an optional
-`profile`). The runner stages the chooser contract, not a library:
+`dolly` or `broken`; default `david`), an optional `notice` (`kind` plus an optional `profile`)
+and `extraProfiles`, a list of display names appended as further catalog entries with generated
+canonical ids. `chooser-rows` uses three extras for a six-entry, rows-of-four catalog without a
+second fixture. The runner stages the chooser contract, not a library:
 
 ```
 R/                          session root
@@ -255,6 +257,24 @@ no file, while `{"expect": "bytes", "golden": "..."}` compares the whole file af
 only the random `requestId` (32 hex) and the run's `sessionNonce` with the placeholders
 `<requestId>` and `<nonce>`, so the two runs stay comparable. The runner also asserts that the
 chooser left no gamelist, collection or input file under its HOME.
+
+Every chooser run is checked by default against a path/type/mode/size/sha256 manifest of the
+staged `P` tree and the committed session files (`last-profile.json`, and the notice when
+staged): they must be identical before and after the launches, so the chooser never writes
+profile state. Set `"unchanged": false` to opt out. Captures are compared by frame hash across
+the two runs for chooser scenarios, and `sameFrames` (a list of `[before, after]` capture names)
+proves one launch did not change the screen.
+
+`logAbsent` lists substrings that must not occur in the frontend's `logs/es_log.txt`;
+`logPresent` lists substrings that must occur. `chooser-no-systems` asserts the absence of
+`Populating game systems`, `Parsing gamelist file` and `Checking for available themes`, and
+`favourite` carries the same three in `logPresent` as the positive control, proving the strings
+are real lines of a normal run. The chooser scenarios are `chooser-boot` (keyboard-only boot,
+focus from last-profile), `chooser-navigate` (single-row clamping and inert vertical moves),
+`chooser-rows` (six entries, rows of four, column clamping), `chooser-select` (accept, exit 42,
+whole request bytes, a second accept after a move must not rewrite it), `chooser-no-escape`
+(back/start/X/Y/Back and idle frames leave the screen unchanged) and
+`chooser-unresolved-selectable` (the placeholder entry is selectable).
 
 ## Known limits
 

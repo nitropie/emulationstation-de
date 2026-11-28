@@ -1,0 +1,15 @@
+{
+  "runs": 2,
+  "chooser": {
+    "fixture": "chooser-boot",
+    "lastProfile": "dolly"
+  },
+  "launch": [
+    "chooser-navigate.txt"
+  ],
+  "exitStatus": 0,
+  "request": {
+    "expect": "absent"
+  },
+  "unchanged": true
+}

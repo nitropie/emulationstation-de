@@ -8,6 +8,7 @@
 #  results. See README.md in this directory.
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -276,7 +277,21 @@ def stage_chooser(fixture_root, run_dir, chooser, nonce):
     home = os.path.join(session_root, "chooser-home")
     os.makedirs(home)
 
-    for slug, _ in CHOOSER_PROFILES:
+    # A scenario may add profiles by display name, so the six-entry row variant reuses this
+    # fixture instead of copying it. The generated ids are canonical lowercase UUIDv4 values.
+    extra = chooser.get("extraProfiles", [])
+    if not isinstance(extra, list):
+        fail("chooser.extraProfiles must be a list of display names")
+    ids = dict(CHOOSER_IDS)
+    profile_slugs = [slug for slug, _ in CHOOSER_PROFILES]
+    for index, name in enumerate(extra, start=1):
+        if not isinstance(name, str) or not name.strip():
+            fail("chooser.extraProfiles entries must be non-empty names")
+        slug = f"extra{index}"
+        ids[slug] = f"44444444-4444-4444-8444-{index:012d}"
+        profile_slugs.append(slug)
+
+    for slug in profile_slugs:
         profile_dir = os.path.join(profiles_root, slug)
         for directory in (os.path.join(profile_dir, "home", "ES-DE"),
                           os.path.join(profile_dir, "home", "saves"),
@@ -285,10 +300,20 @@ def stage_chooser(fixture_root, run_dir, chooser, nonce):
                           os.path.join(profile_dir, "home", ".local", "state"),
                           os.path.join(profile_dir, "home", ".cache")):
             os.makedirs(directory, exist_ok=True)
-        source = os.path.join(fixture_root, "profiles", f"{slug}.json")
-        if not os.path.isfile(source):
-            fail(f"missing chooser metadata fixture {source}")
-        shutil.copyfile(source, os.path.join(profile_dir, "profile.json"))
+        if slug.startswith("extra"):
+            index = int(slug[5:])
+            write_json(os.path.join(profile_dir, "profile.json"), {
+                "schema": "nitropie.profile",
+                "version": 1,
+                "id": ids[slug],
+                "displayName": extra[index - 1],
+                "avatar": "dog" if index % 2 else "cat",
+            })
+        else:
+            source = os.path.join(fixture_root, "profiles", f"{slug}.json")
+            if not os.path.isfile(source):
+                fail(f"missing chooser metadata fixture {source}")
+            shutil.copyfile(source, os.path.join(profile_dir, "profile.json"))
 
     os.makedirs(os.path.join(profiles_root, "library"), exist_ok=True)
     avatars_dir = os.path.join(profiles_root, "avatars")
@@ -306,18 +331,35 @@ def stage_chooser(fixture_root, run_dir, chooser, nonce):
             handle.write(png)
 
     with open(os.path.join(fixture_root, "catalog.json.in"), encoding="utf-8") as handle:
-        catalog = handle.read().replace("@RUN@", run_dir)
+        catalog_text = handle.read().replace("@RUN@", run_dir)
+    if extra:
+        catalog = json.loads(catalog_text)
+        for index, name in enumerate(extra, start=1):
+            slug = f"extra{index}"
+            profile_home = os.path.join(profiles_root, slug, "home")
+            catalog["profiles"].append({
+                "id": ids[slug],
+                "metadata": os.path.join(profiles_root, slug, "profile.json"),
+                "home": profile_home,
+                "appdata": os.path.join(profile_home, "ES-DE"),
+                "saves": os.path.join(profile_home, "saves"),
+                "xdgConfigHome": os.path.join(profile_home, ".config"),
+                "xdgDataHome": os.path.join(profile_home, ".local", "share"),
+                "xdgStateHome": os.path.join(profile_home, ".local", "state"),
+                "xdgCacheHome": os.path.join(profile_home, ".cache"),
+            })
+        catalog_text = json.dumps(catalog, indent=2, sort_keys=True) + "\n"
     catalog_path = os.path.join(profiles_root, "catalog.json")
     with open(catalog_path, "w", encoding="utf-8") as handle:
-        handle.write(catalog)
+        handle.write(catalog_text)
 
     last_slug = chooser.get("lastProfile", "david")
-    if last_slug not in CHOOSER_IDS:
-        fail(f"chooser.lastProfile {last_slug!r} is not one of {sorted(CHOOSER_IDS)}")
+    if last_slug not in ids:
+        fail(f"chooser.lastProfile {last_slug!r} is not one of {sorted(ids)}")
     write_json(os.path.join(session_root, "last-profile.json"), {
         "schema": "nitropie.profile-last",
         "version": 1,
-        "profileId": CHOOSER_IDS[last_slug],
+        "profileId": ids[last_slug],
         "committedAt": "2026-01-01T00:00:00Z",
     })
 
@@ -336,13 +378,13 @@ def stage_chooser(fixture_root, run_dir, chooser, nonce):
         if not isinstance(notice, dict) or notice.get("kind") not in CHOOSER_NOTICE_KINDS:
             fail(f"chooser.notice must name one of {CHOOSER_NOTICE_KINDS}")
         notice_profile = notice.get("profile")
-        if notice_profile is not None and notice_profile not in CHOOSER_IDS:
+        if notice_profile is not None and notice_profile not in ids:
             fail(f"chooser.notice.profile {notice_profile!r} is not a known profile")
         write_json(os.path.join(session_root, "session-notice.json"), {
             "schema": "nitropie.profile-session-notice",
             "version": 1,
             "kind": notice["kind"],
-            "profileId": CHOOSER_IDS[notice_profile] if notice_profile else None,
+            "profileId": ids[notice_profile] if notice_profile else None,
             "message": notice.get("message", "the profile could not be started"),
             "at": "2026-01-01T00:00:00Z",
         })
@@ -365,6 +407,95 @@ def check_chooser_home(home):
         fail(f"the chooser created {collections}")
     if os.path.exists(os.path.join(appdata, "settings", "es_input.xml")):
         fail("the chooser created an input configuration that was not staged")
+
+
+def chooser_manifest_paths(run_dir):
+    """The staged state a chooser must leave byte-identical: P plus the committed session files."""
+    paths = ["P", "R/last-profile.json"]
+    if os.path.exists(os.path.join(run_dir, "R", "session-notice.json")):
+        paths.append("R/session-notice.json")
+    return paths
+
+
+def manifest_of_paths(run_dir, relatives):
+    """A path/type/mode/size/sha256 manifest for the `unchanged` expectation."""
+    entries = []
+    for relative in relatives:
+        path = os.path.join(run_dir, relative)
+        if not os.path.exists(path):
+            entries.append((relative, "missing", 0, 0, ""))
+            continue
+        if os.path.isfile(path):
+            st = os.lstat(path)
+            with open(path, "rb") as handle:
+                digest = hashlib.sha256(handle.read()).hexdigest()
+            entries.append((relative, "file", stat.S_IMODE(st.st_mode), st.st_size, digest))
+            continue
+        for dirpath, dirnames, filenames in os.walk(path):
+            dirnames.sort()
+            filenames.sort()
+            for name in dirnames:
+                child = os.path.join(dirpath, name)
+                st = os.lstat(child)
+                entries.append((os.path.relpath(child, run_dir), "dir",
+                                stat.S_IMODE(st.st_mode), 0, ""))
+            for name in filenames:
+                child = os.path.join(dirpath, name)
+                st = os.lstat(child)
+                with open(child, "rb") as handle:
+                    digest = hashlib.sha256(handle.read()).hexdigest()
+                entries.append((os.path.relpath(child, run_dir), "file",
+                                stat.S_IMODE(st.st_mode), st.st_size, digest))
+    return entries
+
+
+def check_unchanged(run_dir, relatives, before, label):
+    """Fails when the chooser wrote anything into P or the committed session files."""
+    after = manifest_of_paths(run_dir, relatives)
+    if after == before:
+        return True
+    for old, new in zip(before, after):
+        if old != new:
+            fail(f"{label}: the chooser changed staged state {new[0]}: {old} -> {new}")
+    if len(before) != len(after):
+        fail(f"{label}: the chooser added or removed staged state ({len(before)} -> {len(after)})")
+    fail(f"{label}: the chooser changed the staged tree")
+    return False
+
+
+def check_log(appdata, expectations, label):
+    """Checks `logAbsent` and `logPresent` against the frontend's own log."""
+    absent = expectations.get("logAbsent", [])
+    present = expectations.get("logPresent", [])
+    for patterns in (absent, present):
+        if not isinstance(patterns, list) or not all(isinstance(p, str) and p for p in patterns):
+            fail(f"{label}: log patterns must be non-empty strings")
+    if not absent and not present:
+        return {}
+    path = os.path.join(appdata, "logs", "es_log.txt")
+    if not os.path.isfile(path):
+        fail(f"{label}: the frontend did not write logs/es_log.txt")
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        text = handle.read()
+    for pattern in absent:
+        if pattern in text:
+            fail(f"{label}: es_log.txt contains {pattern!r}, which chooser mode must not log")
+    for pattern in present:
+        if pattern not in text:
+            fail(f"{label}: es_log.txt does not contain {pattern!r}")
+    return {"absent": list(absent), "present": list(present)}
+
+
+def check_same_frames(captures, pairs, label):
+    """Checks that two named captures in one launch have identical frame hashes."""
+    for pair in pairs:
+        if not isinstance(pair, list) or len(pair) != 2:
+            fail(f"{label}: sameFrames entries must be [before, after]")
+        left, right = pair
+        if left not in captures or right not in captures:
+            fail(f"{label}: sameFrames names a capture that was not taken")
+        if captures[left]["hashes"] != captures[right]["hashes"]:
+            fail(f"{label}: the screen changed between {left} and {right}")
 
 
 def check_request(run_dir, fixture_root, request, nonce):
@@ -700,6 +831,12 @@ def main():
                 env = base_environment(home, appdata, run_dir)
             env.update(extra_env)
 
+            manifest_relative = []
+            manifest_before = None
+            if chooser is not None and expectations.get("unchanged", True):
+                manifest_relative = chooser_manifest_paths(run_dir)
+                manifest_before = manifest_of_paths(run_dir, manifest_relative)
+
             config_path = os.path.join(run_dir, wifi.get("config", "imperative.conf"))
             wifi_server = None
             if wifi_backend == "required":
@@ -726,6 +863,17 @@ def main():
                                                       args.timeout, expected_exit, nonce))
             finally:
                 stop_wifi_server(wifi_server)
+
+            unchanged_state = {}
+            if chooser is not None and manifest_before is not None:
+                identical = check_unchanged(run_dir, manifest_relative, manifest_before, name)
+                digest = hashlib.sha256(repr(manifest_before).encode("utf-8")).hexdigest()
+                unchanged_state = {"identical": identical, "entries": len(manifest_before)}
+                print(f"[ui-runner] staged manifest unchanged ({len(manifest_before)} entries, "
+                      f"sha256 {digest})")
+            log_state = check_log(appdata, expectations, name)
+            for captures in launch_captures:
+                check_same_frames(captures, expectations.get("sameFrames", []), name)
 
             wifi_state = {}
             if wifi_backend == "required":
@@ -826,7 +974,8 @@ def main():
 
             observed.append({"captures": launch_captures, "files": files,
                              "persisted": gamelist_checks, "wifi": wifi_state,
-                             "settings": settings_state, "request": request_state})
+                             "settings": settings_state, "request": request_state,
+                             "unchanged": unchanged_state, "log": log_state})
             print(f"[ui-runner] run {index + 1}/{runs} of {name} passed")
 
         first = observed[0]
@@ -838,6 +987,11 @@ def main():
                 right_text = {scene: data["text"] for scene, data in right.items()}
                 if left_text != right_text:
                     fail(f"{name}: run {index} launch {launch + 1} produced different scene text")
+                if chooser is not None:
+                    left_hashes = {scene: data["hashes"] for scene, data in left.items()}
+                    right_hashes = {scene: data["hashes"] for scene, data in right.items()}
+                    if left_hashes != right_hashes:
+                        fail(f"{name}: run {index} launch {launch + 1} produced different frames")
             if run["files"] != first["files"]:
                 fail(f"{name}: run {index} persisted different files than run 1")
             if run["persisted"] != first["persisted"]:
@@ -848,6 +1002,10 @@ def main():
                 fail(f"{name}: run {index} persisted different settings than run 1")
             if run["request"] != first["request"]:
                 fail(f"{name}: run {index} wrote a different switch request than run 1")
+            if run["unchanged"] != first["unchanged"]:
+                fail(f"{name}: run {index} changed the staged chooser tree differently than run 1")
+            if run["log"] != first["log"]:
+                fail(f"{name}: run {index} checked different log patterns than run 1")
 
         results[name] = {
             "runs": runs,

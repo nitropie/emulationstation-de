@@ -1,0 +1,20 @@
+{
+  "runs": 2,
+  "chooser": {
+    "fixture": "chooser-boot",
+    "lastProfile": "extra2",
+    "extraProfiles": [
+      "Eve",
+      "Frank",
+      "Grace"
+    ]
+  },
+  "launch": [
+    "chooser-rows.txt"
+  ],
+  "exitStatus": 0,
+  "request": {
+    "expect": "absent"
+  },
+  "unchanged": true
+}

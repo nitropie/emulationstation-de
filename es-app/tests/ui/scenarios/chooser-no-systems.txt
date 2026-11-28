@@ -1,0 +1,12 @@
+# The chooser runs before systems, gamelists and themes: only its own elements are on screen.
+# The runner also asserts that the corresponding log lines are absent and that the staged HOME
+# has no library content.
+wait-text "SELECT PROFILE" 300
+wait-text "chooser focus=1 entries=David|Dolly|Unresolved profile" 300
+capture chooser-only
+
+assert-absent "MAIN MENU"
+assert-absent "Super Nintendo Entertainment System"
+assert-absent "GAMELIST OPTIONS"
+
+quit

@@ -1,0 +1,19 @@
+# Selecting the highlighted profile: move from Dolly to David and accept. A second accept is
+# queued immediately behind the first, before the quit event is processed; it must not publish
+# a second request. The runner checks the exit status 42 and the whole request file.
+wait-text "SELECT PROFILE" 300
+wait-text "chooser focus=1 entries=David|Dolly|Unresolved profile" 300
+key left down
+key left up
+wait-text "chooser focus=0 entries=David|Dolly|Unresolved profile" 60
+capture before-select
+
+key return down
+key return up
+# The second accept is preceded by a move: if the in-flight guard or the selection latch failed,
+# the focus would move and the second request would target Dolly instead of David.
+key right down
+key right up
+key return down
+key return up
+expect-exit

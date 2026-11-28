@@ -1,0 +1,7 @@
+{
+  "runs": 2,
+  "fixture": "legacykid",
+  "launch": [
+    "legacy-kid-menu.txt"
+  ]
+}

@@ -151,33 +151,32 @@ namespace
 
 } // namespace
 
-GuiMenu::GuiMenu()
+GuiMenu::GuiMenu(const bool reducedSwitchMenu)
     : mRenderer {Renderer::getInstance()}
     , mMenu {_("MAIN MENU")}
     , mThemeDownloaderReloadCounter {0}
 {
     const bool isFullUI {UIModeController::getInstance()->isUIModeFull()};
 
+    // The reduced menu exists only for kid mode with EnableMenuKidMode off: its sole entry is
+    // SWITCH PROFILE, chosen because every other kid-mode entry (including PROFILE, SOUND
+    // SETTINGS and QUIT/reboot/poweroff) must stay out of the way.
+    if (reducedSwitchMenu) {
+        addSwitchProfileEntry();
+        addChild(&mMenu);
+        addVersionInfo();
+        setSize(mMenu.getSize());
+        setPosition((mRenderer->getScreenWidth() - mSize.x) / 2.0f,
+                    std::round(mRenderer->getScreenHeight() * 0.13f));
+        return;
+    }
+
     // Profile mode only. The screen is read-only when the profile is unresolved, so the entry
     // is still shown and explains why.
     if (ProfileMode::isMode()) {
         addEntry(_("PROFILE"), mMenuColorPrimary, true,
                  [this] { mWindow->pushGui(new GuiProfile()); });
-
-        // Offered in every UI mode: the constructor is the only menu construction path and the
-        // entry is not guarded by isFullUI. It is hidden in legacy and chooser mode, with a
-        // single declared profile, or when the switch environment is unusable.
-        const std::size_t declaredProfiles {
-            ProfileMode::session().catalog().profiles.size()};
-        if (ProfileSwitchUi::isMenuEntryVisible(ProfileSwitch::isEnabled(),
-                                                ProfileSwitch::isChooser(),
-                                                declaredProfiles,
-                                                ProfileMode::isResolved())) {
-            addEntry(_("SWITCH PROFILE"), mMenuColorPrimary, true, [this] {
-                mWindow->pushGui(new GuiProfileSwitch(
-                    this, ProfileChooser::Model::fromEnvironment()));
-            });
-        }
+        addSwitchProfileEntry();
     }
 
     if (isFullUI && !ProfileMode::isMode())
@@ -235,9 +234,24 @@ GuiMenu::GuiMenu()
                 std::round(mRenderer->getScreenHeight() * 0.13f));
 }
 
-GuiMenu::~GuiMenu()
+void GuiMenu::addSwitchProfileEntry()
 {
-    if (ViewController::getInstance()->getState().viewing != ViewController::ViewMode::NOTHING) {
+    const std::size_t declaredProfiles {
+        ProfileMode::isMode() ? ProfileMode::session().catalog().profiles.size() : 0};
+    if (ProfileMode::isMode() &&
+        ProfileSwitchUi::isMenuEntryVisible(ProfileSwitch::isEnabled(),
+                                            ProfileSwitch::isChooser(),
+                                            declaredProfiles,
+                                            ProfileMode::isResolved())) {
+        addEntry(_("SWITCH PROFILE"), mMenuColorPrimary, true, [this] {
+            mWindow->pushGui(new GuiProfileSwitch(
+                this, ProfileChooser::Model::fromEnvironment()));
+        });
+    }
+}
+
+GuiMenu::~GuiMenu()
+{    if (ViewController::getInstance()->getState().viewing != ViewController::ViewMode::NOTHING) {
         // This is required for the situation where scrolling started just before the menu
         // was openened. Without this, the scrolling would run until manually stopped after
         // the menu has been closed.

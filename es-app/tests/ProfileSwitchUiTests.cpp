@@ -42,6 +42,49 @@ TEST_CASE(profileSwitchUiVisibilityMatrix)
     EXPECT(!ProfileSwitchUi::isMenuEntryVisible(true, false, 2, false));
 }
 
+TEST_CASE(profileSwitchUiKidStartMatrix)
+{
+    // Non-kid modes always behave as upstream: Start opens the normal menu, whether or not the
+    // switch environment is usable and whatever the profile count is.
+    for (const bool enable : {false, true}) {
+        for (const std::size_t count : {0U, 1U, 2U, 6U}) {
+            for (const bool enabled : {false, true}) {
+                for (const bool chooser : {false, true}) {
+                    for (const bool resolved : {false, true}) {
+                        EXPECT(ProfileSwitchUi::kidStartAction(false, enable, enabled, chooser,
+                                                               count, resolved) ==
+                               ProfileSwitchUi::StartAction::NormalMenu);
+                    }
+                }
+            }
+        }
+    }
+
+    // Kid mode with EnableMenuKidMode always uses the normal kid menu, even with one profile.
+    EXPECT(ProfileSwitchUi::kidStartAction(true, true, true, false, 2, true) ==
+           ProfileSwitchUi::StartAction::NormalMenu);
+    EXPECT(ProfileSwitchUi::kidStartAction(true, true, false, false, 1, true) ==
+           ProfileSwitchUi::StartAction::NormalMenu);
+
+    // Kid mode without EnableMenuKidMode: only a usable switch entry opens the reduced menu.
+    EXPECT(ProfileSwitchUi::kidStartAction(true, false, true, false, 2, true) ==
+           ProfileSwitchUi::StartAction::ReducedSwitchMenu);
+    EXPECT(ProfileSwitchUi::kidStartAction(true, false, true, false, 6, true) ==
+           ProfileSwitchUi::StartAction::ReducedSwitchMenu);
+
+    // Everything else is a no-op, exactly as upstream.
+    EXPECT(ProfileSwitchUi::kidStartAction(true, false, true, false, 1, true) ==
+           ProfileSwitchUi::StartAction::NoOp);
+    EXPECT(ProfileSwitchUi::kidStartAction(true, false, true, false, 0, true) ==
+           ProfileSwitchUi::StartAction::NoOp);
+    EXPECT(ProfileSwitchUi::kidStartAction(true, false, false, false, 2, true) ==
+           ProfileSwitchUi::StartAction::NoOp);
+    EXPECT(ProfileSwitchUi::kidStartAction(true, false, true, true, 2, true) ==
+           ProfileSwitchUi::StartAction::NoOp);
+    EXPECT(ProfileSwitchUi::kidStartAction(true, false, true, false, 2, false) ==
+           ProfileSwitchUi::StartAction::NoOp);
+}
+
 TEST_CASE(profileSwitchUiDecide)
 {
     const std::string active {"aaa11111-1111-4111-8111-111111111111"};

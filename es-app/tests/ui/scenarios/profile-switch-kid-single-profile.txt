@@ -1,0 +1,11 @@
+# Kid mode, one profile, EnableMenuKidMode off: Start is a no-op exactly as upstream. The app
+# stays on the start view and no menu or switch entry appears.
+wait-text "Super Nintendo Entertainment System" 600
+key escape down
+key escape up
+wait-frames 40
+assert-absent "MAIN MENU"
+assert-absent "SWITCH PROFILE"
+assert-text "Super Nintendo Entertainment System"
+capture start
+quit

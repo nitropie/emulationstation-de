@@ -13,6 +13,8 @@
 #include "views/ViewController.h"
 
 #include "profiles/ProfileMode.h"
+#include "profiles/ProfileSwitch.h"
+#include "profiles/ProfileSwitchUi.h"
 
 #include "ApplicationUpdater.h"
 #include "AudioManager.h"
@@ -43,6 +45,23 @@
 #if defined(__ANDROID__)
 #include "utils/PlatformUtilAndroid.h"
 #endif
+
+namespace
+{
+    // One rule for the Start button and its help prompt: non-kid modes always open the normal
+    // menu; kid mode opens the normal menu only with EnableMenuKidMode, the reduced switch-only
+    // menu when switching is possible, and otherwise does nothing.
+    ProfileSwitchUi::StartAction menuStartAction()
+    {
+        return ProfileSwitchUi::kidStartAction(
+            UIModeController::getInstance()->isUIModeKid(),
+            Settings::getInstance()->getBool("EnableMenuKidMode"),
+            ProfileSwitch::isEnabled(),
+            ProfileSwitch::isChooser(),
+            ProfileMode::isMode() ? ProfileMode::session().catalog().profiles.size() : 0,
+            ProfileMode::isResolved());
+    }
+} // namespace
 
 ViewController::ViewController() noexcept
     : mRenderer {Renderer::getInstance()}
@@ -1396,8 +1415,8 @@ bool ViewController::input(InputConfig* config, Input input)
     }
 
     // Open the main menu.
-    if (!(UIModeController::getInstance()->isUIModeKid() &&
-          !Settings::getInstance()->getBool("EnableMenuKidMode")) &&
+    const ProfileSwitchUi::StartAction startAction {menuStartAction()};
+    if (startAction != ProfileSwitchUi::StartAction::NoOp &&
         config->isMappedTo("start", input) && input.value != 0 && mCurrentView != nullptr) {
 
         setHelpComponentsVisibility(false);
@@ -1423,7 +1442,8 @@ bool ViewController::input(InputConfig* config, Input input)
         // Finally, if the camera is currently moving, reset its position.
         cancelViewTransitions();
 
-        mWindow->pushGui(new GuiMenu);
+        mWindow->pushGui(new GuiMenu(
+            startAction == ProfileSwitchUi::StartAction::ReducedSwitchMenu));
         return true;
     }
 
@@ -1868,8 +1888,7 @@ std::vector<HelpPrompt> ViewController::getHelpPrompts()
         return prompts;
 
     prompts = mCurrentView->getHelpPrompts();
-    if (!(UIModeController::getInstance()->isUIModeKid() &&
-          !Settings::getInstance()->getBool("EnableMenuKidMode")))
+    if (menuStartAction() != ProfileSwitchUi::StartAction::NoOp)
         prompts.push_back(HelpPrompt("start", _("menu")));
     return prompts;
 }

@@ -33,6 +33,20 @@ namespace ProfileSwitchUi
         return switchEnabled && !chooserMode && declaredProfiles > 1 && sessionResolved;
     }
 
+    StartAction kidStartAction(const bool kidMode,
+                               const bool enableMenuKidMode,
+                               const bool switchEnabled,
+                               const bool chooserMode,
+                               const std::size_t declaredProfiles,
+                               const bool sessionResolved)
+    {
+        if (!kidMode || enableMenuKidMode)
+            return StartAction::NormalMenu;
+        return isMenuEntryVisible(switchEnabled, chooserMode, declaredProfiles, sessionResolved) ?
+                   StartAction::ReducedSwitchMenu :
+                   StartAction::NoOp;
+    }
+
     Decision decide(const std::string& targetId,
                     const std::string& activeId,
                     const std::vector<std::string>& catalogIds)

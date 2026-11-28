@@ -24,6 +24,18 @@ namespace ProfileSwitchUi
                             std::size_t declaredProfiles,
                             bool sessionResolved);
 
+    // The Start button in kid mode. With EnableMenuKidMode the normal kid menu applies; without
+    // it Start opens only the reduced switch menu when switching is possible, and otherwise does
+    // nothing (upstream behaviour). Non-kid modes always use the normal menu.
+    enum class StartAction { NoOp, ReducedSwitchMenu, NormalMenu };
+
+    StartAction kidStartAction(bool kidMode,
+                               bool enableMenuKidMode,
+                               bool switchEnabled,
+                               bool chooserMode,
+                               std::size_t declaredProfiles,
+                               bool sessionResolved);
+
     enum class Decision {
         // The target is the active profile: close the menus and change nothing.
         NoOp,

@@ -1,0 +1,40 @@
+{
+  "runs": 2,
+  "profile": {
+    "fixture": "profileempty",
+    "id": "bbb35f7a-a579-4721-8510-2f777c27225a",
+    "metadata": "profile.json"
+  },
+  "switch": {
+    "second": {
+      "id": "ccc11111-1111-4111-8111-111111111111",
+      "metadata": "second-profile.json"
+    },
+    "settings": {
+      "UIMode": "kid",
+      "EnableMenuKidMode": false
+    }
+  },
+  "launch": [
+    "profile-switch-kid.txt"
+  ],
+  "exitStatus": 42,
+  "request": {
+    "expect": "bytes",
+    "golden": "switch-request-second.golden.json"
+  },
+  "files": [
+    {
+      "path": "profile/profile.json",
+      "golden": "profile.json"
+    },
+    {
+      "path": "profiles/second/profile.json",
+      "golden": "second-profile.json"
+    },
+    {
+      "path": "library/gamelists/snes/gamelist.xml",
+      "golden": "gamelists/snes/gamelist.xml"
+    }
+  ]
+}

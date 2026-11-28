@@ -18,7 +18,7 @@
 class GuiMenu : public GuiComponent
 {
 public:
-    GuiMenu();
+    GuiMenu(bool reducedSwitchMenu = false);
     ~GuiMenu();
 
     bool input(InputConfig* config, Input input) override;
@@ -32,6 +32,7 @@ private:
                   bool add_arrow,
                   const std::function<void()>& func);
     void addVersionInfo();
+    void addSwitchProfileEntry();
 
     void openScraperOptions();
     void openUIOptions();

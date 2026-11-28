@@ -694,9 +694,14 @@ def stage_switch(fixture_root, run_dir, profile, switch):
         for name, value in sorted(settings.items()):
             if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9]+", name):
                 fail(f"switch.settings has an invalid name {name!r}")
-            if not isinstance(value, str):
-                fail(f"switch.settings[{name!r}] must be a string")
-            additions += f'    <string name="{name}" value="{value}" />\n'
+            if isinstance(value, bool):
+                additions += f'    <bool name="{name}" value="{str(value).lower()}" />\n'
+            elif isinstance(value, int):
+                additions += f'    <int name="{name}" value="{value}" />\n'
+            elif isinstance(value, str):
+                additions += f'    <string name="{name}" value="{value}" />\n'
+            else:
+                fail(f"switch.settings[{name!r}] must be a string, integer or boolean")
         settings_text = settings_text.replace("</settings>", additions + "</settings>")
         with open(settings_path, "w", encoding="utf-8") as handle:
             handle.write(settings_text)

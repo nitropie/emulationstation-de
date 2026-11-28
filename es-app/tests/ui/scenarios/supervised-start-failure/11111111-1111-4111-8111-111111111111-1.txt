@@ -1,0 +1,20 @@
+# David starts cleanly, then asks the menu to switch to Second. Second's start is injected to
+# fail before it can acknowledge readiness, so this child leaves through the switch outcome and
+# the supervisor has to route back to the chooser.
+wait-text "Super Nintendo Entertainment System" 600
+assert-text "First fixture game."
+capture david-before-switch
+
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+assert-text "SWITCH PROFILE"
+key down down
+key down up
+key return down
+key return up
+wait-text "Second" 300
+assert-text "David  ACTIVE"
+key return down
+key return up
+expect-exit

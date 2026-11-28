@@ -1,0 +1,5 @@
+# Never used by a correct run. This script exists so that a bypassed refusal gate ends the
+# journey with a settled assertion instead of a missing-script retry loop: Second starting at
+# all means the request was written despite the failed settings flush.
+wait-text "Super Nintendo Entertainment System" 600
+quit

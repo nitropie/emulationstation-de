@@ -1,0 +1,7 @@
+# The second supervisor start resumes the last committed profile instead of showing the
+# chooser. David's favourite survived the crash.
+wait-text "Super Nintendo Entertainment System" 600
+assert-text "First fixture game."
+assert-text " 2   1"
+capture david-after-resume
+quit

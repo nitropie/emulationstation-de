@@ -353,6 +353,25 @@ must stay byte-identical, and each profile's changed set must match `expect.chan
 exactly, so a write outside its own home is a failure. Mesa's shader cache is disabled for these
 runs so the per-profile tree contains only the writes the journey makes.
 
+### Injected faults and repeated supervisor starts
+
+Two failure journeys need a fault the real frontend cannot produce, so the runner injects it in
+the generated wrapper and the evidence says so. `faults.startFailure` ends a named start before
+the frontend exists (`supervised-start-failure`); `faults.crash` runs the frontend as a child,
+forwards its readiness line, waits until the watched profile-state file exists (the favourite is
+already on disk), then kills the frontend and itself with SIGKILL, so the supervisor sees signal
+9 (`supervised-crash-resume`). Neither mutation touches the product code.
+
+A scenario may declare `phases` instead of a single `expect` block. Every phase starts the
+supervisor once over the same session root and asserts its own exit status, child lifecycle,
+ledger slice and — for the last phase — the committed session state, profile favourites, the
+shared library and the exact changed paths. The crash-resume scenario uses two phases: the first
+ends with the supervisor's crash status (137, the documented `128 + signal`), the second starts
+the supervisor again and expects David to be resumed directly, with no chooser start in that
+phase's ledger. A refusal journey (`supervised-refusal`) stages the settings file as a directory
+for the active profile so the request-time flush fails; it asserts the message box, the absence
+of a switch request and an ordinary exit.
+
 ## Known limits
 
 - Mesa `llvmpipe` output is not pixel-identical to the Raspberry Pi GPU. Pixel assertions compare

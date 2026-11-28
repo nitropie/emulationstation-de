@@ -1,0 +1,11 @@
+# The supervisor returned to the chooser with a start-failed notice for Second. The banner names
+# the profile and carries the supervisor's reason; the committed last profile is still David, so
+# the highlight stays on the first row. Accepting it boots David again.
+wait-text "SELECT PROFILE" 300
+wait-text "THE PROFILE COULD NOT BE STARTED: Second" 300
+wait-text "child exited before readiness (status 70)" 300
+wait-text "chooser focus=0 entries=David|Second" 60
+capture chooser-after-failure
+key return down
+key return up
+expect-exit

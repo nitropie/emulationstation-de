@@ -1,0 +1,6 @@
+# David's second start after the failure. He leaves through the normal quit so the supervisor
+# exits cleanly.
+wait-text "Super Nintendo Entertainment System" 600
+assert-text "First fixture game."
+capture david-after-failure
+quit

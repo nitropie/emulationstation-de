@@ -1,0 +1,7 @@
+# Cold boot: the chooser highlight is the catalog default, accept David.
+wait-text "SELECT PROFILE" 300
+wait-text "chooser focus=0 entries=David|Second" 300
+capture chooser-before
+key return down
+key return up
+expect-exit

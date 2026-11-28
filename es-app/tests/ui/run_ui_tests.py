@@ -733,8 +733,9 @@ def stage_switch(fixture_root, run_dir, profile, switch):
 
 # The session events that describe the child lifecycle. Every other event is either a startup
 # failure, a refusal or a diagnostic, and a supervised scenario forbids all of those.
-SUPERVISED_EVENT_KEYS = ("event", "mode", "profileId", "source", "target")
-SUPERVISED_LIFECYCLE = ("child-started", "child-ready", "switch-accepted")
+SUPERVISED_EVENT_KEYS = ("event", "mode", "profileId", "source", "target", "kind")
+SUPERVISED_LIFECYCLE = ("child-started", "child-ready", "switch-accepted", "notice",
+                        "notice-cleared", "child-crashed")
 SUPERVISED_FORBIDDEN = ("notice", "ready-rejected", "ready-timeout", "switch-rejected",
                         "child-crashed", "residue", "stragglers")
 SUPERVISED_STATE_SCHEMA = "nitropie.profile-session-state"
@@ -798,25 +799,36 @@ def resolve_profile_value(value, keys, what):
     fail(f"{what} names an undeclared profile {value!r}")
 
 
-def write_supervisor_wrapper(run_dir, binary, scenarios_dir, ledger_path, counters_dir):
+def write_supervisor_wrapper(run_dir, binary, scenarios_dir, ledger_path, counters_dir,
+                             start_failures, crash):
     """Writes the child entry point the supervisor runs instead of ES-DE.
 
     The supervisor hands each child the mode, the profile id and a fresh nonce. The wrapper picks
     the driver script from those values and a per-id start counter, records one ledger line, and
     replaces itself with the real frontend so the process the supervisor watches is the frontend.
+
+    A scenario can inject two faults. A start failure ends the child before the frontend runs, so
+    the supervisor sees a startup failure. A crash runs the frontend as a child, forwards its
+    readiness line, waits until the favourite it watches has reached the profile state file, then
+    kills the frontend and itself with SIGKILL, so the supervisor sees signal 9.
     """
     wrapper = os.path.join(run_dir, "bin", "start-child")
     os.makedirs(os.path.dirname(wrapper))
     body = f"""#!{sys.executable}
 import json
 import os
+import signal
+import subprocess
 import sys
+import time
 
 SCENARIOS = {scenarios_dir!r}
 LEDGER = {ledger_path!r}
 COUNTERS = {counters_dir!r}
 BINARY = {binary!r}
 RUN = {run_dir!r}
+START_FAILURES = {start_failures!r}
+CRASH = {crash!r}
 
 # The supervisor's stderr carries its JSON event log and every child inherits it. Move the
 # frontend's own log to a per-child file so the two streams cannot splice into each other.
@@ -827,26 +839,29 @@ os.close(error_fd)
 
 mode = os.environ.get("NITROPIE_SESSION_MODE", "")
 profile = os.environ.get("NITROPIE_PROFILE_ID", "")
+key = "chooser" if mode == "chooser" else profile
+counter = os.path.join(COUNTERS, key)
+try:
+    with open(counter, encoding="utf-8") as handle:
+        index = int(handle.read().strip() or "0")
+except FileNotFoundError:
+    index = 0
+index += 1
+with open(counter, "w", encoding="utf-8") as handle:
+    handle.write(str(index))
+
 if mode == "chooser":
-    key = "chooser"
-    script = "chooser.txt"
+    numbered = f"chooser-{{index}}.txt"
+    script = (numbered if os.path.isfile(os.path.join(SCENARIOS, numbered))
+              else "chooser.txt")
 else:
-    key = profile
-    counter = os.path.join(COUNTERS, key)
-    try:
-        with open(counter, encoding="utf-8") as handle:
-            index = int(handle.read().strip() or "0")
-    except FileNotFoundError:
-        index = 0
-    index += 1
-    with open(counter, "w", encoding="utf-8") as handle:
-        handle.write(str(index))
     script = f"{{profile}}-{{index}}.txt"
 
-path = os.path.join(SCENARIOS, script)
-if not os.path.isfile(path):
-    print(f"[supervised] FAIL missing driver script {{path}}", flush=True)
-    sys.exit(64)
+fault = None
+if [key, index] in START_FAILURES:
+    fault = "start-failure"
+elif CRASH and CRASH["profileId"] == profile and CRASH["attempt"] == index:
+    fault = "crash"
 
 line = {{
     "mode": mode,
@@ -856,13 +871,50 @@ line = {{
     "home": os.environ.get("HOME", ""),
     "xdgRuntimeDir": os.environ.get("XDG_RUNTIME_DIR", ""),
     "script": script,
+    "fault": fault,
 }}
 with open(LEDGER, "a", encoding="utf-8") as handle:
     handle.write(json.dumps(line, sort_keys=True) + "\\n")
 
+# Injected start failure: end before the frontend exists, so nothing acknowledges readiness.
+if fault == "start-failure":
+    sys.exit(70)
+
+path = os.path.join(SCENARIOS, script)
+if not os.path.isfile(path):
+    print(f"[supervised] FAIL missing driver script {{path}}", flush=True)
+    sys.exit(64)
+
 os.environ["ES_DE_UI_TEST_SCRIPT"] = path
-os.execv(BINARY, [BINARY, "--no-splash", "--gamelist-only", "--debug", "--resolution", "1280",
-                  "720"])
+environment = dict(os.environ)
+command = [BINARY, "--no-splash", "--gamelist-only", "--debug", "--resolution", "1280", "720"]
+
+if fault != "crash":
+    os.execv(BINARY, command)
+
+# Crash fault: relay the readiness line, wait for the watched profile state, then die by signal.
+ready_fd = int(environment["NITROPIE_READY_FD"])
+read_fd, write_fd = os.pipe()
+environment["NITROPIE_READY_FD"] = str(write_fd)
+child = subprocess.Popen(command, env=environment, pass_fds=(write_fd,))
+os.close(write_fd)
+line = b""
+while not line.endswith(b"\\n") and len(line) < 256:
+    chunk = os.read(read_fd, 1)
+    if not chunk:
+        break
+    line += chunk
+if line:
+    os.write(ready_fd, line)
+os.close(read_fd)
+
+watch = os.path.join(environment.get("HOME", ""), CRASH["watch"])
+deadline = time.time() + CRASH["timeout"]
+while time.time() < deadline and not os.path.isfile(watch):
+    time.sleep(0.05)
+os.kill(child.pid, signal.SIGKILL)
+child.wait()
+os.kill(os.getpid(), signal.SIGKILL)
 """
     with open(wrapper, "w", encoding="utf-8") as handle:
         handle.write(body)
@@ -884,6 +936,52 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
     if default_key not in keys:
         fail(f"supervised.default {default_key!r} is not a declared profile key")
     default_id = keys[default_key]
+
+    # Scenario faults. They live in the wrapper, not in the frontend: the real binary has no
+    # failure hook, and the supervisor contract is what these journeys exercise.
+    faults = supervised.get("faults", {})
+    if not isinstance(faults, dict):
+        fail("supervised.faults must be an object")
+    start_failures = []
+    for entry in faults.get("startFailure", []):
+        if not isinstance(entry, dict) or set(entry) - {"profileId", "attempt"}:
+            fail("supervised.faults.startFailure entries need profileId and attempt")
+        key = entry.get("profileId")
+        if key == "chooser":
+            resolved = "chooser"
+        else:
+            resolved = resolve_profile_value(key, keys, "faults.startFailure profileId")
+        attempt = entry.get("attempt", 1)
+        if not isinstance(attempt, int) or attempt < 1:
+            fail("faults.startFailure attempt must be a positive integer")
+        start_failures.append([resolved, attempt])
+    crash = faults.get("crash")
+    if crash is not None:
+        if not isinstance(crash, dict) or set(crash) - {"profileId", "attempt", "watch",
+                                                        "timeout"}:
+            fail("supervised.faults.crash needs profileId, attempt, watch and timeout")
+        crash = {
+            "profileId": resolve_profile_value(crash.get("profileId"), keys,
+                                               "faults.crash profileId"),
+            "attempt": crash.get("attempt", 1),
+            "watch": crash.get("watch", "ES-DE/profile-state/snes.json"),
+            "timeout": crash.get("timeout", 30),
+        }
+        if not isinstance(crash["attempt"], int) or crash["attempt"] < 1:
+            fail("faults.crash attempt must be a positive integer")
+        if not isinstance(crash["watch"], str) or not crash["watch"]:
+            fail("faults.crash watch must be a relative path")
+        if not isinstance(crash["timeout"], (int, float)) or crash["timeout"] <= 0:
+            fail("faults.crash timeout must be a positive number")
+
+    settings_flush_fail = supervised.get("settingsFlushFail")
+    if settings_flush_fail is True:
+        flush_fail_key = default_id
+    elif settings_flush_fail:
+        flush_fail_key = resolve_profile_value(settings_flush_fail, keys,
+                                               "settingsFlushFail")
+    else:
+        flush_fail_key = None
 
     session_root = os.path.join(run_dir, "R")
     profiles_root = os.path.join(run_dir, "P")
@@ -915,8 +1013,14 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
                           os.path.join(home, ".local", "state"),
                           os.path.join(home, ".cache")):
             os.makedirs(directory, exist_ok=True)
+        settings_path = os.path.join(appdata, "settings", "es_settings.xml")
         shutil.copyfile(os.path.join(fixture_root, "settings", "es_settings.xml"),
-                        os.path.join(appdata, "settings", "es_settings.xml"))
+                        settings_path)
+        # The settings flush fails because pugixml cannot write over a directory at the settings
+        # path. This is the same mechanism the direct-launch flush-failure scenario uses.
+        if profile["id"] == flush_fail_key:
+            os.remove(settings_path)
+            os.makedirs(settings_path)
         shutil.copyfile(os.path.join(fixture_root, "custom_systems", "es_systems.xml"),
                         os.path.join(appdata, "custom_systems", "es_systems.xml"))
         rom_source = os.path.join(fixture_root, "roms", "snes")
@@ -1012,7 +1116,8 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
     ledger_path = os.path.join(run_dir, "ledger.jsonl")
     counters_dir = os.path.join(run_dir, "counters")
     os.makedirs(counters_dir)
-    wrapper = write_supervisor_wrapper(run_dir, binary, scenarios_dir, ledger_path, counters_dir)
+    wrapper = write_supervisor_wrapper(run_dir, binary, scenarios_dir, ledger_path, counters_dir,
+                                      start_failures, crash)
 
     supervisor_home = os.path.join(run_dir, "supervisor-home")
     os.makedirs(supervisor_home)
@@ -1105,10 +1210,17 @@ def parse_supervisor_events(path):
                 event = json.loads(text)
             except json.JSONDecodeError:
                 fail(f"the supervisor wrote a malformed JSON stderr line {number}: {text!r}")
-            if not isinstance(event, dict) or not isinstance(event.get("event"), str):
-                fail(f"the supervisor wrote a JSON line without an event name on stderr "
-                     f"line {number}")
-            events.append(event)
+            if not isinstance(event, dict):
+                fail(f"the supervisor wrote a non-object JSON line {number}: {text!r}")
+            if isinstance(event.get("event"), str):
+                events.append(event)
+                continue
+            # A refusal is a JSON diagnostic without an event name; its effect is the process
+            # exit status, which the scenario asserts, so it is not part of the event order.
+            if event.get("status") == "refused":
+                continue
+            fail(f"the supervisor wrote a JSON line without an event name on stderr "
+                 f"line {number}")
     return events
 
 
@@ -1146,14 +1258,19 @@ def read_ledger(path):
     return lines
 
 
-def run_supervised(staging, timeout):
-    """Runs the supervisor once and returns its exit status, events, ledger and frame captures."""
+def run_supervised(staging, timeout, phase_index=0):
+    """Runs the supervisor once and returns its exit status, events, ledger and frame captures.
+
+    Each phase writes its own supervisor stdout/stderr files, so the evidence of an earlier
+    supervisor start survives a later one.
+    """
     run_dir = staging["runDir"]
-    stdout_path = os.path.join(run_dir, "supervisor.out")
-    stderr_path = os.path.join(run_dir, "supervisor.err")
+    stdout_path = os.path.join(run_dir, f"supervisor-{phase_index}.out")
+    stderr_path = os.path.join(run_dir, f"supervisor-{phase_index}.err")
     cgroup_path = os.path.join(run_dir, "cgroup-procs")
     lock_path = os.path.join(staging["sessionRoot"], "session.lock")
 
+    started = time.time()
     with open(stdout_path, "wb") as stdout, open(stderr_path, "wb") as stderr:
         process = subprocess.Popen(staging["command"], env=staging["env"], cwd=run_dir,
                                    stdout=stdout, stderr=stderr)
@@ -1231,6 +1348,7 @@ def run_supervised(staging, timeout):
 
     return {
         "exit": status,
+        "seconds": time.time() - started,
         "events": events,
         "captures": captures,
         "completed": completed,
@@ -1301,15 +1419,37 @@ def check_profile_state(staging, expected):
     return observed
 
 
-def check_supervised(staging, supervised, result, before_manifest, after_manifest):
-    """Checks the whole supervised journey and returns the stable part of the observation."""
-    expect = supervised.get("expect")
-    if not isinstance(expect, dict):
-        fail("supervised.expect must be an object")
+def supervised_phases(supervised):
+    """The ordered supervisor invocations of a scenario; one run is the common case."""
+    phases = supervised.get("phases")
+    if phases is None:
+        phases = [supervised.get("expect")]
+    if not isinstance(phases, list) or not phases:
+        fail("supervised needs an expect block or a non-empty phases list")
+    for index, phase in enumerate(phases, start=1):
+        if not isinstance(phase, dict):
+            fail(f"supervised phase {index} must be an object")
+        if not isinstance(phase.get("events"), list):
+            fail(f"supervised phase {index} needs an events list")
+        if not isinstance(phase.get("starts"), list):
+            fail(f"supervised phase {index} needs a starts list")
+    return phases
+
+
+def check_phase(staging, expect, result, ledger, seen_nonces):
+    """Checks one supervisor invocation against its phase expectation.
+
+    A scenario can start the supervisor more than once over the same session root, so the
+    ledger is the slice of starts belonging to this phase and every nonce has to be unique
+    across the whole scenario.
+    """
     keys = staging["keys"]
 
     if result["exit"] != expect.get("exit"):
         fail(f"the supervisor exited with {result['exit']}, expected {expect.get('exit')}")
+    if expect.get("maxSeconds") is not None and result["seconds"] > expect["maxSeconds"]:
+        fail(f"the phase took {result['seconds']:.1f}s, more than the declared "
+             f"{expect['maxSeconds']}s; the supervisor retried instead of routing on")
 
     lifecycle = []
     for event in result["events"]:
@@ -1328,7 +1468,7 @@ def check_supervised(staging, supervised, result, before_manifest, after_manifes
         if not isinstance(entry, dict) or "event" not in entry:
             fail("every supervised.expect.events entry needs an event name")
         item = {"event": entry["event"]}
-        for field in ("mode", "profileId", "source", "target"):
+        for field in ("mode", "profileId", "source", "target", "kind"):
             if field in entry:
                 value = entry[field]
                 if field == "profileId":
@@ -1341,23 +1481,28 @@ def check_supervised(staging, supervised, result, before_manifest, after_manifes
         print(json.dumps(lifecycle, indent=2, sort_keys=True), file=sys.stderr)
         fail("the supervisor event order does not match the expectation")
 
+    expected_names = {item["event"] for item in resolved}
     for event in result["events"]:
-        if event["event"] in SUPERVISED_FORBIDDEN:
+        if event["event"] in SUPERVISED_FORBIDDEN and event["event"] not in expected_names:
             fail(f"the supervisor logged a forbidden event: {event}")
 
-    starts = expect.get("starts")
-    if not isinstance(starts, list):
-        fail("supervised.expect.starts must be a list")
-    ledger = result["ledger"]
+    starts = expect["starts"]
     if len(ledger) != len(starts):
         fail(f"the wrapper recorded {len(ledger)} starts, expected {len(starts)}")
-    if result["completed"] != len(starts):
-        fail(f"the driver completed {result['completed']} children, expected {len(starts)}")
+    # An injected fault ends the child before the driver can report a pass (the crash fault
+    # runs the driver but kills it), so only the fault-free starts are expected to complete.
+    expected_completed = sum(1 for start in ledger if start.get("fault") is None)
+    if result["completed"] != expected_completed:
+        fail(f"the driver completed {result['completed']} children, expected "
+             f"{expected_completed}")
     for start, wanted in zip(ledger, starts):
         wanted_id = resolve_profile_value(wanted.get("profileId"), keys, "expect.starts")
         if start.get("mode") != wanted.get("mode") or start.get("profileId") != wanted_id or \
                 start.get("script") != wanted.get("script"):
             fail(f"the wrapper start {start} does not match {wanted}")
+        if wanted.get("fault") is not None and start.get("fault") != wanted.get("fault"):
+            fail(f"the wrapper start {start} did not carry the injected "
+                 f"{wanted.get('fault')!r} fault")
         if start.get("home") != (staging["chooserHome"] if wanted.get("mode") == "chooser"
                                  else os.path.join(staging["profilesRoot"], wanted_id, "home")):
             fail(f"the {wanted.get('mode')} start got HOME {start.get('home')!r}")
@@ -1371,6 +1516,8 @@ def check_supervised(staging, supervised, result, before_manifest, after_manifes
         fail(f"the wrapper got a nonce that is not 128-bit lowercase hex: {nonces}")
     if len(set(nonces)) != len(nonces):
         fail(f"two children shared a nonce: {nonces}")
+    if any(nonce in seen_nonces for nonce in nonces):
+        fail(f"a later supervisor invocation reused a nonce: {nonces}")
     started = {event.get("pid"): event for event in result["events"]
                if event["event"] == "child-started"}
     for start in ledger:
@@ -1383,6 +1530,20 @@ def check_supervised(staging, supervised, result, before_manifest, after_manifes
 
     if result["lockHeld"] is not True:
         fail("the session lock was not held while the session was running")
+
+    seen_nonces.extend(nonces)
+    return {
+        "events": lifecycle,
+        "starts": [{"mode": start["mode"], "profileId": start["profileId"],
+                    "script": start["script"], "fault": start.get("fault")}
+                   for start in ledger],
+        "lockHeld": result["lockHeld"],
+    }
+
+
+def check_final(staging, expect, before_manifest, after_manifest):
+    """Checks the committed session state and the staged trees after the last phase."""
+    keys = staging["keys"]
 
     state = read_json_file(os.path.join(staging["sessionRoot"], "session-state.json"),
                            "session-state.json")
@@ -1428,16 +1589,17 @@ def check_supervised(staging, supervised, result, before_manifest, after_manifes
             fail(f"{key}'s changed paths are {changed_by_profile.get(key)}, expected "
                  f"{sorted(wanted)}")
 
+    request_path = os.path.join(staging["sessionRoot"], "switch-request.json")
+    if expect.get("requestAbsent") and os.path.exists(request_path):
+        fail("a switch request was written, but the scenario expects a refusal")
+
     return {
-        "events": lifecycle,
-        "starts": [{"mode": start["mode"], "profileId": start["profileId"],
-                    "script": start["script"]} for start in ledger],
         "profileState": profile_state,
         "changedByProfile": changed_by_profile,
         "libraryChanges": library_changes,
         "phase": state.get("phase"),
         "lastProfile": last.get("profileId"),
-        "lockHeld": result["lockHeld"],
+        "requestAbsent": bool(expect.get("requestAbsent")),
     }
 
 
@@ -1723,6 +1885,7 @@ def main():
             for unsupported in ("files", "request", "unchanged", "persisted", "settings", "wifi"):
                 if unsupported in expectations:
                     fail(f"{name}: {unsupported} is not supported in a supervised scenario")
+            phases = supervised_phases(supervised)
         if supervised is not None:
             fixture_root = os.path.join(args.fixtures, supervised.get("fixture", name))
         elif chooser is not None:
@@ -1812,11 +1975,27 @@ def main():
             supervised_state = {}
             try:
                 if staging is not None:
-                    result = run_supervised(staging, args.timeout)
-                    launch_captures.append(result["captures"])
-                    supervised_state = check_supervised(
-                        staging, supervised, result, manifest_before,
-                        manifest_of_paths(run_dir, ["L", "P"]))
+                    captures = {}
+                    phase_states = []
+                    seen_nonces = []
+                    ledger = []
+                    for phase_index, phase in enumerate(phases):
+                        result = run_supervised(staging, args.timeout, phase_index)
+                        # The ledger file accumulates across phases; each phase owns its slice.
+                        fresh = result["ledger"][len(ledger):]
+                        ledger = result["ledger"]
+                        phase_states.append(check_phase(staging, phase, result, fresh,
+                                                        seen_nonces))
+                        for scene, data in result["captures"].items():
+                            if scene in captures:
+                                fail(f"two supervised children captured the scene {scene!r}")
+                            captures[scene] = data
+                    launch_captures.append(captures)
+                    supervised_state = {
+                        "phases": phase_states,
+                        "final": check_final(staging, phases[-1], manifest_before,
+                                             manifest_of_paths(run_dir, ["L", "P"])),
+                    }
                 else:
                     for script_name in script_names:
                         script = os.path.join(args.scenarios, script_name)

@@ -1,0 +1,41 @@
+# David's first start. His personal state is empty, so the shared collection shows two games and
+# no favourite. He marks the first game as favourite through the normal gamelist action and then
+# asks the menu to switch to Second.
+wait-text "Super Nintendo Entertainment System" 600
+assert-text "First fixture game."
+assert-text " 2   0"
+capture david-first-start
+
+key return down
+key return up
+wait-view gamelist 300
+assert-text "First fixture game."
+capture david-gamelist
+
+key insert down
+key insert up
+wait-frames 20
+assert-text " 2   1"
+capture david-favourite
+
+key backspace down
+key backspace up
+wait-text "Super Nintendo Entertainment System" 300
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+assert-text "SWITCH PROFILE"
+
+# PROFILE is the first entry, SWITCH PROFILE the second.
+key down down
+key down up
+key return down
+key return up
+wait-text "Second" 300
+assert-text "David  ACTIVE"
+capture david-switch-dialog
+
+# The dialog focuses the first non-active profile.
+key return down
+key return up
+expect-exit

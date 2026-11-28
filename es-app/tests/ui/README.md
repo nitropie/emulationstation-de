@@ -323,6 +323,36 @@ the same or change as declared. The notice scenarios use `chooser-boot` as the b
 the banner adds only its two lines; `chooser-notice-invalid` has zero added lines and the same
 frame. `sceneControlFree` fails when a captured scene line contains a control character.
 
+## Supervised scenarios
+
+A scenario with a `supervised` block runs the compiled `nitropie-session` supervisor, which
+starts the real frontend as its children. The supervisor is passed with `--supervisor`; when it
+is absent the runner fails the scenario instead of skipping it. The packaged check supplies the
+path through `NITROPIE_SESSION_BIN`, because ctest owns the runner's command line.
+
+The runner stages the production shape: four disjoint roots (`L` library, `P` profiles, `R`
+session, `B` backups) with the canonical per-profile layout, the catalog, a complete migration
+receipt and its inventory, and the neutral `R/chooser-home`. It then runs
+`nitropie-session validate` over the staged tree and requires `status: valid` before the journey
+starts. A generated wrapper is the supervisor's `--exec` and `--chooser-exec`: it picks the
+driver script from `NITROPIE_SESSION_MODE` and `NITROPIE_PROFILE_ID` plus a per-id start counter
+(`chooser.txt`, `<id>-1.txt`, `<id>-2.txt`, ...), records one JSON ledger line per start (mode,
+profile, nonce, pid, HOME, XDG_RUNTIME_DIR, script) and execs the real frontend. The scripts live
+in a directory named after the scenario, so `supervised-switch-roundtrip/chooser.txt` belongs to
+`supervised-switch-roundtrip.json`.
+
+The `supervised.expect` block declares the supervisor exit status, the exact child lifecycle
+event order (`child-started`, `child-ready`, `switch-accepted`), the expected starts and their
+scripts, the committed last profile and the final session phase. Every other supervisor event
+(notices, ready timeouts and rejections, crashes, stragglers, residue) fails the scenario. The
+runner also checks that each start got its own nonce and HOME, that the frontend's
+XDG_RUNTIME_DIR passed through unchanged, that the session lock was held while the session ran,
+and that the favourite flags in each profile's `profile-state/<system>.json` match the declared
+values. The whole `L` and `P` trees are manifested before and after the run: the shared library
+must stay byte-identical, and each profile's changed set must match `expect.changedPaths`
+exactly, so a write outside its own home is a failure. Mesa's shader cache is disabled for these
+runs so the per-profile tree contains only the writes the journey makes.
+
 ## Known limits
 
 - Mesa `llvmpipe` output is not pixel-identical to the Raspberry Pi GPU. Pixel assertions compare

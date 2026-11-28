@@ -1,0 +1,5 @@
+# Never used by a correct run. The scenario boots Second, so a start of David means the chooser
+# published the wrong profile; this script keeps that failure a settled assertion instead of a
+# retry loop, and the expectation mismatch names the swapped profile.
+wait-text "Super Nintendo Entertainment System" 600
+quit

@@ -1,0 +1,15 @@
+# David's second start. His favourite survived the round trip while Second's did not leak into
+# his state, so the shared collection shows exactly one favourite again. He leaves through the
+# normal quit so the supervisor sees an ordinary exit.
+wait-text "Super Nintendo Entertainment System" 600
+assert-text "First fixture game."
+assert-text " 2   1"
+capture david-return
+
+key return down
+key return up
+wait-view gamelist 300
+assert-text "First fixture game."
+capture david-return-gamelist
+
+quit

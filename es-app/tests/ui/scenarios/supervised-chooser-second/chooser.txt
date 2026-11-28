@@ -1,0 +1,11 @@
+# The chooser must publish the profile the user actually selected. Move the highlight from the
+# catalog default (David) to the second entry and accept it with real keyboard input.
+wait-text "SELECT PROFILE" 300
+wait-text "chooser focus=0 entries=David|Second" 300
+key right down
+key right up
+wait-text "chooser focus=1 entries=David|Second" 60
+capture chooser-second
+key return down
+key return up
+expect-exit

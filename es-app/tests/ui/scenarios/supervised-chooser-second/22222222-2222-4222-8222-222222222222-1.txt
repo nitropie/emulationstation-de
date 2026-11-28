@@ -1,0 +1,7 @@
+# The profile the chooser selected owns the run: it starts cold, with the shared collection and
+# no personal favourite of its own. It leaves through the normal quit.
+wait-text "Super Nintendo Entertainment System" 600
+assert-text "First fixture game."
+assert-text " 2   0"
+capture second-boot
+quit

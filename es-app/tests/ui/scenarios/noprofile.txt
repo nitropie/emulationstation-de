@@ -3,6 +3,7 @@ key escape down
 key escape up
 wait-text "MAIN MENU" 120
 assert-absent "PROFILE"
+assert-absent "SWITCH PROFILE"
 assert-text "SCRAPER"
 capture menu
 

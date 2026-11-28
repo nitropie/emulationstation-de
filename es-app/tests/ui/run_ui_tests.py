@@ -192,6 +192,15 @@ def stage_gamelist_data(fixture_root, home, appdata):
 
     stage_profile_state(fixture_root, appdata)
 
+    # Custom collection configurations live in appdata/collections; a fixture that needs one
+    # ships the folder and it is staged writable.
+    collections_source = os.path.join(fixture_root, "collections")
+    if os.path.isdir(collections_source):
+        collections_target = os.path.join(appdata, "collections")
+        shutil.copytree(collections_source, collections_target, dirs_exist_ok=True)
+        for name in os.listdir(collections_target):
+            os.chmod(os.path.join(collections_target, name), 0o644)
+
 
 def stage_gamelist(fixture_root, run_dir):
     home = os.path.join(run_dir, "home")
@@ -627,46 +636,80 @@ def stage_switch(fixture_root, run_dir, profile, switch):
     """
     home, appdata, env = stage_profile(fixture_root, run_dir, profile)
 
-    second = switch.get("second")
-    if not isinstance(second, dict) or "id" not in second or "metadata" not in second:
-        fail("switch.second needs an id and a metadata fixture file")
-    second_id = second["id"]
-    if not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-"
-                        r"[0-9a-f]{12}", second_id):
-        fail(f"switch.second id {second_id!r} is not a canonical UUIDv4")
-
-    second_dir = os.path.join(run_dir, "profiles", "second")
-    second_home = os.path.join(second_dir, "home")
-    for directory in (os.path.join(second_home, "ES-DE"),
-                      os.path.join(second_home, "saves"),
-                      os.path.join(second_home, ".config"),
-                      os.path.join(second_home, ".local", "share"),
-                      os.path.join(second_home, ".local", "state"),
-                      os.path.join(second_home, ".cache")):
-        os.makedirs(directory, exist_ok=True)
-    metadata_source = os.path.join(fixture_root, second["metadata"])
-    if not os.path.isfile(metadata_source):
-        fail(f"missing switch metadata fixture {metadata_source}")
-    metadata_path = os.path.join(second_dir, "profile.json")
-    shutil.copyfile(metadata_source, metadata_path)
-
+    # A single-profile fixture keeps the switch environment but declares no second profile; the
+    # menu entry must stay hidden because there is nothing to switch to.
+    single = switch.get("singleProfile", False)
     catalog_path = env["NITROPIE_PROFILE_CATALOG"]
-    with open(catalog_path, encoding="utf-8") as handle:
-        catalog = json.load(handle)
-    catalog["profiles"].append({
-        "id": second_id,
-        "metadata": metadata_path,
-        "home": second_home,
-        "appdata": os.path.join(second_home, "ES-DE"),
-        "saves": os.path.join(second_home, "saves"),
-        "xdgConfigHome": os.path.join(second_home, ".config"),
-        "xdgDataHome": os.path.join(second_home, ".local", "share"),
-        "xdgStateHome": os.path.join(second_home, ".local", "state"),
-        "xdgCacheHome": os.path.join(second_home, ".cache"),
-    })
-    with open(catalog_path, "w", encoding="utf-8") as handle:
-        json.dump(catalog, handle, indent=2, sort_keys=True)
-        handle.write("\n")
+    if not single:
+        second = switch.get("second")
+        if not isinstance(second, dict) or "id" not in second or "metadata" not in second:
+            fail("switch.second needs an id and a metadata fixture file")
+        second_id = second["id"]
+        if not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-"
+                            r"[0-9a-f]{12}", second_id):
+            fail(f"switch.second id {second_id!r} is not a canonical UUIDv4")
+
+        second_dir = os.path.join(run_dir, "profiles", "second")
+        second_home = os.path.join(second_dir, "home")
+        for directory in (os.path.join(second_home, "ES-DE"),
+                          os.path.join(second_home, "saves"),
+                          os.path.join(second_home, ".config"),
+                          os.path.join(second_home, ".local", "share"),
+                          os.path.join(second_home, ".local", "state"),
+                          os.path.join(second_home, ".cache")):
+            os.makedirs(directory, exist_ok=True)
+        metadata_source = os.path.join(fixture_root, second["metadata"])
+        if not os.path.isfile(metadata_source):
+            fail(f"missing switch metadata fixture {metadata_source}")
+        metadata_path = os.path.join(second_dir, "profile.json")
+        shutil.copyfile(metadata_source, metadata_path)
+
+        with open(catalog_path, encoding="utf-8") as handle:
+            catalog = json.load(handle)
+        catalog["profiles"].append({
+            "id": second_id,
+            "metadata": metadata_path,
+            "home": second_home,
+            "appdata": os.path.join(second_home, "ES-DE"),
+            "saves": os.path.join(second_home, "saves"),
+            "xdgConfigHome": os.path.join(second_home, ".config"),
+            "xdgDataHome": os.path.join(second_home, ".local", "share"),
+            "xdgStateHome": os.path.join(second_home, ".local", "state"),
+            "xdgCacheHome": os.path.join(second_home, ".cache"),
+        })
+        with open(catalog_path, "w", encoding="utf-8") as handle:
+            json.dump(catalog, handle, indent=2, sort_keys=True)
+            handle.write("\n")
+
+    settings = switch.get("settings", {})
+    if settings:
+        if not isinstance(settings, dict):
+            fail("switch.settings must be an object of string settings")
+        settings_path = os.path.join(appdata, "settings", "es_settings.xml")
+        if not os.path.isfile(settings_path):
+            fail("switch.settings needs a staged settings fixture")
+        with open(settings_path, encoding="utf-8") as handle:
+            settings_text = handle.read()
+        additions = ""
+        for name, value in sorted(settings.items()):
+            if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9]+", name):
+                fail(f"switch.settings has an invalid name {name!r}")
+            if not isinstance(value, str):
+                fail(f"switch.settings[{name!r}] must be a string")
+            additions += f'    <string name="{name}" value="{value}" />\n'
+        settings_text = settings_text.replace("</settings>", additions + "</settings>")
+        with open(settings_path, "w", encoding="utf-8") as handle:
+            handle.write(settings_text)
+
+    # Make the settings flush fail: pugixml cannot write over a directory at the settings path.
+    flush_fail = switch.get("flushFail")
+    if flush_fail is not None:
+        if flush_fail != "settings":
+            fail("switch.flushFail must be \"settings\"")
+        settings_path = os.path.join(appdata, "settings", "es_settings.xml")
+        if os.path.exists(settings_path):
+            os.remove(settings_path)
+        os.makedirs(settings_path)
 
     session_root = os.path.join(run_dir, "R")
     os.makedirs(session_root, exist_ok=True)

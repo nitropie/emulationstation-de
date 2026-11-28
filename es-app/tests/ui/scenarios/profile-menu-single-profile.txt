@@ -1,0 +1,10 @@
+# With one declared profile the switch environment is usable but there is nothing to switch to,
+# so the main menu shows PROFILE and no SWITCH PROFILE.
+wait-text "Super Nintendo Entertainment System" 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+assert-text "PROFILE"
+assert-absent "SWITCH PROFILE"
+capture menu
+quit

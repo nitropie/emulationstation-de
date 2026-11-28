@@ -1,0 +1,35 @@
+{
+  "runs": 2,
+  "profile": {
+    "fixture": "profileswitchcollection",
+    "id": "bbb35f7a-a579-4721-8510-2f777c27225a",
+    "metadata": "profile.json"
+  },
+  "switch": {
+    "second": {
+      "id": "ccc11111-1111-4111-8111-111111111111",
+      "metadata": "second-profile.json"
+    }
+  },
+  "launch": [
+    "profile-switch-collection-edit.txt"
+  ],
+  "exitStatus": 0,
+  "request": {
+    "expect": "absent"
+  },
+  "files": [
+    {
+      "path": "profile/profile.json",
+      "golden": "profile.json"
+    },
+    {
+      "path": "appdata/collections/custom-fixture.cfg",
+      "golden": "collections/custom-fixture.cfg"
+    },
+    {
+      "path": "library/gamelists/snes/gamelist.xml",
+      "golden": "gamelists/snes/gamelist.xml"
+    }
+  ]
+}

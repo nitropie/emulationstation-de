@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gameList>
+    <game>
+        <path>./First Game (USA).sfc</path>
+        <name>First Game</name>
+        <desc>First fixture game.</desc>
+        <favorite>true</favorite>
+        <playcount>7</playcount>
+        <lastplayed>20240102T030405</lastplayed>
+    </game>
+</gameList>

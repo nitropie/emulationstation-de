@@ -1,0 +1,53 @@
+# A real collection-edit blocker: open the custom collection, enter edit mode through the
+# gamelist options, then try to switch. The client refuses with the collection-edit sentence
+# before anything is written; the edit session and the staged files stay untouched.
+wait-text "Super Nintendo Entertainment System" 600
+key right down
+key right up
+wait-frames 30
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 60
+assert-cursor "fixture"
+key return down
+key return up
+wait-frames 120
+assert-cursor "First Game"
+
+key f1 down
+key f1 up
+wait-text "GAMELIST OPTIONS" 300
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+wait-frames 60
+
+# The options dialog closed; the collection is now being edited.
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+assert-text "SWITCH PROFILE"
+key down down
+key down up
+key return down
+key return up
+wait-text "Second" 300
+assert-text "David  ACTIVE"
+capture dialog
+
+key return down
+key return up
+wait-text "Finish editing the collection before switching profiles." 300
+capture refusal
+key return down
+key return up
+wait-frames 20
+assert-cursor "First Game"
+assert-absent "Finish editing the collection before switching profiles."
+quit

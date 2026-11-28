@@ -12,6 +12,7 @@
 #include "GuiComponent.h"
 #include "UiTestScript.h"
 #include "Window.h"
+#include "guis/GuiProfileChooser.h"
 #include "renderers/Renderer.h"
 #include "views/GamelistView.h"
 #include "views/ViewController.h"
@@ -94,9 +95,14 @@ namespace
     {
         if (sSceneTextFrame != sFrame) {
             sSceneText.clear();
-            collectText(Window::getInstance()->peekGui(), true, {0.0f, 0.0f}, sSceneText, 0);
+            GuiComponent* top {Window::getInstance()->peekGui()};
+            collectText(top, true, {0.0f, 0.0f}, sSceneText, 0);
             collectText(Window::getInstance()->getInfoPopup(), true, {0.0f, 0.0f}, sSceneText,
                         0);
+            // The chooser draws its focus graphically, so expose the selection state as text for
+            // the scenario assertions. Only the UI test driver reads it.
+            if (auto* chooser = dynamic_cast<GuiProfileChooser*>(top))
+                sSceneText.push_back(chooser->sceneState());
             std::sort(sSceneText.begin(), sSceneText.end());
             sSceneTextFrame = sFrame;
         }

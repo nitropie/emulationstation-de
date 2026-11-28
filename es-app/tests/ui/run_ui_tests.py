@@ -14,16 +14,30 @@ import re
 import select
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
+import zlib
 
 CAPTURE_RE = re.compile(
     r"^\[ui-test\] capture (\S+) frame \d+ \d+x\d+ "
     r"full=([0-9a-f]+) top=([0-9a-f]+) bottom=([0-9a-f]+)$"
 )
 TEXT_RE = re.compile(r"^\[ui-test\] capture (\S+) text (.*)$")
+
+# The boot-chooser fixture's fixed profile identities and paths. The ids are canonical
+# lowercase UUIDv4 values so the strict catalog reader accepts them.
+CHOOSER_PROFILES = (
+    ("david", "11111111-1111-4111-8111-111111111111"),
+    ("dolly", "22222222-2222-4222-8222-222222222222"),
+    ("broken", "33333333-3333-4333-8333-333333333333"),
+)
+CHOOSER_IDS = dict(CHOOSER_PROFILES)
+CHOOSER_NOTICE_KINDS = ("start-failed", "switch-aborted", "switch-interrupted",
+                        "session-recovered", "last-profile-unknown")
+REQUEST_ID_RE = re.compile(r'"requestId":"[0-9a-f]{32}"')
 
 
 # The run directory of the run currently being checked, so fail() can print the frontend log.
@@ -229,6 +243,168 @@ def stage_profile(fixture_root, run_dir, profile):
     return home, appdata, env
 
 
+def write_json(path, document):
+    """Writes the canonical JSON shape the session files use: sorted keys, a trailing newline."""
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(document, handle, sort_keys=True, separators=(",", ":"))
+        handle.write("\n")
+
+
+def tiny_png():
+    """A valid 1x1 RGBA PNG, generated so the fixture ships no binary assets."""
+    def chunk(kind, data):
+        body = kind + data
+        return (struct.pack(">I", len(data)) + body +
+                struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF))
+
+    header = struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0)
+    pixel = b"\x00" + bytes((0xF2, 0xC1, 0x4E, 0xFF))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) +
+            chunk(b"IDAT", zlib.compress(pixel)) + chunk(b"IEND", b""))
+
+
+def stage_chooser(fixture_root, run_dir, chooser, nonce):
+    """Stages the chooser contract instead of a normal fixture.
+
+    HOME is R/chooser-home and the catalog lives under P. The three catalog entries point into
+    the P tree; only their metadata files and the avatar manifest are read by the chooser. R
+    holds the committed last profile and, when declared, a session notice. The runner owns the
+    readiness pipe; its write end is handed to each launch as NITROPIE_READY_FD.
+    """
+    session_root = os.path.join(run_dir, "R")
+    profiles_root = os.path.join(run_dir, "P")
+    home = os.path.join(session_root, "chooser-home")
+    os.makedirs(home)
+
+    for slug, _ in CHOOSER_PROFILES:
+        profile_dir = os.path.join(profiles_root, slug)
+        for directory in (os.path.join(profile_dir, "home", "ES-DE"),
+                          os.path.join(profile_dir, "home", "saves"),
+                          os.path.join(profile_dir, "home", ".config"),
+                          os.path.join(profile_dir, "home", ".local", "share"),
+                          os.path.join(profile_dir, "home", ".local", "state"),
+                          os.path.join(profile_dir, "home", ".cache")):
+            os.makedirs(directory, exist_ok=True)
+        source = os.path.join(fixture_root, "profiles", f"{slug}.json")
+        if not os.path.isfile(source):
+            fail(f"missing chooser metadata fixture {source}")
+        shutil.copyfile(source, os.path.join(profile_dir, "profile.json"))
+
+    os.makedirs(os.path.join(profiles_root, "library"), exist_ok=True)
+    avatars_dir = os.path.join(profiles_root, "avatars")
+    os.makedirs(avatars_dir)
+    manifest_path = os.path.join(fixture_root, "avatars.json")
+    with open(manifest_path, encoding="utf-8") as handle:
+        manifest = json.load(handle)
+    shutil.copyfile(manifest_path, os.path.join(avatars_dir, "avatars.json"))
+    png = tiny_png()
+    for avatar in manifest.get("avatars", []):
+        name = avatar.get("file")
+        if not isinstance(name, str) or not name or os.path.basename(name) != name:
+            fail(f"{manifest_path}: an avatar file must be a bare file name")
+        with open(os.path.join(avatars_dir, name), "wb") as handle:
+            handle.write(png)
+
+    with open(os.path.join(fixture_root, "catalog.json.in"), encoding="utf-8") as handle:
+        catalog = handle.read().replace("@RUN@", run_dir)
+    catalog_path = os.path.join(profiles_root, "catalog.json")
+    with open(catalog_path, "w", encoding="utf-8") as handle:
+        handle.write(catalog)
+
+    last_slug = chooser.get("lastProfile", "david")
+    if last_slug not in CHOOSER_IDS:
+        fail(f"chooser.lastProfile {last_slug!r} is not one of {sorted(CHOOSER_IDS)}")
+    write_json(os.path.join(session_root, "last-profile.json"), {
+        "schema": "nitropie.profile-last",
+        "version": 1,
+        "profileId": CHOOSER_IDS[last_slug],
+        "committedAt": "2026-01-01T00:00:00Z",
+    })
+
+    env = {
+        "NITROPIE_SESSION_MODE": "chooser",
+        "NITROPIE_SESSION_NONCE": nonce,
+        "NITROPIE_SESSION_ROOT": session_root,
+        "NITROPIE_SWITCH_REQUEST": os.path.join(session_root, "switch-request.json"),
+        "NITROPIE_PROFILE_CATALOG": catalog_path,
+    }
+
+    notice = chooser.get("notice")
+    if notice is not None:
+        if isinstance(notice, str):
+            notice = {"kind": notice}
+        if not isinstance(notice, dict) or notice.get("kind") not in CHOOSER_NOTICE_KINDS:
+            fail(f"chooser.notice must name one of {CHOOSER_NOTICE_KINDS}")
+        notice_profile = notice.get("profile")
+        if notice_profile is not None and notice_profile not in CHOOSER_IDS:
+            fail(f"chooser.notice.profile {notice_profile!r} is not a known profile")
+        write_json(os.path.join(session_root, "session-notice.json"), {
+            "schema": "nitropie.profile-session-notice",
+            "version": 1,
+            "kind": notice["kind"],
+            "profileId": CHOOSER_IDS[notice_profile] if notice_profile else None,
+            "message": notice.get("message", "the profile could not be started"),
+            "at": "2026-01-01T00:00:00Z",
+        })
+        env["NITROPIE_SESSION_NOTICE"] = os.path.join(session_root, "session-notice.json")
+
+    appdata = os.path.join(home, "ES-DE")
+    return home, appdata, env
+
+
+def check_chooser_home(home):
+    """The chooser must not load or create any library content under its HOME."""
+    appdata = os.path.join(home, "ES-DE")
+    # The common startup creates the empty appdata skeleton before the chooser branch, so this
+    # asserts that no gamelist, collection or input file was added to it.
+    gamelists = os.path.join(appdata, "gamelists")
+    if os.path.isdir(gamelists) and os.listdir(gamelists):
+        fail(f"the chooser created gamelist content under {gamelists}")
+    collections = os.path.join(appdata, "collections")
+    if os.path.exists(collections):
+        fail(f"the chooser created {collections}")
+    if os.path.exists(os.path.join(appdata, "settings", "es_input.xml")):
+        fail("the chooser created an input configuration that was not staged")
+
+
+def check_request(run_dir, fixture_root, request, nonce):
+    """Checks the switch request, comparing the whole file with only its two random fields masked."""
+    if request is None:
+        return {}
+
+    relative = request.get("path", "R/switch-request.json")
+    path = os.path.join(run_dir, relative)
+    expect = request.get("expect")
+    if expect == "absent":
+        if os.path.exists(path):
+            fail(f"{relative} exists, but the scenario expects no switch request")
+        return {"expect": "absent"}
+    if expect != "bytes":
+        fail(f"{relative}: request.expect must be \"absent\" or \"bytes\"")
+    if "golden" not in request:
+        fail(f"{relative}: request.expect \"bytes\" needs a golden file")
+
+    with open(path, "rb") as handle:
+        actual = handle.read()
+    with open(os.path.join(fixture_root, request["golden"]), "rb") as handle:
+        expected = handle.read()
+
+    text = actual.decode("utf-8", "replace")
+    nonce_field = f'"sessionNonce":"{nonce}"'
+    if text.count(nonce_field) != 1:
+        fail(f"{relative} does not carry the run's session nonce exactly once")
+    if len(REQUEST_ID_RE.findall(text)) != 1:
+        fail(f"{relative} does not carry exactly one 32-hex requestId")
+    normalized = text.replace(nonce_field, '"sessionNonce":"<nonce>"')
+    normalized = REQUEST_ID_RE.sub('"requestId":"<requestId>"', normalized)
+    expected_text = expected.decode("utf-8", "replace")
+    if normalized != expected_text:
+        print(normalized)
+        fail(f"{relative} does not match {request['golden']} with only the requestId and nonce "
+             "substituted")
+    return {"expect": "bytes", "bytes": normalized}
+
+
 def start_wifi_server(binary, mock, config_path, rfkill_path=None):
     """Starts the fake wpa_supplicant service and waits until it owns the bus name."""
     if not os.access(binary, os.X_OK):
@@ -283,23 +459,48 @@ def dump_frontend_log(run_dir):
             print(f"[ui-runner]   {line.rstrip()}", file=sys.stderr)
 
 
-def run_launch(binary, script, env, run_dir, timeout):
+def run_launch(binary, script, env, run_dir, timeout, expected_exit=0, chooser_nonce=None):
     environment = dict(env)
     environment["ES_DE_UI_TEST_SCRIPT"] = script
     command = [binary, "--no-splash", "--gamelist-only", "--debug", "--resolution", "1280",
                "720"]
+
+    ready_read = None
+    ready_write = None
+    pass_fds = ()
+    if chooser_nonce is not None:
+        ready_read, ready_write = os.pipe()
+        environment["NITROPIE_READY_FD"] = str(ready_write)
+        pass_fds = (ready_write,)
+
     try:
-        completed = subprocess.run(command, env=environment, cwd=run_dir, capture_output=True,
-                                   text=True, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        fail(f"the frontend did not finish within {timeout} seconds")
+        try:
+            completed = subprocess.run(command, env=environment, cwd=run_dir, capture_output=True,
+                                       text=True, timeout=timeout, pass_fds=pass_fds)
+        except subprocess.TimeoutExpired:
+            fail(f"the frontend did not finish within {timeout} seconds")
+        finally:
+            if ready_write is not None:
+                os.close(ready_write)
+                ready_write = None
+
+        ready = None
+        if ready_read is not None:
+            with os.fdopen(ready_read, "rb") as handle:
+                ready = handle.read(4096)
+            ready_read = None
+    finally:
+        if ready_write is not None:
+            os.close(ready_write)
+        if ready_read is not None:
+            os.close(ready_read)
 
     print(completed.stdout, end="")
     if completed.stderr:
         print(completed.stderr, end="", file=sys.stderr)
 
-    if completed.returncode != 0:
-        fail(f"the frontend exited with {completed.returncode}")
+    if completed.returncode != expected_exit:
+        fail(f"the frontend exited with {completed.returncode}, expected {expected_exit}")
     if "[ui-test] FAIL" in completed.stdout:
         # The driver's own failure line names the step and the reason; repeat it here so the
         # runner's generic failure is never the only thing in the log.
@@ -309,9 +510,16 @@ def run_launch(binary, script, env, run_dir, timeout):
         fail("the scenario reported a failure")
     # A scenario may declare that the application exits on its own, for example through a dialog
     # that quits; a clean exit stands in for the PASS line then.
-    expected_exit = "[ui-test] expect-exit" in completed.stdout
-    if "[ui-test] PASS" not in completed.stdout and not expected_exit:
+    expected_pass = "[ui-test] expect-exit" in completed.stdout
+    if "[ui-test] PASS" not in completed.stdout and not expected_pass:
         fail("the scenario did not report a pass")
+
+    if chooser_nonce is not None:
+        expected_ready = f"READY {chooser_nonce} chooser\n".encode()
+        if ready != expected_ready:
+            fail(f"the readiness pipe carries {ready!r}, expected {expected_ready!r}")
+        shown = ready.decode("utf-8", "replace").replace(chooser_nonce, "<nonce>")
+        print(f"[ui-runner] readiness line {shown!r} ok")
 
     captures = {}
     for line in completed.stdout.splitlines():
@@ -434,6 +642,10 @@ def main():
         with open(expectations_path, encoding="utf-8") as handle:
             expectations = json.load(handle)
 
+        expected_exit = expectations.get("exitStatus", 0)
+        if not isinstance(expected_exit, int):
+            fail(f"{name}: exitStatus must be an integer")
+
         wifi = expectations.get("wifi", {})
         wifi_backend = expectations.get("wifiBackend")
         if wifi_backend == "required" and not args.wifi_server:
@@ -444,7 +656,12 @@ def main():
             continue
 
         profile = expectations.get("profile")
-        if profile:
+        chooser = expectations.get("chooser")
+        if chooser is not None and profile:
+            fail(f"{name}: chooser and profile are mutually exclusive")
+        if chooser is not None:
+            fixture_root = os.path.join(args.fixtures, chooser.get("fixture", name))
+        elif profile:
             fixture_root = os.path.join(args.fixtures, profile.get("fixture", name))
         else:
             fixture_root = os.path.join(args.fixtures, expectations.get("fixture", name))
@@ -463,12 +680,24 @@ def main():
 
             global CURRENT_RUN_DIR
             CURRENT_RUN_DIR = run_dir
-            if profile:
+            nonce = None
+            if chooser is not None:
+                nonce = os.urandom(16).hex()
+                home, appdata, extra_env = stage_chooser(fixture_root, run_dir, chooser, nonce)
+                env = base_environment(home, appdata, run_dir)
+                # The supervisor hands the chooser a neutral environment: no appdata override, no
+                # profile identity and none of the profile XDG homes. XDG_RUNTIME_DIR stays.
+                for variable in ("ESDE_APPDATA_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
+                                 "XDG_STATE_HOME", "XDG_CACHE_HOME"):
+                    env.pop(variable, None)
+                for variable in [key for key in env if key.startswith("NITROPIE_")]:
+                    env.pop(variable)
+            elif profile:
                 home, appdata, extra_env = stage_profile(fixture_root, run_dir, profile)
+                env = base_environment(home, appdata, run_dir)
             else:
                 home, appdata, extra_env = stage_gamelist(fixture_root, run_dir)
-
-            env = base_environment(home, appdata, run_dir)
+                env = base_environment(home, appdata, run_dir)
             env.update(extra_env)
 
             config_path = os.path.join(run_dir, wifi.get("config", "imperative.conf"))
@@ -494,7 +723,7 @@ def main():
                     if not os.path.isfile(script):
                         fail(f"missing scenario {script}")
                     launch_captures.append(run_launch(args.binary, script, env, run_dir,
-                                                      args.timeout))
+                                                      args.timeout, expected_exit, nonce))
             finally:
                 stop_wifi_server(wifi_server)
 
@@ -584,14 +813,20 @@ def main():
                     fail(f"{entry['path']} does not match {entry['golden']}")
                 files[entry["path"]] = actual.decode("utf-8", "replace")
 
+            request_state = {}
+            if chooser is not None:
+                request_state = check_request(run_dir, fixture_root,
+                                              expectations.get("request"), nonce)
+                check_chooser_home(home)
+
             gamelist_checks = {}
-            if not profile and expectations.get("persisted"):
+            if not profile and chooser is None and expectations.get("persisted"):
                 gamelist = os.path.join(appdata, "gamelists", "snes", "gamelist.xml")
                 gamelist_checks = check_gamelist(gamelist, expectations["persisted"])
 
             observed.append({"captures": launch_captures, "files": files,
                              "persisted": gamelist_checks, "wifi": wifi_state,
-                             "settings": settings_state})
+                             "settings": settings_state, "request": request_state})
             print(f"[ui-runner] run {index + 1}/{runs} of {name} passed")
 
         first = observed[0]
@@ -611,6 +846,8 @@ def main():
                 fail(f"{name}: run {index} persisted a different Wi-Fi configuration than run 1")
             if run["settings"] != first["settings"]:
                 fail(f"{name}: run {index} persisted different settings than run 1")
+            if run["request"] != first["request"]:
+                fail(f"{name}: run {index} wrote a different switch request than run 1")
 
         results[name] = {
             "runs": runs,

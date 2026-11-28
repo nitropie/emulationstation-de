@@ -1109,8 +1109,9 @@ int main(int argc, char* argv[])
         }
 
         ProfileChooser::Model chooser {ProfileChooser::Model::fromEnvironment()};
-        if (!chooser.isUsable())
+        if (!chooser.isUsable()) {
             LOG(LogError) << "The profile chooser is not usable: " << chooser.error();
+        }
         window->pushGui(new GuiProfileChooser(std::move(chooser)));
 
         // The normal application loop also sends the readiness acknowledgement after the first

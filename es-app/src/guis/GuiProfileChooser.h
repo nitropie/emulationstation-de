@@ -31,6 +31,10 @@ public:
     bool input(InputConfig* config, Input input) override;
     std::vector<HelpPrompt> getHelpPrompts() override;
 
+    // The focus and entry names as one line, for the native UI test driver. Rendering does not
+    // use it; it is only read while a UI scenario is active.
+    std::string sceneState() const;
+
 private:
     void buildTiles();
     void refreshFocus();

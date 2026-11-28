@@ -1,0 +1,13 @@
+{
+  "runs": 2,
+  "chooser": {
+    "lastProfile": "dolly"
+  },
+  "launch": [
+    "chooser-boot.txt"
+  ],
+  "exitStatus": 0,
+  "request": {
+    "expect": "absent"
+  }
+}

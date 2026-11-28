@@ -215,6 +215,47 @@ check with the scene dump instead of in the persisted file. The captures print t
 field text, which is how the grid path was established: the key that was focused is the one
 whose character appears in the field after A.
 
+## Chooser scenarios
+
+A scenario with a `chooser` block runs the boot chooser instead of a normal library. The block
+may name the fixture (`fixture`), the committed profile to highlight (`lastProfile`: `david`,
+`dolly` or `broken`; default `david`) and an optional `notice` (`kind` plus an optional
+`profile`). The runner stages the chooser contract, not a library:
+
+```
+R/                          session root
+  chooser-home/             HOME, empty
+  last-profile.json         strict nitropie.profile-last v1
+  session-notice.json       only when the block declares a notice
+  switch-request.json       written by the frontend, checked by the runner
+P/                          the three catalog profiles
+  david|dolly|broken/profile.json
+  david|dolly|broken/home/... (home, appdata, saves and the four XDG paths)
+  avatars/avatars.json plus a generated 1x1 PNG for every manifest entry
+  catalog.json              catalog.json.in with @RUN@ substituted
+```
+
+`fixtures/chooser-boot/` supplies the metadata files, the avatar manifest and the catalog
+template; the tiny PNGs are generated in the runner so the fixture carries no binary assets.
+The environment matches the supervisor's chooser child: `NITROPIE_SESSION_MODE=chooser`, a fresh
+128-bit `NITROPIE_SESSION_NONCE` per run, `NITROPIE_SESSION_ROOT`, `NITROPIE_SWITCH_REQUEST`,
+`NITROPIE_PROFILE_CATALOG` and `NITROPIE_SESSION_NOTICE` only when a notice is staged;
+`ESDE_APPDATA_DIR`, `NITROPIE_PROFILE_ID` and the four profile XDG home variables are removed.
+
+The runner owns the write end of the readiness pipe and passes it as `NITROPIE_READY_FD`; after
+each launch it asserts that the pipe carried exactly `READY <nonce> chooser\n` and nothing else.
+The chooser draws its focus graphically, so the UI test driver adds one scene line,
+`chooser focus=<index> entries=<name>|<name>|...`, read from the chooser controller and rendered
+nowhere. `chooser-boot` drives the keyboard path through the default mapping (no `es_input.xml`
+is staged; controller scenarios arrive after the appliance provisions the mapping seed).
+
+`exitStatus` replaces the default 0 status comparison; a chooser selection exits 42 and uses
+`expect-exit` in its script. `request` checks the switch request: `{"expect": "absent"}` requires
+no file, while `{"expect": "bytes", "golden": "..."}` compares the whole file after substituting
+only the random `requestId` (32 hex) and the run's `sessionNonce` with the placeholders
+`<requestId>` and `<nonce>`, so the two runs stay comparable. The runner also asserts that the
+chooser left no gamelist, collection or input file under its HOME.
+
 ## Known limits
 
 - Mesa `llvmpipe` output is not pixel-identical to the Raspberry Pi GPU. Pixel assertions compare

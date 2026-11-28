@@ -217,6 +217,17 @@ std::vector<HelpPrompt> GuiProfileChooser::getHelpPrompts()
     return prompts;
 }
 
+std::string GuiProfileChooser::sceneState() const
+{
+    std::string state {"chooser focus=" + std::to_string(mController.focus()) + " entries="};
+    for (std::size_t index {0}; index < mModel.entries().size(); ++index) {
+        if (index > 0)
+            state += "|";
+        state += entryName(mModel.entries()[index]);
+    }
+    return state;
+}
+
 void GuiProfileChooser::render(const glm::mat4& parentTrans)
 {
     Renderer* renderer {Renderer::getInstance()};

@@ -45,6 +45,7 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMenu.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiProfile.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiProfileChooser.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiProfileSwitch.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMetaDataEd.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiOfflineGenerator.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiOrphanedDataCleanup.h
@@ -83,6 +84,7 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileStateJsonStore.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileStateStore.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSwitch.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSwitchUi.h
 )
 
 set(ES_SOURCES
@@ -121,6 +123,7 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMenu.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiProfile.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiProfileChooser.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiProfileSwitch.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMediaViewerOptions.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMetaDataEd.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiOfflineGenerator.cpp
@@ -159,6 +162,7 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileStateJson.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileStateJsonStore.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSwitch.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSwitchUi.cpp
 )
 
 if(WIN32)
@@ -522,6 +526,7 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileMetadataTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSessionTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSwitchTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSwitchUiTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileChooserModelTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileChooserControllerTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/UiTestScriptTests.cpp)

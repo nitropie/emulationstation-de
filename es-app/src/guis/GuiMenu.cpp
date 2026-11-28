@@ -10,7 +10,11 @@
 #include "guis/GuiMenu.h"
 
 #include "guis/GuiProfile.h"
+#include "guis/GuiProfileSwitch.h"
+#include "profiles/ProfileChooserModel.h"
 #include "profiles/ProfileMode.h"
+#include "profiles/ProfileSwitch.h"
+#include "profiles/ProfileSwitchUi.h"
 
 #if defined(_WIN64)
 // Why this is needed here is anyone's guess but without it the compilation fails.
@@ -156,9 +160,25 @@ GuiMenu::GuiMenu()
 
     // Profile mode only. The screen is read-only when the profile is unresolved, so the entry
     // is still shown and explains why.
-    if (ProfileMode::isMode())
+    if (ProfileMode::isMode()) {
         addEntry(_("PROFILE"), mMenuColorPrimary, true,
                  [this] { mWindow->pushGui(new GuiProfile()); });
+
+        // Offered in every UI mode: the constructor is the only menu construction path and the
+        // entry is not guarded by isFullUI. It is hidden in legacy and chooser mode, with a
+        // single declared profile, or when the switch environment is unusable.
+        const std::size_t declaredProfiles {
+            ProfileMode::session().catalog().profiles.size()};
+        if (ProfileSwitchUi::isMenuEntryVisible(ProfileSwitch::isEnabled(),
+                                                ProfileSwitch::isChooser(),
+                                                declaredProfiles,
+                                                ProfileMode::isResolved())) {
+            addEntry(_("SWITCH PROFILE"), mMenuColorPrimary, true, [this] {
+                mWindow->pushGui(new GuiProfileSwitch(
+                    this, ProfileChooser::Model::fromEnvironment()));
+            });
+        }
+    }
 
     if (isFullUI && !ProfileMode::isMode())
         addEntry(_("SCRAPER"), mMenuColorPrimary, true, [this] { openScraperOptions(); });

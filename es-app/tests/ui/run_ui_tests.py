@@ -618,6 +618,68 @@ def check_request(run_dir, fixture_root, request, nonce):
     return {"expect": "bytes", "bytes": normalized}
 
 
+def stage_switch(fixture_root, run_dir, profile, switch):
+    """Stages a two-profile profile-mode run with the session switch environment.
+
+    The active profile is the standard `profile` fixture entry (HOME and appdata under the run
+    directory); the second profile is appended to the generated catalog and gets its own P tree.
+    R holds the switch request path, and each launch gets a fresh nonce and readiness pipe.
+    """
+    home, appdata, env = stage_profile(fixture_root, run_dir, profile)
+
+    second = switch.get("second")
+    if not isinstance(second, dict) or "id" not in second or "metadata" not in second:
+        fail("switch.second needs an id and a metadata fixture file")
+    second_id = second["id"]
+    if not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-"
+                        r"[0-9a-f]{12}", second_id):
+        fail(f"switch.second id {second_id!r} is not a canonical UUIDv4")
+
+    second_dir = os.path.join(run_dir, "profiles", "second")
+    second_home = os.path.join(second_dir, "home")
+    for directory in (os.path.join(second_home, "ES-DE"),
+                      os.path.join(second_home, "saves"),
+                      os.path.join(second_home, ".config"),
+                      os.path.join(second_home, ".local", "share"),
+                      os.path.join(second_home, ".local", "state"),
+                      os.path.join(second_home, ".cache")):
+        os.makedirs(directory, exist_ok=True)
+    metadata_source = os.path.join(fixture_root, second["metadata"])
+    if not os.path.isfile(metadata_source):
+        fail(f"missing switch metadata fixture {metadata_source}")
+    metadata_path = os.path.join(second_dir, "profile.json")
+    shutil.copyfile(metadata_source, metadata_path)
+
+    catalog_path = env["NITROPIE_PROFILE_CATALOG"]
+    with open(catalog_path, encoding="utf-8") as handle:
+        catalog = json.load(handle)
+    catalog["profiles"].append({
+        "id": second_id,
+        "metadata": metadata_path,
+        "home": second_home,
+        "appdata": os.path.join(second_home, "ES-DE"),
+        "saves": os.path.join(second_home, "saves"),
+        "xdgConfigHome": os.path.join(second_home, ".config"),
+        "xdgDataHome": os.path.join(second_home, ".local", "share"),
+        "xdgStateHome": os.path.join(second_home, ".local", "state"),
+        "xdgCacheHome": os.path.join(second_home, ".cache"),
+    })
+    with open(catalog_path, "w", encoding="utf-8") as handle:
+        json.dump(catalog, handle, indent=2, sort_keys=True)
+        handle.write("\n")
+
+    session_root = os.path.join(run_dir, "R")
+    os.makedirs(session_root, exist_ok=True)
+    nonce = os.urandom(16).hex()
+    env.update({
+        "NITROPIE_SESSION_MODE": "profile",
+        "NITROPIE_SESSION_NONCE": nonce,
+        "NITROPIE_SESSION_ROOT": session_root,
+        "NITROPIE_SWITCH_REQUEST": os.path.join(session_root, "switch-request.json"),
+    })
+    return home, appdata, env, nonce
+
+
 def start_wifi_server(binary, mock, config_path, rfkill_path=None):
     """Starts the fake wpa_supplicant service and waits until it owns the bus name."""
     if not os.access(binary, os.X_OK):
@@ -672,7 +734,8 @@ def dump_frontend_log(run_dir):
             print(f"[ui-runner]   {line.rstrip()}", file=sys.stderr)
 
 
-def run_launch(binary, script, env, run_dir, timeout, expected_exit=0, chooser_nonce=None):
+def run_launch(binary, script, env, run_dir, timeout, expected_exit=0, ready_expected=None,
+               ready_mask=None):
     environment = dict(env)
     environment["ES_DE_UI_TEST_SCRIPT"] = script
     command = [binary, "--no-splash", "--gamelist-only", "--debug", "--resolution", "1280",
@@ -681,7 +744,7 @@ def run_launch(binary, script, env, run_dir, timeout, expected_exit=0, chooser_n
     ready_read = None
     ready_write = None
     pass_fds = ()
-    if chooser_nonce is not None:
+    if ready_expected is not None:
         ready_read, ready_write = os.pipe()
         environment["NITROPIE_READY_FD"] = str(ready_write)
         pass_fds = (ready_write,)
@@ -727,11 +790,13 @@ def run_launch(binary, script, env, run_dir, timeout, expected_exit=0, chooser_n
     if "[ui-test] PASS" not in completed.stdout and not expected_pass:
         fail("the scenario did not report a pass")
 
-    if chooser_nonce is not None:
-        expected_ready = f"READY {chooser_nonce} chooser\n".encode()
-        if ready != expected_ready:
-            fail(f"the readiness pipe carries {ready!r}, expected {expected_ready!r}")
-        shown = ready.decode("utf-8", "replace").replace(chooser_nonce, "<nonce>")
+    if ready_expected is not None:
+        expected = ready_expected.encode()
+        if ready != expected:
+            fail(f"the readiness pipe carries {ready!r}, expected {expected!r}")
+        shown = ready.decode("utf-8", "replace")
+        if ready_mask:
+            shown = shown.replace(ready_mask, "<nonce>")
         print(f"[ui-runner] readiness line {shown!r} ok")
 
     captures = {}
@@ -871,8 +936,13 @@ def main():
 
         profile = expectations.get("profile")
         chooser = expectations.get("chooser")
+        switch = expectations.get("switch")
         if chooser is not None and profile:
             fail(f"{name}: chooser and profile are mutually exclusive")
+        if switch is not None and profile is None:
+            fail(f"{name}: switch needs a profile block")
+        if switch is not None and chooser is not None:
+            fail(f"{name}: switch and chooser are mutually exclusive")
         if chooser is not None:
             fixture_root = os.path.join(args.fixtures, chooser.get("fixture", name))
         elif profile:
@@ -895,6 +965,7 @@ def main():
             global CURRENT_RUN_DIR
             CURRENT_RUN_DIR = run_dir
             nonce = None
+            ready_expected = None
             if chooser is not None:
                 nonce = os.urandom(16).hex()
                 home, appdata, extra_env = stage_chooser(fixture_root, run_dir, chooser, nonce)
@@ -906,6 +977,12 @@ def main():
                     env.pop(variable, None)
                 for variable in [key for key in env if key.startswith("NITROPIE_")]:
                     env.pop(variable)
+                ready_expected = f"READY {nonce} chooser\n"
+            elif switch is not None:
+                home, appdata, extra_env, nonce = stage_switch(fixture_root, run_dir, profile,
+                                                               switch)
+                env = base_environment(home, appdata, run_dir)
+                ready_expected = f"READY {nonce} {profile['id']}\n"
             elif profile:
                 home, appdata, extra_env = stage_profile(fixture_root, run_dir, profile)
                 env = base_environment(home, appdata, run_dir)
@@ -943,7 +1020,8 @@ def main():
                     if not os.path.isfile(script):
                         fail(f"missing scenario {script}")
                     launch_captures.append(run_launch(args.binary, script, env, run_dir,
-                                                      args.timeout, expected_exit, nonce))
+                                                      args.timeout, expected_exit,
+                                                      ready_expected, nonce))
             finally:
                 stop_wifi_server(wifi_server)
 
@@ -1046,9 +1124,10 @@ def main():
                 files[entry["path"]] = actual.decode("utf-8", "replace")
 
             request_state = {}
-            if chooser is not None:
+            if chooser is not None or switch is not None:
                 request_state = check_request(run_dir, fixture_root,
                                               expectations.get("request"), nonce)
+            if chooser is not None:
                 check_chooser_home(home)
 
             gamelist_checks = {}

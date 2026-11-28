@@ -215,6 +215,23 @@ check with the scene dump instead of in the persisted file. The captures print t
 field text, which is how the grid path was established: the key that was focused is the one
 whose character appears in the field after A.
 
+## Profile switch scenarios
+
+A scenario with a `switch` block runs in profile mode with a second declared profile and the
+session supervisor's switch environment. The active profile is the normal `profile` block entry;
+`switch.second` names the second profile's canonical id and a metadata fixture file. The runner
+appends it to the generated catalog under `profiles/second/`, sets
+`NITROPIE_SESSION_MODE=profile`, a fresh nonce, `NITROPIE_SESSION_ROOT` and
+`NITROPIE_SWITCH_REQUEST`, and passes a fresh readiness pipe; the expected line is
+`READY <nonce> <active id>`.
+
+`profile-switch-happy` opens the main menu, asserts the `SWITCH PROFILE` entry, opens the dialog
+(both names, the active one tagged, focus on the other), accepts the other profile and expects
+exit 42 plus the whole request file with source = active and target = the second profile (only
+requestId and nonce masked). `files` goldens prove both metadata files and the shared gamelist
+stay byte-identical. `profile-switch-same` moves back to the active row and accepts it: both
+menus close, no request is written, the start view remains and the driver quits with 0.
+
 ## Chooser scenarios
 
 A scenario with a `chooser` block runs the boot chooser instead of a normal library. The block

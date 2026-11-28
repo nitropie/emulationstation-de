@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <iomanip>
+#include <utility>
 
 #define CLOCK_BACKGROUND_CREATION false
 
@@ -87,6 +88,12 @@ void Window::pushGui(GuiComponent* gui)
 {
     mGuiStack.push_back(gui);
     gui->updateHelpPrompts();
+}
+
+void Window::defer(std::function<void()> callback)
+{
+    if (callback)
+        mDeferred.push_back(std::move(callback));
 }
 
 void Window::removeGui(GuiComponent* gui)
@@ -231,6 +238,8 @@ bool Window::init(bool resized)
 
 void Window::deinit()
 {
+    mDeferred.clear();
+
     // Hide all GUI elements on uninitialisation - this disable.
     for (auto it = mGuiStack.cbegin(); it != mGuiStack.cend(); ++it)
         (*it)->onHide();
@@ -396,6 +405,13 @@ void Window::logInput(InputConfig* config, Input input)
 
 void Window::update(int deltaTime)
 {
+    if (!mDeferred.empty()) {
+        std::vector<std::function<void()>> deferred;
+        deferred.swap(mDeferred);
+        for (std::function<void()>& callback : deferred)
+            callback();
+    }
+
     if (mInvalidateCacheTimer > 0) {
         mInvalidateCacheTimer = glm::clamp(mInvalidateCacheTimer - deltaTime, 0, 500);
         if (mHelpComponents != nullptr) {

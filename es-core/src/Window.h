@@ -25,8 +25,10 @@
 #include "resources/TextureResource.h"
 
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <queue>
+#include <vector>
 
 class FileData;
 
@@ -97,6 +99,10 @@ public:
 
     bool init(bool resized = false);
     void deinit();
+    // Queues a callback that runs once at the start of the next update, after the input
+    // callback which queued it has returned. Used to close menus before a profile switch
+    // without deleting a component inside its own input handler.
+    void defer(std::function<void()> callback);
 
     void input(InputConfig* config, Input input);
     void textInput(const std::string& text, const bool pasting = false);
@@ -253,6 +259,7 @@ private:
     FileData* mGameLaunched;
 
     std::queue<std::pair<std::string, int>> mInfoPopupQueue;
+    std::vector<std::function<void()>> mDeferred;
     std::shared_ptr<TextureResource> mPostprocessedBackground;
 
     std::vector<std::string> mGameEndEventParams;

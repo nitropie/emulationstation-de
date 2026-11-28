@@ -1,0 +1,354 @@
+//  SPDX-License-Identifier: MIT
+//
+//  ES-DE Frontend
+//  ProfileChooserModelTests.cpp
+//
+//  Test cases for the chooser data model: catalog order, read-only metadata, avatar resolution,
+//  highlight and notice rules, duplicate names, the write-refusing seam and FIFO safety.
+//
+
+#include "TestHarness.h"
+
+#include "Log.h"
+#include "profiles/ProfileChooserModel.h"
+#include "profiles/ProfileSession.h"
+#include "profiles/ProfileStateFile.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <sys/stat.h>
+#include <utility>
+#include <vector>
+
+namespace
+{
+    namespace fs = std::filesystem;
+
+    constexpr const char* sA {"11111111-1111-4111-8111-111111111111"};
+    constexpr const char* sB {"22222222-2222-4222-8222-222222222222"};
+    constexpr const char* sC {"33333333-3333-4333-8333-333333333333"};
+
+    void writeFile(const fs::path& path, const std::string& contents)
+    {
+        fs::create_directories(path.parent_path());
+        std::ofstream file {path, std::ios::binary | std::ios::trunc};
+        file << contents;
+    }
+
+    std::string metadata(const std::string& id,
+                         const std::string& name,
+                         const std::string& avatar)
+    {
+        return "{\"schema\":\"nitropie.profile\",\"version\":1,\"id\":\"" + id +
+               "\",\"displayName\":\"" + name + "\",\"avatar\":\"" + avatar + "\"}\n";
+    }
+
+    // A three-profile catalog: A resolved with a known avatar, B ("Dolly") resolved with an
+    // unknown avatar id, C with a corrupt metadata file.
+    struct Fixture {
+        fs::path root;
+        ProfileSession::Catalog catalog;
+
+        explicit Fixture(const std::string& name, const std::string& defaultId = sA)
+            : root {fs::temp_directory_path() / ("es-de-chooser-" + name)}
+        {
+            fs::remove_all(root);
+            fs::create_directories(root);
+            writeFile(root / "avatars.json",
+                      "{\"version\":1,\"default\":\"dog\",\"avatars\":["
+                      "{\"id\":\"dog\",\"file\":\"dog.png\",\"label\":\"Dog\"}]}\n");
+            writeFile(root / "a.json", metadata(sA, "David", "dog"));
+            writeFile(root / "b.json", metadata(sB, "Dolly", "ghost"));
+            writeFile(root / "c.json", "{not json");
+            writeFile(root / "catalog.json",
+                      "{\"version\":1,\"default\":\"" + defaultId +
+                          "\",\"libraryRoot\":\"" + root.string() +
+                          "/library\",\"avatarManifest\":\"" + (root / "avatars.json").string() +
+                          "\",\"profiles\":[" + entry(sA, "a.json") + "," + entry(sB, "b.json") +
+                          "," + entry(sC, "c.json") + "]}\n");
+            std::string bytes;
+            ProfileState::systemFileOperations().readFile((root / "catalog.json").string(),
+                                                          bytes);
+            std::string error;
+            EXPECT(ProfileSession::readCatalog(bytes, catalog, error));
+        }
+
+        std::string entry(const std::string& id, const std::string& metadataFile) const
+        {
+            const fs::path home {root / "home" / id};
+            return "{\"id\":\"" + id + "\",\"metadata\":\"" + (root / metadataFile).string() +
+                   "\",\"home\":\"" + home.string() + "\",\"appdata\":\"" +
+                   (home / "ES-DE").string() + "\",\"saves\":\"" + (home / "saves").string() +
+                   "\",\"xdgConfigHome\":\"" + (home / ".config").string() +
+                   "\",\"xdgDataHome\":\"" + (home / ".local/share").string() +
+                   "\",\"xdgStateHome\":\"" + (home / ".local/state").string() +
+                   "\",\"xdgCacheHome\":\"" + (home / ".cache").string() + "\"}";
+        }
+
+        void writeLast(const std::string& id) const
+        {
+            writeFile(root / "session/last-profile.json",
+                      "{\"schema\":\"nitropie.profile-last\",\"version\":1,\"profileId\":\"" +
+                          id + "\",\"committedAt\":\"2026-01-01T00:00:00Z\"}\n");
+        }
+
+        void writeNotice(const std::string& kind, const std::string& profileId) const
+        {
+            writeFile(root / "session/session-notice.json",
+                      "{\"schema\":\"nitropie.profile-session-notice\",\"version\":1,"
+                      "\"kind\":\"" +
+                          kind + "\",\"profileId\":" +
+                          (profileId.empty() ? std::string {"null"} :
+                                               "\"" + profileId + "\"") +
+                          ",\"message\":\"failed\",\"at\":\"2026-01-01T00:00:00Z\"}\n");
+        }
+
+        fs::path session() const { return root / "session"; }
+    };
+
+    // The read-only proof: any write, rename, remove or sync fails the test.
+    class WriteRefusingFiles final : public ProfileState::FileOperations
+    {
+    public:
+        int writes {0};
+        int renames {0};
+        int removes {0};
+        int syncs {0};
+
+        ProfileState::ReadStatus readFile(const std::string& path,
+                                          std::string& contents) override
+        {
+            return ProfileState::systemFileOperations().readFile(path, contents);
+        }
+
+        bool writeFile(const std::string&, const std::string&) override
+        {
+            ++writes;
+            return false;
+        }
+
+        bool writeNewFile(const std::string&, const std::string&) override
+        {
+            ++writes;
+            return false;
+        }
+
+        bool syncFile(const std::string&) override
+        {
+            ++syncs;
+            return false;
+        }
+
+        bool renameFile(const std::string&, const std::string&) override
+        {
+            ++renames;
+            return false;
+        }
+
+        bool syncDirectory(const std::string&) override
+        {
+            ++syncs;
+            return false;
+        }
+
+        bool removeFile(const std::string&) override
+        {
+            ++removes;
+            return false;
+        }
+    };
+} // namespace
+
+TEST_CASE(chooserEntriesFollowTheCatalogOrder)
+{
+    Fixture fixture {"entries"};
+    ProfileChooser::Model model {ProfileChooser::Model::load(
+        fixture.catalog, fixture.session().string(), "", ProfileState::systemFileOperations())};
+
+    EXPECT(model.isUsable());
+    EXPECT(model.entries().size() == 3);
+    EXPECT(model.highlight() == 0);
+
+    const ProfileChooser::Entry& a {model.entries()[0]};
+    EXPECT(a.id == sA);
+    EXPECT(a.displayName == "David");
+    EXPECT(a.avatarId == "dog");
+    EXPECT(a.displayedAvatarId == "dog");
+    EXPECT(a.avatarImagePath == (fixture.root / "dog.png").string());
+    EXPECT(a.resolved && a.isDefault && !a.isLast && a.problem.empty());
+
+    const ProfileChooser::Entry& b {model.entries()[1]};
+    EXPECT(b.id == sB);
+    EXPECT(b.displayName == "Dolly");
+    // The stored avatar id is unknown to the manifest: display the default, keep the value.
+    EXPECT(b.avatarId == "ghost");
+    EXPECT(b.displayedAvatarId == "dog");
+    EXPECT(b.avatarImagePath == (fixture.root / "dog.png").string());
+    EXPECT(b.resolved && !b.isDefault);
+
+    const ProfileChooser::Entry& c {model.entries()[2]};
+    EXPECT(c.id == sC);
+    EXPECT(c.displayName == ProfileChooser::PLACEHOLDER_NAME);
+    EXPECT(!c.resolved);
+    EXPECT(!c.problem.empty());
+    EXPECT(c.displayedAvatarId == "dog");
+
+    EXPECT(model.duplicateNames().empty());
+    EXPECT(!model.notice().present);
+}
+
+TEST_CASE(chooserHighlightUsesAValidLastProfile)
+{
+    Fixture fixture {"highlight"};
+    fixture.writeLast(sB);
+    ProfileChooser::Model model {ProfileChooser::Model::load(
+        fixture.catalog, fixture.session().string(), "", ProfileState::systemFileOperations())};
+    EXPECT(model.highlight() == 1);
+    EXPECT(model.entries()[1].isLast);
+    EXPECT(!model.entries()[0].isLast);
+}
+
+TEST_CASE(chooserHighlightFallsBackToTheDefault)
+{
+    std::vector<std::string> logs;
+    const auto sink {[&logs](const std::string& message) { logs.push_back(message); }};
+
+    // Last profile names an id outside the catalog.
+    // Default is B, so a mutant that accepts an unknown last id highlights A instead.
+    Fixture unknown {"highlight-unknown", sB};
+    unknown.writeLast("44444444-4444-4444-8444-444444444444");
+    ProfileChooser::Model first {ProfileChooser::Model::load(
+        unknown.catalog, unknown.session().string(), "", ProfileState::systemFileOperations(),
+        sink)};
+    EXPECT(first.highlight() == 1);
+    EXPECT(logs.size() == 1 && logs[0].find("outside the catalog") != std::string::npos);
+
+    // Malformed file.
+    logs.clear();
+    Fixture malformed {"highlight-malformed"};
+    writeFile(malformed.session() / "last-profile.json", "{not json");
+    ProfileChooser::Model second {ProfileChooser::Model::load(
+        malformed.catalog, malformed.session().string(), "",
+        ProfileState::systemFileOperations(), sink)};
+    EXPECT(second.highlight() == 0);
+    EXPECT(logs.size() == 1);
+
+    // Wrong schema.
+    logs.clear();
+    Fixture wrongSchema {"highlight-schema"};
+    writeFile(wrongSchema.session() / "last-profile.json",
+              "{\"schema\":\"nitropie.profile\",\"version\":1,\"profileId\":\"" +
+                  std::string {sB} + "\",\"committedAt\":\"2026-01-01T00:00:00Z\"}\n");
+    ProfileChooser::Model third {ProfileChooser::Model::load(
+        wrongSchema.catalog, wrongSchema.session().string(), "",
+        ProfileState::systemFileOperations(), sink)};
+    EXPECT(third.highlight() == 0);
+
+    // Absent file is silent.
+    logs.clear();
+    Fixture absent {"highlight-absent"};
+    ProfileChooser::Model fourth {ProfileChooser::Model::load(
+        absent.catalog, absent.session().string(), "", ProfileState::systemFileOperations(),
+        sink)};
+    EXPECT(fourth.highlight() == 0);
+    EXPECT(logs.empty());
+}
+
+TEST_CASE(chooserNoticeParsing)
+{
+    for (const char* kind : {"start-failed", "switch-aborted", "switch-interrupted",
+                             "session-recovered", "last-profile-unknown"}) {
+        Fixture fixture {std::string {"notice-"} + kind};
+        fixture.writeNotice(kind, sA);
+        ProfileChooser::Model model {ProfileChooser::Model::load(
+            fixture.catalog, fixture.session().string(),
+            (fixture.session() / "session-notice.json").string(),
+            ProfileState::systemFileOperations())};
+        EXPECT(model.notice().present);
+        EXPECT(model.notice().kind == kind);
+        EXPECT(model.notice().profileId == sA);
+        EXPECT(model.notice().message == "failed");
+    }
+
+    std::vector<std::string> logs;
+    const auto sink {[&logs](const std::string& message) { logs.push_back(message); }};
+
+    Fixture unknown {"notice-unknown"};
+    unknown.writeNotice("bogus-kind", "");
+    ProfileChooser::Model ignored {ProfileChooser::Model::load(
+        unknown.catalog, unknown.session().string(),
+        (unknown.session() / "session-notice.json").string(), ProfileState::systemFileOperations(),
+        sink)};
+    EXPECT(!ignored.notice().present);
+    EXPECT(logs.size() == 1 && logs[0].find("unknown notice kind") != std::string::npos);
+
+    logs.clear();
+    Fixture wrongSchema {"notice-schema"};
+    writeFile(wrongSchema.session() / "session-notice.json",
+              "{\"schema\":\"nitropie.profile-last\",\"version\":1,\"kind\":\"start-failed\","
+              "\"profileId\":null,\"message\":\"x\",\"at\":\"2026-01-01T00:00:00Z\"}\n");
+    ProfileChooser::Model rejected {ProfileChooser::Model::load(
+        wrongSchema.catalog, wrongSchema.session().string(),
+        (wrongSchema.session() / "session-notice.json").string(),
+        ProfileState::systemFileOperations(), sink)};
+    EXPECT(!rejected.notice().present);
+    EXPECT(logs.size() == 1);
+}
+
+TEST_CASE(chooserLogsDuplicateDisplayNames)
+{
+    Fixture fixture {"duplicates"};
+    writeFile(fixture.root / "d.json", metadata(sC, "David", "dog"));
+    writeFile(fixture.root / "catalog.json",
+              "{\"version\":1,\"default\":\"" + std::string {sA} +
+                  "\",\"libraryRoot\":\"" + fixture.root.string() +
+                  "/library\",\"avatarManifest\":\"" + (fixture.root / "avatars.json").string() +
+                  "\",\"profiles\":[" + fixture.entry(sA, "a.json") + "," +
+                  fixture.entry(sC, "d.json") + "]}\n");
+    std::string bytes;
+    ProfileState::systemFileOperations().readFile((fixture.root / "catalog.json").string(), bytes);
+    ProfileSession::Catalog catalog;
+    std::string error;
+    EXPECT(ProfileSession::readCatalog(bytes, catalog, error));
+
+    std::vector<std::string> logs;
+    ProfileChooser::Model model {ProfileChooser::Model::load(
+        catalog, fixture.session().string(), "", ProfileState::systemFileOperations(),
+        [&logs](const std::string& message) { logs.push_back(message); })};
+    EXPECT(model.duplicateNames().size() == 1 && model.duplicateNames()[0] == "David");
+    EXPECT(logs.size() == 1);
+    EXPECT(!logs.empty() && logs[0].find("duplicate display name") != std::string::npos);
+    EXPECT(!logs.empty() && logs[0].find(sA) != std::string::npos);
+    EXPECT(!logs.empty() && logs[0].find(sC) != std::string::npos);
+}
+
+TEST_CASE(chooserNeverWritesAndSurvivesAFifo)
+{
+    Fixture fixture {"read-only"};
+    fixture.writeLast(sB);
+    fixture.writeNotice("switch-aborted", sB);
+    WriteRefusingFiles files;
+    ProfileChooser::Model model {ProfileChooser::Model::load(
+        fixture.catalog, fixture.session().string(),
+        (fixture.session() / "session-notice.json").string(), files)};
+    EXPECT(model.entries().size() == 3);
+    EXPECT(model.highlight() == 1);
+    EXPECT(model.notice().present);
+    EXPECT(files.writes == 0 && files.renames == 0 && files.removes == 0 && files.syncs == 0);
+
+    // A FIFO planted at the last-profile path must not block; the file is ignored.
+    Fixture fifo {"fifo"};
+    fs::create_directories(fifo.session());
+    EXPECT(mkfifo((fifo.session() / "last-profile.json").c_str(), 0600) == 0);
+    std::vector<std::string> logs;
+    ProfileChooser::Model survived {ProfileChooser::Model::load(
+        fifo.catalog, fifo.session().string(), "", ProfileState::systemFileOperations(),
+        [&logs](const std::string& message) { logs.push_back(message); })};
+    EXPECT(survived.isUsable());
+    EXPECT(survived.highlight() == 0);
+    EXPECT(logs.size() == 1);
+}

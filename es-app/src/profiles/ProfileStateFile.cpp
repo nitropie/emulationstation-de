@@ -14,6 +14,7 @@
 
 #if !defined(_WIN64)
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -39,10 +40,19 @@ namespace
             fclose(file);
             return failed ? ProfileState::ReadStatus::error : ProfileState::ReadStatus::ok;
 #else
-            const int descriptor {open(path.c_str(), O_RDONLY)};
+            // O_NONBLOCK matters: the chooser reads supervisor-owned paths in R, and a FIFO
+            // planted there would otherwise block open(2) forever. A caller that needs a
+            // regular file gets fstat validation below.
+            const int descriptor {open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC)};
             if (descriptor < 0)
                 return errno == ENOENT ? ProfileState::ReadStatus::missing :
                                          ProfileState::ReadStatus::error;
+
+            struct stat status {};
+            if (fstat(descriptor, &status) != 0 || !S_ISREG(status.st_mode)) {
+                close(descriptor);
+                return ProfileState::ReadStatus::error;
+            }
 
             char buffer[16384];
             while (true) {

@@ -372,23 +372,46 @@ def stage_chooser(fixture_root, run_dir, chooser, nonce):
     }
 
     notice = chooser.get("notice")
-    if notice is not None:
+    invalid_notice = chooser.get("invalidNotice")
+    notice_path = os.path.join(session_root, "session-notice.json")
+    if notice is not None and invalid_notice is not None:
+        fail("chooser.notice and chooser.invalidNotice are mutually exclusive")
+    if invalid_notice is not None:
+        if not isinstance(invalid_notice, str):
+            fail("chooser.invalidNotice must be a string")
+        with open(notice_path, "w", encoding="utf-8") as handle:
+            handle.write(invalid_notice)
+        env["NITROPIE_SESSION_NOTICE"] = notice_path
+    elif notice is not None:
         if isinstance(notice, str):
             notice = {"kind": notice}
         if not isinstance(notice, dict) or notice.get("kind") not in CHOOSER_NOTICE_KINDS:
             fail(f"chooser.notice must name one of {CHOOSER_NOTICE_KINDS}")
-        notice_profile = notice.get("profile")
-        if notice_profile is not None and notice_profile not in ids:
-            fail(f"chooser.notice.profile {notice_profile!r} is not a known profile")
-        write_json(os.path.join(session_root, "session-notice.json"), {
+        profile_value = (notice["profileId"] if "profileId" in notice
+                         else notice.get("profile"))
+        if profile_value is None:
+            profile_id = None
+        elif profile_value in ids:
+            profile_id = ids[profile_value]
+        elif (isinstance(profile_value, str) and
+              re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-"
+                           r"[0-9a-f]{12}", profile_value)):
+            profile_id = profile_value
+        else:
+            fail(f"chooser.notice profileId {profile_value!r} is not a known profile or a "
+                 "canonical UUIDv4")
+        message = notice.get("message", "the profile could not be started")
+        if not isinstance(message, str):
+            fail("chooser.notice message must be a string")
+        write_json(notice_path, {
             "schema": "nitropie.profile-session-notice",
             "version": 1,
             "kind": notice["kind"],
-            "profileId": ids[notice_profile] if notice_profile else None,
-            "message": notice.get("message", "the profile could not be started"),
+            "profileId": profile_id,
+            "message": message,
             "at": "2026-01-01T00:00:00Z",
         })
-        env["NITROPIE_SESSION_NOTICE"] = os.path.join(session_root, "session-notice.json")
+        env["NITROPIE_SESSION_NOTICE"] = notice_path
 
     appdata = os.path.join(home, "ES-DE")
     return home, appdata, env
@@ -496,6 +519,47 @@ def check_same_frames(captures, pairs, label):
             fail(f"{label}: sameFrames names a capture that was not taken")
         if captures[left]["hashes"] != captures[right]["hashes"]:
             fail(f"{label}: the screen changed between {left} and {right}")
+
+
+def check_control_free(captures, names, label):
+    """Fails when a captured scene line contains a control character."""
+    for name in names:
+        if name not in captures:
+            fail(f"{label}: sceneControlFree names a capture that was not taken")
+        for line in captures[name]["text"]:
+            if any(ord(character) < 0x20 or ord(character) == 0x7f for character in line):
+                fail(f"{label}: capture {name} contains a control character")
+
+
+def check_scene_baseline(own_captures, baseline_captures, spec, label):
+    """Compares a capture against a capture of an earlier scenario.
+
+    Every baseline line must still be present, the only extra lines are the declared banner
+    lines, and the frame hash either stays identical or changes as declared.
+    """
+    base = baseline_captures.get(spec.get("capture"))
+    own = own_captures.get(spec.get("own"))
+    if base is None:
+        fail(f"{label}: the baseline capture {spec.get('capture')!r} was not taken")
+    if own is None:
+        fail(f"{label}: the own capture {spec.get('own')!r} was not taken")
+    base_lines = base["text"]
+    own_lines = own["text"]
+    for line in base_lines:
+        if line not in own_lines:
+            fail(f"{label}: the baseline scene line {line!r} is missing")
+    extra = [line for line in own_lines if line not in base_lines]
+    expected = spec.get("addedLines", 0)
+    if len(extra) != expected:
+        fail(f"{label}: expected {expected} added scene lines, found {len(extra)}: {extra}")
+    frame = spec.get("frame", "differs")
+    if frame not in ("same", "differs"):
+        fail(f"{label}: sceneBaseline.frame must be \"same\" or \"differs\"")
+    same = own["hashes"] == base["hashes"]
+    if frame == "same" and not same:
+        fail(f"{label}: the frame hash differs from the baseline")
+    if frame == "differs" and same:
+        fail(f"{label}: the frame hash equals the baseline")
 
 
 def check_request(run_dir, fixture_root, request, nonce):
@@ -764,6 +828,7 @@ def main():
 
     os.makedirs(args.work_dir, exist_ok=True)
     results = {}
+    scenes = {}
 
     for name in scenarios:
         expectations_path = os.path.join(args.scenarios, f"{name}.json")
@@ -874,6 +939,7 @@ def main():
             log_state = check_log(appdata, expectations, name)
             for captures in launch_captures:
                 check_same_frames(captures, expectations.get("sameFrames", []), name)
+                check_control_free(captures, expectations.get("sceneControlFree", []), name)
 
             wifi_state = {}
             if wifi_backend == "required":
@@ -1006,6 +1072,16 @@ def main():
                 fail(f"{name}: run {index} changed the staged chooser tree differently than run 1")
             if run["log"] != first["log"]:
                 fail(f"{name}: run {index} checked different log patterns than run 1")
+
+        baseline = expectations.get("sceneBaseline")
+        if baseline is not None:
+            if not isinstance(baseline, dict) or "scenario" not in baseline:
+                fail(f"{name}: sceneBaseline needs a scenario")
+            baseline_name = baseline["scenario"]
+            if baseline_name not in scenes:
+                fail(f"{name}: the baseline scenario {baseline_name} has not run yet")
+            check_scene_baseline(first["captures"][0], scenes[baseline_name][0], baseline, name)
+        scenes[name] = first["captures"]
 
         results[name] = {
             "runs": runs,

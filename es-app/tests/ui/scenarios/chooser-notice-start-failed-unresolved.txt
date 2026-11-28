@@ -1,0 +1,7 @@
+# A start failure for the entry whose metadata is unreadable names the placeholder, not an id.
+wait-text "SELECT PROFILE" 300
+wait-text "chooser focus=1 entries=David|Dolly|Unresolved profile" 300
+wait-text "THE PROFILE COULD NOT BE STARTED: Unresolved profile" 300
+wait-text "the profile metadata is unresolved" 300
+capture notice
+quit

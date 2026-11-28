@@ -1,0 +1,7 @@
+# A switch aborted by a straggler process has its own headline and keeps the chooser usable.
+wait-text "SELECT PROFILE" 300
+wait-text "chooser focus=1 entries=David|Dolly|Unresolved profile" 300
+wait-text "THE PROFILE SWITCH WAS CANCELLED BECAUSE ANOTHER PROCESS IS STILL RUNNING" 300
+wait-text "another process is still running" 300
+capture notice
+quit

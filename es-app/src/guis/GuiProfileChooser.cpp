@@ -35,6 +35,24 @@ namespace
     {
         return entry.resolved ? entry.displayName : _(ProfileChooser::PLACEHOLDER_NAME);
     }
+
+    // The supervisor's message is English diagnostics. Never render control characters, and cap
+    // the line at 160 characters of text plus an ellipsis, backing off UTF-8 continuation bytes.
+    std::string noticeDetailText(const std::string& message)
+    {
+        std::string clean;
+        for (const unsigned char character : message) {
+            if (character < 0x20 || character == 0x7f)
+                continue;
+            clean.push_back(static_cast<char>(character));
+        }
+        if (clean.size() <= 160)
+            return clean;
+        std::size_t cut {160};
+        while (cut > 0 && (static_cast<unsigned char>(clean[cut]) & 0xC0) == 0x80)
+            --cut;
+        return clean.substr(0, cut) + "...";
+    }
 } // namespace
 
 GuiProfileChooser::GuiProfileChooser(ProfileChooser::Model model)
@@ -60,6 +78,13 @@ GuiProfileChooser::GuiProfileChooser(ProfileChooser::Model model)
         glm::vec2 {messageWidth, 120.0f * s});
     addChild(mMessage.get());
 
+    const float detailWidth {mWidth * 0.9f};
+    mNoticeDetail = std::make_shared<TextComponent>(
+        "", Font::get(FONT_SIZE_SMALL), sDimTextColor, ALIGN_CENTER, ALIGN_CENTER,
+        glm::ivec2 {0, 0}, glm::vec3 {(mWidth - detailWidth) / 2.0f, 150.0f * s, 0.0f},
+        glm::vec2 {detailWidth, 24.0f * s});
+    addChild(mNoticeDetail.get());
+
     mHint = std::make_shared<TextComponent>(
         "", Font::get(FONT_SIZE_SMALL), sDimTextColor, ALIGN_CENTER, ALIGN_CENTER,
         glm::ivec2 {0, 0}, glm::vec3 {0.0f, 664.0f * s, 0.0f}, glm::vec2 {mWidth, 28.0f * s});
@@ -76,6 +101,46 @@ GuiProfileChooser::GuiProfileChooser(ProfileChooser::Model model)
     buildTiles();
     refreshFocus();
     mHint->setText(_("A: SELECT PROFILE"));
+    if (mModel.notice().present)
+        showNotice();
+}
+
+void GuiProfileChooser::showNotice()
+{
+    const float s {scale()};
+    const float width {mWidth * 0.9f};
+    mMessage->setPosition((mWidth - width) / 2.0f, 110.0f * s);
+    mMessage->setSize(width, 34.0f * s);
+    mMessage->setColor(sErrorColor);
+    mMessage->setText(noticeHeadline());
+    mNoticeDetail->setText(noticeDetailText(mModel.notice().message));
+}
+
+std::string GuiProfileChooser::noticeHeadline() const
+{
+    const ProfileChooser::Notice& notice {mModel.notice()};
+    if (notice.kind == "start-failed") {
+        std::string headline {_("THE PROFILE COULD NOT BE STARTED")};
+        if (!notice.profileId.empty()) {
+            for (const ProfileChooser::Entry& entry : mModel.entries()) {
+                if (entry.id == notice.profileId) {
+                    headline += ": " + entryName(entry);
+                    break;
+                }
+            }
+        }
+        return headline;
+    }
+    if (notice.kind == "switch-aborted") {
+        return _("THE PROFILE SWITCH WAS CANCELLED BECAUSE ANOTHER PROCESS IS STILL RUNNING");
+    }
+    if (notice.kind == "switch-interrupted")
+        return _("THE LAST PROFILE SWITCH WAS INTERRUPTED");
+    if (notice.kind == "last-profile-unknown")
+        return _("THE LAST PROFILE IS NO LONGER AVAILABLE");
+    if (notice.kind == "session-recovered")
+        return _("THE SESSION WAS RESTARTED");
+    return _("THE PROFILE COULD NOT BE STARTED");
 }
 
 float GuiProfileChooser::scale() const

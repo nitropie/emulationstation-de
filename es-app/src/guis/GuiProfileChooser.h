@@ -38,6 +38,8 @@ public:
 private:
     void buildTiles();
     void refreshFocus();
+    void showNotice();
+    std::string noticeHeadline() const;
     void select(const int index);
     float scale() const;
     float tileSize() const;
@@ -54,6 +56,7 @@ private:
     std::shared_ptr<TextComponent> mTitle;
     std::shared_ptr<TextComponent> mHint;
     std::shared_ptr<TextComponent> mMessage;
+    std::shared_ptr<TextComponent> mNoticeDetail;
     bool mSelectionSent {false};
     float mWidth {1280.0f};
     float mHeight {720.0f};

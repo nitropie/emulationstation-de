@@ -1,0 +1,7 @@
+# A recovered session has its own headline.
+wait-text "SELECT PROFILE" 300
+wait-text "chooser focus=1 entries=David|Dolly|Unresolved profile" 300
+wait-text "THE SESSION WAS RESTARTED" 300
+wait-text "the session was recovered after a crash" 300
+capture notice
+quit

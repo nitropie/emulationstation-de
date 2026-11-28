@@ -1,0 +1,26 @@
+{
+  "runs": 2,
+  "chooser": {
+    "fixture": "chooser-boot",
+    "lastProfile": "dolly",
+    "notice": {
+      "kind": "switch-interrupted",
+      "message": "the switch was interrupted after the old child exited"
+    }
+  },
+  "launch": [
+    "chooser-notice-switch-interrupted.txt"
+  ],
+  "exitStatus": 0,
+  "request": {
+    "expect": "absent"
+  },
+  "unchanged": true,
+  "sceneBaseline": {
+    "scenario": "chooser-boot",
+    "capture": "chooser-boot",
+    "own": "notice",
+    "addedLines": 2,
+    "frame": "differs"
+  }
+}

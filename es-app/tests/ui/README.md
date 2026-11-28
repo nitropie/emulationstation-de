@@ -276,6 +276,25 @@ whole request bytes, a second accept after a move must not rewrite it), `chooser
 (back/start/X/Y/Back and idle frames leave the screen unchanged) and
 `chooser-unresolved-selectable` (the placeholder entry is selectable).
 
+A `chooser.notice` block stages `R/session-notice.json` with a `kind`, an optional `profileId`
+(a fixture slug or a canonical UUIDv4) and an optional `message`; `chooser.invalidNotice` writes
+an arbitrary raw file instead. The chooser only reads the notice: the supervisor owns it, and
+the `unchanged` manifest proves the chooser neither deletes nor rewrites it. The banner shows a
+translated headline per kind (a start failure names the profile, or the placeholder for an
+unresolved entry) and the supervisor's message as a smaller line, cleaned of control characters
+and capped at 160 characters plus `...`. The notice scenarios are
+`chooser-notice-start-failed`, `chooser-notice-start-failed-unresolved`,
+`chooser-notice-switch-aborted`, `chooser-notice-switch-interrupted`,
+`chooser-notice-last-profile-unknown`, `chooser-notice-session-recovered`,
+`chooser-notice-invalid` (no banner, `session notice ignored` in the log) and
+`chooser-notice-long-message`.
+
+`sceneBaseline` compares a capture with a capture of an earlier scenario: every baseline line
+must still be present, the extra lines are counted (`addedLines`) and the frame hash must stay
+the same or change as declared. The notice scenarios use `chooser-boot` as the baseline, proving
+the banner adds only its two lines; `chooser-notice-invalid` has zero added lines and the same
+frame. `sceneControlFree` fails when a captured scene line contains a control character.
+
 ## Known limits
 
 - Mesa `llvmpipe` output is not pixel-identical to the Raspberry Pi GPU. Pixel assertions compare

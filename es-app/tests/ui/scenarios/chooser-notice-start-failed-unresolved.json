@@ -1,0 +1,27 @@
+{
+  "runs": 2,
+  "chooser": {
+    "fixture": "chooser-boot",
+    "lastProfile": "dolly",
+    "notice": {
+      "kind": "start-failed",
+      "profileId": "broken",
+      "message": "the profile metadata is unresolved"
+    }
+  },
+  "launch": [
+    "chooser-notice-start-failed-unresolved.txt"
+  ],
+  "exitStatus": 0,
+  "request": {
+    "expect": "absent"
+  },
+  "unchanged": true,
+  "sceneBaseline": {
+    "scenario": "chooser-boot",
+    "capture": "chooser-boot",
+    "own": "notice",
+    "addedLines": 2,
+    "frame": "differs"
+  }
+}

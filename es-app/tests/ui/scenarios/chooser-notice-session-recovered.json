@@ -1,0 +1,26 @@
+{
+  "runs": 2,
+  "chooser": {
+    "fixture": "chooser-boot",
+    "lastProfile": "dolly",
+    "notice": {
+      "kind": "session-recovered",
+      "message": "the session was recovered after a crash"
+    }
+  },
+  "launch": [
+    "chooser-notice-session-recovered.txt"
+  ],
+  "exitStatus": 0,
+  "request": {
+    "expect": "absent"
+  },
+  "unchanged": true,
+  "sceneBaseline": {
+    "scenario": "chooser-boot",
+    "capture": "chooser-boot",
+    "own": "notice",
+    "addedLines": 2,
+    "frame": "differs"
+  }
+}

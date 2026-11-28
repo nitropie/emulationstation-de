@@ -30,12 +30,14 @@
 #include "SystemStatus.h"
 #include "guis/GuiDetectDevice.h"
 #include "guis/GuiLaunchScreen.h"
+#include "guis/GuiProfileChooser.h"
 #include "utils/FileSystemUtil.h"
 #include "utils/LocalizationUtil.h"
 #include "utils/PlatformUtil.h"
 #include "utils/StringUtil.h"
 #include "views/ViewController.h"
 
+#include "profiles/ProfileChooserModel.h"
 #include "profiles/ProfileMode.h"
 #include "profiles/ProfileSwitch.h"
 
@@ -773,8 +775,10 @@ int main(int argc, char* argv[])
         }
     }
 
-    // Resolve the profile session from the launcher environment, if any.
-    ProfileMode::initialize();
+    // The chooser has no profile identity: a catalog without NITROPIE_PROFILE_ID is an
+    // unresolved session in ProfileMode, and chooser mode must not read or write profile state.
+    if (!ProfileSwitch::isChooserMode())
+        ProfileMode::initialize();
 
     // Always close the log on exit.
     atexit(&onExit);
@@ -1093,6 +1097,43 @@ int main(int argc, char* argv[])
 
     renderer = Renderer::getInstance();
     window = Window::getInstance();
+
+    // Chooser mode: a neutral screen before any library state exists. Branch before
+    // ViewController, CollectionSystemsManager, the theme list, SystemData and every gamelist or
+    // personal-state store, so nothing outside the session catalog and metadata files is read.
+    if (ProfileSwitch::isChooserMode()) {
+        LOG(LogInfo) << "Session mode: chooser";
+        if (!window->init()) {
+            LOG(LogError) << "Window failed to initialize";
+            return 1;
+        }
+
+        ProfileChooser::Model chooser {ProfileChooser::Model::fromEnvironment()};
+        if (!chooser.isUsable())
+            LOG(LogError) << "The profile chooser is not usable: " << chooser.error();
+        window->pushGui(new GuiProfileChooser(std::move(chooser)));
+
+        // The normal application loop also sends the readiness acknowledgement after the first
+        // completed frame, which is exactly the chooser contract.
+        UiTest::initialize();
+        applicationLoop();
+
+        // Chooser mode never pushed ViewController, so the normal drain below cannot terminate.
+        while (window->peekGui() != nullptr)
+            delete window->peekGui();
+        window->deinit();
+        TextureResource::setExit();
+
+#if defined(FREEIMAGE_LIB)
+        FreeImage_DeInitialise();
+#endif
+
+        Utils::Platform::processQuitMode();
+        const int exitCode {
+            ProfileSwitch::finalizeExitCode(Utils::Platform::quitExitCode(), true)};
+        LOG(LogInfo) << "ES-DE cleanly shutting down";
+        return exitCode;
+    }
 
     ViewController::getInstance()->setMenuColors();
     CollectionSystemsManager::getInstance();

@@ -323,6 +323,12 @@ namespace ProfileSwitch
         installDefaultBlockers();
     }
 
+    bool isChooserMode()
+    {
+        const char* mode {std::getenv("NITROPIE_SESSION_MODE")};
+        return mode != nullptr && std::string {mode} == sChooserMode;
+    }
+
     bool isEnabled()
     {
         if (!sInitialized)

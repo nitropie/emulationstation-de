@@ -44,6 +44,7 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMediaViewerOptions.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMenu.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiProfile.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiProfileChooser.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMetaDataEd.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiOfflineGenerator.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiOrphanedDataCleanup.h
@@ -73,6 +74,7 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileJson.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileMetadata.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileChooserModel.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileChooserController.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileMode.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileRecordKey.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSession.h
@@ -118,6 +120,7 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiLaunchScreen.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMenu.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiProfile.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiProfileChooser.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMediaViewerOptions.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMetaDataEd.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiOfflineGenerator.cpp
@@ -148,6 +151,7 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileJson.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileMetadata.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileChooserModel.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileChooserController.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileMode.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileRecordKey.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSession.cpp
@@ -519,6 +523,7 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSessionTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSwitchTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileChooserModelTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileChooserControllerTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/UiTestScriptTests.cpp)
     target_include_directories(es-app-tests PRIVATE
                                ${CMAKE_CURRENT_SOURCE_DIR}/src

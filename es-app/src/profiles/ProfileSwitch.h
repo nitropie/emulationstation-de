@@ -38,6 +38,11 @@ namespace ProfileSwitch
     // it. Safe to call more than once.
     void initialize();
 
+    // True when the launcher named chooser mode (NITROPIE_SESSION_MODE=chooser). Reads the
+    // environment directly and needs no window, so the start path can branch before
+    // ProfileMode::initialize(), which treats a catalog without a profile id as unresolved.
+    bool isChooserMode();
+
     // True when the environment names a mode, the nonce and request path are valid and, for
     // profile mode, a profile session resolved. Evaluated lazily because the session is only
     // available after ProfileMode::initialize().

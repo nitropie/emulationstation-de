@@ -647,3 +647,25 @@ TEST_CASE(switchProfileRequestWritesTheFlushReport)
 
     clearSwitchEnvironment();
 }
+
+TEST_CASE(switchEnvironmentChooserPredicate)
+{
+    clearSwitchEnvironment();
+    EXPECT(!ProfileSwitch::isChooserMode());
+
+    // Read straight from the environment, so the start path can branch before the session and
+    // window exist.
+    setEnv("NITROPIE_SESSION_MODE", "chooser");
+    EXPECT(ProfileSwitch::isChooserMode());
+
+    setEnv("NITROPIE_SESSION_MODE", "profile");
+    EXPECT(!ProfileSwitch::isChooserMode());
+
+    setEnv("NITROPIE_SESSION_MODE", "CHOOSER");
+    EXPECT(!ProfileSwitch::isChooserMode());
+
+    setEnv("NITROPIE_SESSION_MODE", "");
+    EXPECT(!ProfileSwitch::isChooserMode());
+
+    clearSwitchEnvironment();
+}

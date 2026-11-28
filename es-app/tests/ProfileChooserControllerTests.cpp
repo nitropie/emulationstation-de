@@ -1,0 +1,289 @@
+//  SPDX-License-Identifier: MIT
+//
+//  ES-DE Frontend
+//  ProfileChooserControllerTests.cpp
+//
+//  Test cases for the boot chooser focus rules: the four-per-row layout, clamping without
+//  wrapping, inert cancel/start/select, the one-shot activation guard, the failure reset and the
+//  unusable-model case. These are pure rules, independent of the GUI.
+//
+
+#include "TestHarness.h"
+
+#include "profiles/ProfileChooserController.h"
+#include "profiles/ProfileChooserModel.h"
+#include "profiles/ProfileSession.h"
+#include "profiles/ProfileStateFile.h"
+
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+namespace
+{
+    namespace fs = std::filesystem;
+    using Action = ProfileChooser::Controller::Action;
+    using Controller = ProfileChooser::Controller;
+
+    constexpr const char* sA {"11111111-1111-4111-8111-111111111111"};
+    constexpr const char* sB {"22222222-2222-4222-8222-222222222222"};
+    constexpr const char* sC {"33333333-3333-4333-8333-333333333333"};
+
+    void writeFile(const fs::path& path, const std::string& contents)
+    {
+        fs::create_directories(path.parent_path());
+        std::ofstream file {path, std::ios::binary | std::ios::trunc};
+        file << contents;
+    }
+
+    std::string metadata(const std::string& id, const std::string& name)
+    {
+        return "{\"schema\":\"nitropie.profile\",\"version\":1,\"id\":\"" + id +
+               "\",\"displayName\":\"" + name + "\",\"avatar\":\"dog\"}\n";
+    }
+
+    // A three-profile catalog in a temporary root. Corrupt metadata makes the model unusable and
+    // a valid last-profile file moves the initial highlight.
+    struct Fixture {
+        fs::path root;
+        ProfileSession::Catalog catalog;
+
+        Fixture(const std::string& name, const bool corruptAll, const bool lastIsB)
+            : root {fs::temp_directory_path() / ("es-de-chooser-controller-" + name)}
+        {
+            fs::remove_all(root);
+            fs::create_directories(root);
+            writeFile(root / "avatars.json",
+                      "{\"version\":1,\"default\":\"dog\",\"avatars\":["
+                      "{\"id\":\"dog\",\"file\":\"dog.png\",\"label\":\"Dog\"}]}\n");
+            writeFile(root / "a.json",
+                      corruptAll ? "{not json" : metadata(sA, "David"));
+            writeFile(root / "b.json",
+                      corruptAll ? "{not json" : metadata(sB, "Dolly"));
+            writeFile(root / "c.json",
+                      corruptAll ? "{not json" : metadata(sC, "Carol"));
+            writeFile(root / "catalog.json",
+                      "{\"version\":1,\"default\":\"" + std::string {sA} +
+                          "\",\"libraryRoot\":\"" + root.string() +
+                          "/library\",\"avatarManifest\":\"" + (root / "avatars.json").string() +
+                          "\",\"profiles\":[" + entry(sA, "a.json") + "," + entry(sB, "b.json") +
+                          "," + entry(sC, "c.json") + "]}\n");
+
+            if (lastIsB) {
+                writeFile(root / "session/last-profile.json",
+                          "{\"schema\":\"nitropie.profile-last\",\"version\":1,\"profileId\":\"" +
+                              std::string {sB} + "\",\"committedAt\":\"2026-01-01T00:00:00Z\"}\n");
+            }
+
+            std::string bytes;
+            ProfileState::systemFileOperations().readFile((root / "catalog.json").string(),
+                                                          bytes);
+            std::string error;
+            EXPECT(ProfileSession::readCatalog(bytes, catalog, error));
+        }
+
+        ~Fixture() { fs::remove_all(root); }
+
+        std::string entry(const std::string& id, const std::string& metadataFile) const
+        {
+            const fs::path home {root / "home" / id};
+            return "{\"id\":\"" + id + "\",\"metadata\":\"" + (root / metadataFile).string() +
+                   "\",\"home\":\"" + home.string() + "\",\"appdata\":\"" +
+                   (home / "ES-DE").string() + "\",\"saves\":\"" + (home / "saves").string() +
+                   "\",\"xdgConfigHome\":\"" + (home / ".config").string() +
+                   "\",\"xdgDataHome\":\"" + (home / ".local/share").string() +
+                   "\",\"xdgStateHome\":\"" + (home / ".local/state").string() +
+                   "\",\"xdgCacheHome\":\"" + (home / ".cache").string() + "\"}";
+        }
+
+        ProfileChooser::Model model() const
+        {
+            return ProfileChooser::Model::load(catalog, (root / "session").string(), "",
+                                               ProfileState::systemFileOperations());
+        }
+    };
+
+    void expectFocus(Controller& controller, const int expected)
+    {
+        EXPECT(controller.focus() == expected);
+    }
+
+    // A step that must move the focus and a step that must be clamped in place.
+    void move(Controller& controller, const Action action, const int expected)
+    {
+        const Controller::Result result {controller.handle(action)};
+        EXPECT(result.handled);
+        EXPECT(result.activated == -1);
+        expectFocus(controller, expected);
+    }
+
+    void clamp(Controller& controller, const Action action, const int expected)
+    {
+        const Controller::Result result {controller.handle(action)};
+        EXPECT(!result.handled);
+        EXPECT(result.activated == -1);
+        expectFocus(controller, expected);
+    }
+} // namespace
+
+TEST_CASE(chooser_controller_single_entry)
+{
+    Controller controller {1, 0};
+    EXPECT(controller.count() == 1);
+    expectFocus(controller, 0);
+
+    clamp(controller, Action::Left, 0);
+    clamp(controller, Action::Right, 0);
+    clamp(controller, Action::Up, 0);
+    clamp(controller, Action::Down, 0);
+
+    const Controller::Result accepted {controller.handle(Action::Accept)};
+    EXPECT(accepted.handled);
+    EXPECT(accepted.activated == 0);
+}
+
+TEST_CASE(chooser_controller_two_entries)
+{
+    Controller controller {2, 0};
+    move(controller, Action::Right, 1);
+    clamp(controller, Action::Right, 1);
+    move(controller, Action::Left, 0);
+    clamp(controller, Action::Left, 0);
+    // One row: the vertical moves stay where they are.
+    clamp(controller, Action::Down, 0);
+    clamp(controller, Action::Up, 0);
+}
+
+TEST_CASE(chooser_controller_five_entries_rows_of_four)
+{
+    // Row 0: 0 1 2 3, row 1: 4.
+    Controller controller {5, 0};
+    move(controller, Action::Right, 1);
+    move(controller, Action::Right, 2);
+    move(controller, Action::Right, 3);
+    clamp(controller, Action::Right, 3);
+    // Row 1 is shorter, so the column clamps to its last tile.
+    move(controller, Action::Down, 4);
+    clamp(controller, Action::Down, 4);
+    clamp(controller, Action::Left, 4);
+    move(controller, Action::Up, 0);
+
+    // Column 2 has no tile in row 1 either.
+    move(controller, Action::Right, 1);
+    move(controller, Action::Right, 2);
+    move(controller, Action::Down, 4);
+    move(controller, Action::Up, 0);
+    clamp(controller, Action::Up, 0);
+}
+
+TEST_CASE(chooser_controller_nine_entries_rows_of_four)
+{
+    // Row 0: 0 1 2 3, row 1: 4 5 6 7, row 2: 8.
+    Controller controller {9, 0};
+    move(controller, Action::Right, 1);
+    move(controller, Action::Down, 5);
+    move(controller, Action::Down, 8);
+    clamp(controller, Action::Down, 8);
+    move(controller, Action::Up, 4);
+    move(controller, Action::Up, 0);
+    move(controller, Action::Right, 1);
+    move(controller, Action::Right, 2);
+    move(controller, Action::Right, 3);
+    move(controller, Action::Down, 7);
+    clamp(controller, Action::Right, 7);
+    move(controller, Action::Up, 3);
+    move(controller, Action::Left, 2);
+    move(controller, Action::Left, 1);
+    move(controller, Action::Left, 0);
+    clamp(controller, Action::Left, 0);
+}
+
+TEST_CASE(chooser_controller_initial_index_clamps)
+{
+    EXPECT(Controller(3, -5).focus() == 0);
+    EXPECT(Controller(3, 99).focus() == 2);
+    EXPECT(Controller(0, 2).focus() == -1);
+    EXPECT(Controller(-1, 0).count() == 0);
+    EXPECT(Controller(0, 0).activate() == -1);
+}
+
+TEST_CASE(chooser_controller_cancel_start_select_are_inert)
+{
+    Controller controller {3, 1};
+    for (const Action action : {Action::Cancel, Action::Start, Action::Select}) {
+        const Controller::Result result {controller.handle(action)};
+        EXPECT(!result.handled);
+        EXPECT(result.activated == -1);
+        expectFocus(controller, 1);
+        EXPECT(!controller.activated());
+    }
+    // The rejected actions must not have consumed the one activation either.
+    EXPECT(controller.activate() == 1);
+}
+
+TEST_CASE(chooser_controller_activate_once_and_in_flight_guard)
+{
+    Controller controller {3, 1};
+    EXPECT(controller.activate() == 1);
+    EXPECT(controller.activated());
+    EXPECT(controller.activate() == -1);
+
+    // Every action is ignored while the activation is in flight.
+    clamp(controller, Action::Left, 1);
+    clamp(controller, Action::Right, 1);
+    clamp(controller, Action::Up, 1);
+    clamp(controller, Action::Down, 1);
+    const Controller::Result again {controller.handle(Action::Accept)};
+    EXPECT(!again.handled);
+    EXPECT(again.activated == -1);
+}
+
+TEST_CASE(chooser_controller_failure_resets_the_guard)
+{
+    Controller controller {2, 0};
+    EXPECT(controller.activate() == 0);
+    controller.releaseAfterFailure();
+    EXPECT(!controller.activated());
+
+    // The user can move and try again after a refused request.
+    move(controller, Action::Right, 1);
+    const Controller::Result accepted {controller.handle(Action::Accept)};
+    EXPECT(accepted.handled);
+    EXPECT(accepted.activated == 1);
+    EXPECT(controller.activate() == -1);
+}
+
+TEST_CASE(chooser_controller_uses_the_model_highlight_and_count)
+{
+    // David is the default but Dolly was committed last, so the chooser starts on Dolly.
+    Fixture fixture {"highlight", false, true};
+    const ProfileChooser::Model model {fixture.model()};
+    EXPECT(model.isUsable());
+    EXPECT(model.entries().size() == 3);
+    EXPECT(model.highlight() == 1);
+
+    Controller controller {Controller::fromModel(model)};
+    EXPECT(controller.count() == 3);
+    expectFocus(controller, 1);
+    EXPECT(controller.activate() == 1);
+}
+
+TEST_CASE(chooser_controller_unusable_model_has_no_selection)
+{
+    Fixture fixture {"unusable", true, false};
+    const ProfileChooser::Model model {fixture.model()};
+    EXPECT(!model.isUsable());
+
+    Controller controller {Controller::fromModel(model)};
+    EXPECT(controller.count() == 0);
+    expectFocus(controller, -1);
+    EXPECT(controller.activate() == -1);
+
+    for (const Action action : {Action::Left, Action::Right, Action::Up, Action::Down,
+                                Action::Accept, Action::Cancel, Action::Start, Action::Select}) {
+        const Controller::Result result {controller.handle(action)};
+        EXPECT(!result.handled);
+        EXPECT(result.activated == -1);
+    }
+}

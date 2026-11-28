@@ -1,0 +1,58 @@
+//  SPDX-License-Identifier: MIT
+//
+//  ES-DE Frontend
+//  GuiProfileChooser.h
+//
+//  The boot chooser (design section 9): one tile per declared profile, in catalog order, with the
+//  avatar and display name read from that profile's metadata. The last successful profile is
+//  highlighted, but a selection is always required: there is no timeout, no auto-pick and no way
+//  out, because the supervisor treats a chooser exit without a selection as a startup failure.
+//
+
+#ifndef ES_APP_GUIS_GUI_PROFILE_CHOOSER_H
+#define ES_APP_GUIS_GUI_PROFILE_CHOOSER_H
+
+#include "GuiComponent.h"
+#include "components/ImageComponent.h"
+#include "components/TextComponent.h"
+#include "profiles/ProfileChooserController.h"
+#include "profiles/ProfileChooserModel.h"
+
+#include <memory>
+#include <string>
+#include <vector>
+
+class GuiProfileChooser : public GuiComponent
+{
+public:
+    explicit GuiProfileChooser(ProfileChooser::Model model);
+
+    void render(const glm::mat4& parentTrans) override;
+    bool input(InputConfig* config, Input input) override;
+    std::vector<HelpPrompt> getHelpPrompts() override;
+
+private:
+    void buildTiles();
+    void refreshFocus();
+    void select(const int index);
+    float scale() const;
+    float tileSize() const;
+    float tileGap() const;
+    float nameHeight() const;
+    float gridTop() const;
+    glm::vec2 tilePosition(int index) const;
+    glm::vec2 namePosition(int index) const;
+
+    ProfileChooser::Model mModel;
+    ProfileChooser::Controller mController;
+    std::vector<std::shared_ptr<ImageComponent>> mTiles;
+    std::vector<std::shared_ptr<TextComponent>> mNames;
+    std::shared_ptr<TextComponent> mTitle;
+    std::shared_ptr<TextComponent> mHint;
+    std::shared_ptr<TextComponent> mMessage;
+    bool mSelectionSent {false};
+    float mWidth {1280.0f};
+    float mHeight {720.0f};
+};
+
+#endif // ES_APP_GUIS_GUI_PROFILE_CHOOSER_H

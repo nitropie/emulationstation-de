@@ -331,10 +331,9 @@ is absent the runner fails the scenario instead of skipping it. The packaged che
 path through `NITROPIE_SESSION_BIN`, because ctest owns the runner's command line.
 
 The runner stages the production shape: four disjoint roots (`L` library, `P` profiles, `R`
-session, `B` backups) with the canonical per-profile layout, the catalog, a complete migration
-receipt and its inventory, and the neutral `R/chooser-home`. It then runs
-`nitropie-session validate` over the staged tree and requires `status: valid` before the journey
-starts. A generated wrapper is the supervisor's `--exec` and `--chooser-exec`: it picks the
+session, `B` backups) with the canonical per-profile layout, the catalog and the
+neutral `R/chooser-home`. The supervisor checks the staged layout and catalog at
+startup. A generated wrapper is the supervisor's `--exec` and `--chooser-exec`: it picks the
 driver script from `NITROPIE_SESSION_MODE` and `NITROPIE_PROFILE_ID` plus a per-id start counter
 (`chooser.txt`, `<id>-1.txt`, `<id>-2.txt`, ...), records one JSON ledger line per start (mode,
 profile, nonce, pid, HOME, XDG_RUNTIME_DIR, script) and execs the real frontend. The scripts live

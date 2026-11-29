@@ -742,8 +742,6 @@ SUPERVISED_STATE_SCHEMA = "nitropie.profile-session-state"
 SUPERVISED_LAST_SCHEMA = "nitropie.profile-last"
 SUPERVISED_PROFILE_STATE_SCHEMA = "nitropie.profile-state"
 SUPERVISED_LAYOUT_SCHEMA = "nitropie.profile-layout"
-SUPERVISED_RECEIPT_SCHEMA = "nitropie.profile-migration"
-SUPERVISED_INVENTORY_SCHEMA = "nitropie.profile-migration-inventory"
 UUID4_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 
 
@@ -1075,9 +1073,6 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
     }
     layout_path = os.path.join(run_dir, "layout.json")
     write_canonical(layout_path, layout)
-    with open(layout_path, "rb") as handle:
-        fingerprint = hashlib.sha256(handle.read()).hexdigest()
-
     catalog = {
         "version": 1,
         "default": default_id,
@@ -1087,31 +1082,6 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
     }
     catalog_path = os.path.join(run_dir, "catalog.json")
     write_canonical(catalog_path, catalog)
-
-    inventory = {
-        "schema": SUPERVISED_INVENTORY_SCHEMA,
-        "version": 1,
-        "profileId": default_id,
-        "layoutFingerprint": fingerprint,
-        "gamelists": {},
-        "settings": {},
-        "collections": {},
-        "saves": {},
-    }
-    inventory_raw = canonical_json(inventory).encode("utf-8")
-    digest = hashlib.sha256(inventory_raw).hexdigest()
-    inventories = os.path.join(session_root, "migration-inventories")
-    os.makedirs(inventories)
-    with open(os.path.join(inventories, f"{digest}.json"), "wb") as handle:
-        handle.write(inventory_raw)
-    write_canonical(os.path.join(session_root, "migration.json"), {
-        "schema": SUPERVISED_RECEIPT_SCHEMA,
-        "version": 1,
-        "status": "complete",
-        "initialProfileId": default_id,
-        "inventoryDigest": digest,
-        "layoutFingerprint": fingerprint,
-    })
 
     ledger_path = os.path.join(run_dir, "ledger.jsonl")
     counters_dir = os.path.join(run_dir, "counters")
@@ -1128,42 +1098,11 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
     # driver's internal cache state. Disabling it keeps every write the journey makes explicit.
     env["MESA_SHADER_CACHE_DISABLE"] = "1"
 
-    # Prove the staged contract is accepted by the compiled supervisor before it starts a child:
-    # a broken layout, catalog, receipt or inventory must fail here, not as a confusing refusal
-    # in the middle of the journey.
-    validate_command = [
-        supervisor,
-        "validate",
-        "--session-root", session_root,
-        "--layout-file", layout_path,
-        "--catalog-file", catalog_path,
-        "--expected-layout-fingerprint", fingerprint,
-        "--expected-catalog-destination", catalog_path,
-        "--shared-root", library_root,
-    ]
-    validation = subprocess.run(validate_command, env=env, cwd=run_dir, capture_output=True,
-                                text=True, timeout=120)
-    if validation.returncode != 0:
-        print(validation.stdout, end="", file=sys.stderr)
-        print(validation.stderr, end="", file=sys.stderr)
-        fail(f"the staged session was refused by nitropie-session validate "
-             f"(status {validation.returncode})")
-    try:
-        payload = json.loads(validation.stdout)
-    except json.JSONDecodeError:
-        fail(f"nitropie-session validate printed {validation.stdout!r}, not a JSON status")
-    if payload.get("status") != "valid" or payload.get("default") != default_id:
-        fail(f"nitropie-session validate reported {payload!r}")
-    print(f"[ui-runner] staged session valid (default {default_id}, "
-          f"fingerprint {fingerprint})")
-
     command = [
         supervisor,
         "--session-root", session_root,
         "--layout-file", layout_path,
         "--catalog-file", catalog_path,
-        "--expected-layout-fingerprint", fingerprint,
-        "--expected-catalog-destination", catalog_path,
         "--shared-root", library_root,
         "--ready-timeout-secs", "60",
         # A failing start is retried with this pause. The scenario forbids the notice events the

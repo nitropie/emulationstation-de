@@ -227,7 +227,8 @@ namespace
         sBlockers.emplace_back("game-launched", []() {
             Window* window {Window::getInstance()};
             return window != nullptr &&
-                   (window->getGameLaunchedState() || window->getGameLaunched() != nullptr);
+                   ProfileSwitch::gameLaunchBlocks(window->getGameLaunchedState(),
+                                                   window->getGameLaunched() != nullptr);
         });
 
         // es-core/src/Window.h:getGuiStackSize() - any dialog, the scraper search and single
@@ -255,6 +256,15 @@ namespace
 
 namespace ProfileSwitch
 {
+    bool gameLaunchBlocks(const bool launchedState, const bool launchedGameSet)
+    {
+        // mGameLaunched (launchedGameSet) is set on every launch and cleared only when the
+        // RunInBackground child resumes, so it stays set after a foreground game exits; only
+        // the launched state means a game is running.
+        (void)launchedGameSet;
+        return launchedState;
+    }
+
     bool FlushReport::allOk() const
     {
         return overlays != "failure" && metadata != "failure" && settings != "failure" &&

@@ -669,3 +669,14 @@ TEST_CASE(switchEnvironmentChooserPredicate)
 
     clearSwitchEnvironment();
 }
+
+TEST_CASE(gameLaunchBlockerUsesOnlyTheLaunchedState)
+{
+    // mGameLaunched is set on every launch and cleared only when the RunInBackground child
+    // resumes, so its leftover value after a foreground game exits must not block a switch.
+    // Only the launched state means a game is running.
+    EXPECT(!ProfileSwitch::gameLaunchBlocks(false, false));
+    EXPECT(!ProfileSwitch::gameLaunchBlocks(false, true));
+    EXPECT(ProfileSwitch::gameLaunchBlocks(true, false));
+    EXPECT(ProfileSwitch::gameLaunchBlocks(true, true));
+}

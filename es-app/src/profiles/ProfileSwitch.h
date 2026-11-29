@@ -81,6 +81,13 @@ namespace ProfileSwitch
     void discardRequest();
 
     // Test seams.
+    //
+    // The predicate of the default `game-launched` blocker, exposed so tests can probe it
+    // without a Window. `launchedGameSet` is Window::getGameLaunched() != nullptr. Only
+    // `launchedState` means a game is running: mGameLaunched is set on every launch and
+    // cleared only when the RunInBackground child resumes, so it stays set after a foreground
+    // game exits. See ProfileSwitch.cpp.
+    bool gameLaunchBlocks(bool launchedState, bool launchedGameSet);
     void setFileOperationsForTesting(ProfileState::FileOperations& files);
     void setQuitHandlerForTesting(std::function<void()> handler);
     void setRequestIdForTesting(const std::string& requestId);

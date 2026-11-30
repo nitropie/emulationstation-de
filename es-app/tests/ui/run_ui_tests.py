@@ -996,10 +996,10 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
                           os.path.join(appdata, "profile-state"),
                           os.path.join(home, "saves"),
                           os.path.join(home, "ROMs", "snes"),
-                          os.path.join(home, ".config"),
-                          os.path.join(home, ".local", "share"),
-                          os.path.join(home, ".local", "state"),
-                          os.path.join(home, ".cache")):
+                          os.path.join(home, "config"),
+                          os.path.join(home, "data"),
+                          os.path.join(home, "state"),
+                          os.path.join(home, "cache")):
             os.makedirs(directory, exist_ok=True)
         settings_path = os.path.join(appdata, "settings", "es_settings.xml")
         shutil.copyfile(os.path.join(fixture_root, "settings", "es_settings.xml"),
@@ -1031,10 +1031,10 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
             "home": home,
             "appdata": appdata,
             "saves": os.path.join(home, "saves"),
-            "xdgConfigHome": os.path.join(home, ".config"),
-            "xdgDataHome": os.path.join(home, ".local", "share"),
-            "xdgStateHome": os.path.join(home, ".local", "state"),
-            "xdgCacheHome": os.path.join(home, ".cache"),
+            "xdgConfigHome": os.path.join(home, "config"),
+            "xdgDataHome": os.path.join(home, "data"),
+            "xdgStateHome": os.path.join(home, "state"),
+            "xdgCacheHome": os.path.join(home, "cache"),
         })
         homes[profile["key"]] = home
 

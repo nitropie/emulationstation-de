@@ -32,11 +32,12 @@
       "lastProfile": "second",
       "phase": "stopped",
       "changedPaths": {
-        "david": [],
+        "david": [
+          "home/ES-DE/settings/es_settings.xml"
+        ],
         "second": [
           "home/ES-DE/collections",
           "home/ES-DE/controllers",
-          "home/ES-DE/downloaded_media",
           "home/ES-DE/gamelists",
           "home/ES-DE/logs",
           "home/ES-DE/logs/es_log.txt",

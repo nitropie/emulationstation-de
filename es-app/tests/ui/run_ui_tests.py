@@ -741,7 +741,6 @@ SUPERVISED_FORBIDDEN = ("notice", "ready-rejected", "ready-timeout", "switch-rej
 SUPERVISED_STATE_SCHEMA = "nitropie.profile-session-state"
 SUPERVISED_LAST_SCHEMA = "nitropie.profile-last"
 SUPERVISED_PROFILE_STATE_SCHEMA = "nitropie.profile-state"
-SUPERVISED_LAYOUT_SCHEMA = "nitropie.profile-layout"
 UUID4_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 
 
@@ -972,15 +971,6 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
         if not isinstance(crash["timeout"], (int, float)) or crash["timeout"] <= 0:
             fail("faults.crash timeout must be a positive number")
 
-    settings_flush_fail = supervised.get("settingsFlushFail")
-    if settings_flush_fail is True:
-        flush_fail_key = default_id
-    elif settings_flush_fail:
-        flush_fail_key = resolve_profile_value(settings_flush_fail, keys,
-                                               "settingsFlushFail")
-    else:
-        flush_fail_key = None
-
     session_root = os.path.join(run_dir, "R")
     profiles_root = os.path.join(run_dir, "P")
     library_root = os.path.join(run_dir, "L")
@@ -1014,11 +1004,6 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
         settings_path = os.path.join(appdata, "settings", "es_settings.xml")
         shutil.copyfile(os.path.join(fixture_root, "settings", "es_settings.xml"),
                         settings_path)
-        # The settings flush fails because pugixml cannot write over a directory at the settings
-        # path. This is the same mechanism the direct-launch flush-failure scenario uses.
-        if profile["id"] == flush_fail_key:
-            os.remove(settings_path)
-            os.makedirs(settings_path)
         shutil.copyfile(os.path.join(fixture_root, "custom_systems", "es_systems.xml"),
                         os.path.join(appdata, "custom_systems", "es_systems.xml"))
         rom_source = os.path.join(fixture_root, "roms", "snes")
@@ -1032,8 +1017,16 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
         if metadata.get("id") != profile["id"]:
             fail(f"{profile['metadata']} carries {metadata.get('id')!r}, the scenario declares "
                  f"{profile['id']!r}")
+        display_name = metadata.get("displayName")
+        avatar = metadata.get("avatar")
+        if not isinstance(display_name, str) or not display_name:
+            fail(f"{profile['metadata']} has no displayName")
+        if not isinstance(avatar, str) or not avatar:
+            fail(f"{profile['metadata']} has no avatar")
         entries.append({
             "id": profile["id"],
+            "displayName": display_name,
+            "avatar": avatar,
             "metadata": metadata_path,
             "home": home,
             "appdata": appdata,
@@ -1047,6 +1040,12 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
 
     shutil.copytree(os.path.join(fixture_root, "library", "gamelists"),
                     os.path.join(library_root, "gamelists"))
+    shared_roms = os.path.join(library_root, "roms", "snes")
+    os.makedirs(shared_roms, exist_ok=True)
+    os.makedirs(os.path.join(library_root, "media"), exist_ok=True)
+    rom_source = os.path.join(fixture_root, "roms", "snes")
+    for name in sorted(os.listdir(rom_source)):
+        shutil.copyfile(os.path.join(rom_source, name), os.path.join(shared_roms, name))
 
     avatars_dir = os.path.join(profiles_root, "avatars")
     os.makedirs(avatars_dir)
@@ -1062,55 +1061,56 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
         with open(os.path.join(avatars_dir, name), "wb") as handle:
             handle.write(png)
 
-    layout = {
-        "schema": SUPERVISED_LAYOUT_SCHEMA,
-        "version": 1,
-        "libraryRoot": library_root,
-        "profilesRoot": profiles_root,
-        "sessionRoot": session_root,
-        "backupRoot": backup_root,
-        "profiles": entries,
-    }
-    layout_path = os.path.join(run_dir, "layout.json")
-    write_canonical(layout_path, layout)
-    catalog = {
-        "version": 1,
-        "default": default_id,
-        "libraryRoot": library_root,
-        "avatarManifest": os.path.join(avatars_dir, "avatars.json"),
-        "profiles": entries,
-    }
-    catalog_path = os.path.join(run_dir, "catalog.json")
-    write_canonical(catalog_path, catalog)
-
     ledger_path = os.path.join(run_dir, "ledger.jsonl")
     counters_dir = os.path.join(run_dir, "counters")
     os.makedirs(counters_dir)
     wrapper = write_supervisor_wrapper(run_dir, binary, scenarios_dir, ledger_path, counters_dir,
                                       start_failures, crash)
-
     supervisor_home = os.path.join(run_dir, "supervisor-home")
     os.makedirs(supervisor_home)
     env = base_environment(supervisor_home, os.path.join(supervisor_home, "ES-DE"), run_dir)
     env["XDG_RUNTIME_DIR"] = runtime_dir
-    # The children write into the per-profile cache home, and Mesa's shader cache there is a set
-    # of content-addressed files that would make the per-profile path assertions depend on the
-    # driver's internal cache state. Disabling it keeps every write the journey makes explicit.
     env["MESA_SHADER_CACHE_DISABLE"] = "1"
+
+    config = {
+        "apiVersion": "nitropie.sh/v1alpha1",
+        "kind": "ProfileConfig",
+        "metadata": {"name": "ui-test"},
+        "spec": {
+            "defaultProfileId": default_id,
+            "libraryRoot": library_root,
+            "profilesRoot": profiles_root,
+            "sessionRoot": session_root,
+            "backupRoot": backup_root,
+            "avatarManifest": os.path.join(avatars_dir, "avatars.json"),
+            "exec": [wrapper],
+            "chooserExec": [wrapper],
+            "mediaRoot": os.path.join(library_root, "media"),
+            "romsRoot": os.path.join(library_root, "roms"),
+            "settingsPolicy": [],
+            "profiles": [
+                {
+                    "id": entry["id"],
+                    "displayName": entry["displayName"],
+                    "avatar": entry["avatar"],
+                    "settingsSeed": [],
+                    "artifacts": [],
+                }
+                for entry in entries
+            ],
+        },
+    }
+    config_path = os.path.join(run_dir, "profile-config.json")
+    write_canonical(config_path, config)
 
     command = [
         supervisor,
-        "--session-root", session_root,
-        "--layout-file", layout_path,
-        "--catalog-file", catalog_path,
-        "--shared-root", library_root,
+        "--config-file", config_path,
         "--ready-timeout-secs", "60",
         # A failing start is retried with this pause. The scenario forbids the notice events the
         # retries produce, so any retry fails the scenario instead of slowing it down.
         "--backoff-seconds", "0.05",
         "--cgroup-procs-file", os.path.join(run_dir, "cgroup-procs"),
-        "--chooser-exec", wrapper,
-        "--exec", wrapper,
     ]
 
     return {

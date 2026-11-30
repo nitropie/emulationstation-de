@@ -8,6 +8,8 @@
 
 #include "guis/GuiProfile.h"
 
+#include "guis/GuiHistory.h"
+
 #include "Window.h"
 #include "guis/GuiTextEditKeyboardPopup.h"
 #include "profiles/ProfileMode.h"
@@ -65,6 +67,17 @@ GuiProfile::GuiProfile()
         glm::ivec2 {0, 0}, glm::vec3 {0.0f, 640.0f * s, 0.0f}, glm::vec2 {mWidth, 28.0f * s});
     addChild(mHint.get());
 
+    // Configuration history is the last focusable row, so existing navigation is unchanged.
+    if (GuiHistory::visible()) {
+        const glm::vec2 historyPosition {historyRowPosition()};
+        const glm::vec2 historySize {historyRowSize()};
+        mHistoryRow = std::make_shared<TextComponent>(
+            _("CONFIGURATION HISTORY"), Font::get(FONT_SIZE_MEDIUM), sTextColor, ALIGN_CENTER,
+            ALIGN_CENTER, glm::ivec2 {0, 0},
+            glm::vec3 {historyPosition.x, historyPosition.y, 0.0f}, historySize);
+        addChild(mHistoryRow.get());
+    }
+
     rebuild();
     refresh();
 
@@ -116,6 +129,25 @@ glm::vec2 GuiProfile::tilePosition(const int index) const
     const float x {(mWidth - gridWidth) / 2.0f + column * (size + gap)};
     const float y {gridTop() + row * (size + gap)};
     return {x, y};
+}
+
+glm::vec2 GuiProfile::historyRowSize() const
+{
+    const float s {scale()};
+    return {std::min(600.0f * s, mWidth * 0.85f), 40.0f * s};
+}
+
+glm::vec2 GuiProfile::historyRowPosition() const
+{
+    const glm::vec2 size {historyRowSize()};
+    const int rows {avatarCount() == 0 ? 0 : (avatarCount() - 1) / sColumns + 1};
+    const float bottom {gridTop() + rows * (tileSize() + tileGap()) + tileGap()};
+    return {(mWidth - size.x) / 2.0f, bottom};
+}
+
+int GuiProfile::historyFocus() const
+{
+    return mHistoryRow == nullptr ? -1 : avatarCount() + 1;
 }
 
 int GuiProfile::avatarCount() const
@@ -264,7 +296,9 @@ bool GuiProfile::input(InputConfig* config, Input input)
     const int count {avatarCount()};
 
     if (config->isMappedTo("up", input)) {
-        if (mFocus > 0 && mFocus <= sColumns)
+        if (mFocus == historyFocus())
+            mFocus = count > 0 ? (count - 1) / sColumns * sColumns + 1 : 0;
+        else if (mFocus > 0 && mFocus <= sColumns)
             mFocus = 0;
         else if (mFocus > sColumns)
             mFocus -= sColumns;
@@ -274,6 +308,8 @@ bool GuiProfile::input(InputConfig* config, Input input)
             mFocus = count > 0 ? 1 : 0;
         else if (mFocus + sColumns <= count)
             mFocus += sColumns;
+        else if (mFocus <= count && historyFocus() > 0)
+            mFocus = historyFocus();
     }
     else if (config->isMappedTo("left", input)) {
         if (mFocus > 1)
@@ -286,6 +322,8 @@ bool GuiProfile::input(InputConfig* config, Input input)
     else if (config->isMappedTo("a", input)) {
         if (mFocus == 0)
             openNameEditor();
+        else if (mFocus == historyFocus())
+            mWindow->pushGui(new GuiConfigurationHistory());
         else
             selectAvatar(mFocus - 1);
     }
@@ -325,6 +363,17 @@ void GuiProfile::render(const glm::mat4& parentTrans)
     }
 
     GuiComponent::render(trans);
+
+    if (mFocus == historyFocus()) {
+        const glm::vec2 position {historyRowPosition()};
+        const glm::vec2 size {historyRowSize()};
+        renderer->setMatrix(trans);
+        renderer->drawRect(position.x, position.y, size.x, size.y, 0x22222EFF, 0x22222EFF);
+        renderer->drawRect(position.x, position.y, size.x, border, sHighlightColor,
+                           sHighlightColor);
+        renderer->drawRect(position.x, position.y + size.y - border, size.x, border,
+                           sHighlightColor, sHighlightColor);
+    }
 
     if (mFocus >= 1 && mFocus <= static_cast<int>(mTiles.size()) && !mReadOnly) {
         const glm::vec2 position {tilePosition(mFocus - 1)};

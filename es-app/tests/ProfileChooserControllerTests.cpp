@@ -15,6 +15,8 @@
 #include "profiles/ProfileSession.h"
 #include "profiles/ProfileStateFile.h"
 
+#include "ProfileDatabaseTestSupport.h"
+
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -37,12 +39,6 @@ namespace
         file << contents;
     }
 
-    std::string metadata(const std::string& id, const std::string& name)
-    {
-        return "{\"schema\":\"nitropie.profile\",\"version\":1,\"id\":\"" + id +
-               "\",\"displayName\":\"" + name + "\",\"avatar\":\"dog\"}\n";
-    }
-
     // A three-profile catalog in a temporary root. Corrupt metadata makes the model unusable and
     // a valid last-profile file moves the initial highlight.
     struct Fixture {
@@ -57,12 +53,16 @@ namespace
             writeFile(root / "avatars.json",
                       "{\"version\":1,\"default\":\"dog\",\"avatars\":["
                       "{\"id\":\"dog\",\"file\":\"dog.png\",\"label\":\"Dog\"}]}\n");
-            writeFile(root / "a.json",
-                      corruptAll ? "{not json" : metadata(sA, "David"));
-            writeFile(root / "b.json",
-                      corruptAll ? "{not json" : metadata(sB, "Dolly"));
-            writeFile(root / "c.json",
-                      corruptAll ? "{not json" : metadata(sC, "Carol"));
+            if (corruptAll) {
+                writeFile(root / "a.db", "{not json");
+                writeFile(root / "b.db", "{not json");
+                writeFile(root / "c.db", "{not json");
+            }
+            else {
+                EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(root / "a.db", sA, "David"));
+                EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(root / "b.db", sB, "Dolly"));
+                EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(root / "c.db", sC, "Carol"));
+            }
             writeFile(root / "catalog.json",
                       "{\"version\":1,\"default\":\"" + std::string {sA} +
                           "\",\"libraryRoot\":\"" + root.string() +

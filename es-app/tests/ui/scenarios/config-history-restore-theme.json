@@ -1,0 +1,48 @@
+{
+  "runs": 2,
+  "profile": {
+    "fixture": "profiled",
+    "id": "bbb35f7a-a579-4721-8510-2f777c27225a",
+    "metadata": "profile.json",
+    "preSeedUiSettings": true,
+    "settingsSeed": {
+      "ThemeColorScheme": {"type": "string", "value": "dark"},
+      "ThemeFontSize": {"type": "string", "value": "medium"},
+      "ThemeVariant": {"type": "string", "value": "textlistWithVideos"}
+    },
+    "history": [
+      {
+        "scope": "ui_settings",
+        "key": "",
+        "source": "migration",
+        "summary": "Imported from the previous installation",
+        "created_at": "2026-02-01T09:15:00Z",
+        "payload": "@head"
+      },
+      {
+        "scope": "ui_settings",
+        "key": "",
+        "source": "ui",
+        "summary": "Theme color scheme resolved by the theme",
+        "created_at": "2026-02-02T10:30:00Z",
+        "payload": "@head",
+        "label": "before the change"
+      }
+    ]
+  },
+  "launch": [
+    "config-history-restore-theme.txt"
+  ],
+  "sameFrames": [
+    ["theme-before", "theme-restored"]
+  ],
+  "differentFrames": [
+    ["theme-before", "theme-after"]
+  ],
+  "database": [
+    {
+      "path": "profile/profile.db",
+      "golden": "dump-config-history-theme.json"
+    }
+  ]
+}

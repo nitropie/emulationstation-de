@@ -8,7 +8,7 @@
 #include "TestHarness.h"
 
 #include "MigrationSplit.h"
-#include "Sha256.h"
+#include "profiles/RevisionStore.h"
 #include "StagingIo.h"
 #include "profiles/ProfileRecordKey.h"
 
@@ -242,7 +242,7 @@ TEST_CASE(sha256MatchesStandardVectors)
          "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"},
     };
     for (const auto& vector : vectors) {
-        MigrationSplit::Sha256 hash;
+        ProfileRevision::Sha256 hash;
         hash.update(vector.first);
         const std::string actual {hash.hex()};
         if (actual != vector.second)
@@ -254,7 +254,7 @@ TEST_CASE(sha256MatchesStandardVectors)
 
 TEST_CASE(sha256HandlesUnevenChunks)
 {
-    MigrationSplit::Sha256 hash;
+    ProfileRevision::Sha256 hash;
     hash.update("a");
     hash.update("b");
     hash.update("c");
@@ -262,7 +262,7 @@ TEST_CASE(sha256HandlesUnevenChunks)
            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
 
     const std::string message(1000000, 'a');
-    MigrationSplit::Sha256 chunked;
+    ProfileRevision::Sha256 chunked;
     std::size_t offset {0};
     const std::size_t sizes[] {1, 3, 7, 61, 63, 64, 65, 1000, 4096};
     std::size_t index {0};

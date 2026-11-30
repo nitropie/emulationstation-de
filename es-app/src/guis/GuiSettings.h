@@ -38,6 +38,17 @@ public:
                                   bool isPassword = false);
     void addSaveFunc(const std::function<void()>& func) { mSaveFuncs.push_back(func); }
 
+    // A configuration-history screen restored the settings tree that this menu's widgets were
+    // built from. Their editors and save functions describe the pre-restore state, so they must
+    // not run on close and write that state back over the restored one. Dropping them is the
+    // minimal existing-mechanics fix: the menu still closes normally, and reopening it rebuilds
+    // every row from the restored Settings.
+    void discardPendingSaves()
+    {
+        mSaveFuncs.clear();
+        mNeedsSaving = false;
+    }
+
     MenuComponent& getMenu() { return mMenu; }
     glm::vec2 getMenuSize() { return mMenu.getSize(); }
     void setMenuSize(glm::vec2 size) { mMenu.setSize(size); }

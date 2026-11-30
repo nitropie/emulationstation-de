@@ -15,10 +15,11 @@
   "request": {
     "expect": "absent"
   },
-  "files": [
+  "database": [
     {
-      "path": "profile/profile.json",
-      "golden": "profile.json"
+      "path": "profile/profile.db",
+      "golden": "dump-switch-david.json",
+      "unchanged": true
     }
   ]
 }

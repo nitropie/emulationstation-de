@@ -9,6 +9,8 @@
 
 #include "guis/GuiMenu.h"
 
+#include "guis/GuiHistory.h"
+
 #include "guis/GuiProfile.h"
 #include "guis/GuiProfileSwitch.h"
 #include "profiles/ProfileChooserModel.h"
@@ -1380,6 +1382,25 @@ void GuiMenu::openUIOptions()
 
     scrollThemeFunc(selectedTheme->first, true);
     theme->setCallback(scrollThemeFunc);
+
+    // Configuration history is the last row, so every existing driver's navigation is unchanged.
+    if (GuiHistory::visible()) {
+        ComponentListRow historyRow;
+        historyRow.elements.clear();
+        historyRow.addElement(std::make_shared<TextComponent>(_("SETTINGS HISTORY"),
+                                                               Font::get(FONT_SIZE_MEDIUM),
+                                                               mMenuColorPrimary),
+                              true);
+        historyRow.addElement(mMenu.makeArrow(), false);
+        // Apply the menu's pending edits exactly as closing it does, so a staged change is a
+        // committed revision before the history screen can restore an older one. Otherwise the
+        // parent's widgets would still describe the pre-restore state when it is closed later.
+        historyRow.makeAcceptInputHandler([this, s] {
+            s->save();
+            mWindow->pushGui(new GuiSettingsHistory());
+        });
+        s->addRow(historyRow);
+    }
 
     s->setSize(mSize);
     mWindow->pushGui(s);

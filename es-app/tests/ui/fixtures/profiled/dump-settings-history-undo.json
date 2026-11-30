@@ -1,0 +1,147 @@
+{
+  "game_prefs": [],
+  "play_status": [],
+  "profile_meta": [
+    {
+      "avatar_id": "dog",
+      "display_name": "David",
+      "profile_id": "bbb35f7a-a579-4721-8510-2f777c27225a"
+    }
+  ],
+  "revisions": [
+    {
+      "created_at": "<TS>",
+      "label": null,
+      "parent_rev_id": null,
+      "payload_json": "{\"avatar_id\":\"dog\",\"display_name\":\"David\",\"profile_id\":\"bbb35f7a-a579-4721-8510-2f777c27225a\"}",
+      "payload_sha256": "ad33b7dd3309afdecc8254fdc93b1f8ca6fa913b53785c26ff368cca36369890",
+      "pinned": 0,
+      "restored_from": null,
+      "rev_id": 1,
+      "scope_key": "",
+      "scope_type": "profile_meta",
+      "source": "seed",
+      "summary": "Seeded UI test fixture"
+    },
+    {
+      "created_at": "<TS>",
+      "label": null,
+      "parent_rev_id": null,
+      "payload_json": "{\"SaveGamelistsMode\":{\"type\":\"string\",\"value\":\"on exit\"},\"ThemeColorScheme\":{\"type\":\"string\",\"value\":\"dark\"},\"ThemeFontSize\":{\"type\":\"string\",\"value\":\"medium\"},\"ThemeVariant\":{\"type\":\"string\",\"value\":\"textlistWithVideos\"}}",
+      "payload_sha256": "0e25ba29bd1aa102cd6299c3ab96b137217e9507ae79731ccf6982999a0faa53",
+      "pinned": 0,
+      "restored_from": null,
+      "rev_id": 2,
+      "scope_key": "",
+      "scope_type": "ui_settings",
+      "source": "seed",
+      "summary": "Seeded UI test fixture"
+    },
+    {
+      "created_at": "<TS>",
+      "label": null,
+      "parent_rev_id": 2,
+      "payload_json": "{\"SaveGamelistsMode\":{\"type\":\"string\",\"value\":\"on exit\"},\"ThemeColorScheme\":{\"type\":\"string\",\"value\":\"light\"},\"ThemeFontSize\":{\"type\":\"string\",\"value\":\"medium\"},\"ThemeVariant\":{\"type\":\"string\",\"value\":\"textlistWithVideos\"}}",
+      "payload_sha256": "2a2ee923db14d623bf994a35316ad82533cc288cefcc364e0456231990ec5f07",
+      "pinned": 0,
+      "restored_from": null,
+      "rev_id": 3,
+      "scope_key": "",
+      "scope_type": "ui_settings",
+      "source": "migration",
+      "summary": "Imported from the previous installation"
+    },
+    {
+      "created_at": "<TS>",
+      "label": "before the change",
+      "parent_rev_id": 3,
+      "payload_json": "{\"SaveGamelistsMode\":{\"type\":\"string\",\"value\":\"on exit\"},\"ThemeColorScheme\":{\"type\":\"string\",\"value\":\"dark\"},\"ThemeFontSize\":{\"type\":\"string\",\"value\":\"medium\"},\"ThemeVariant\":{\"type\":\"string\",\"value\":\"textlistWithVideos\"}}",
+      "payload_sha256": "0e25ba29bd1aa102cd6299c3ab96b137217e9507ae79731ccf6982999a0faa53",
+      "pinned": 0,
+      "restored_from": null,
+      "rev_id": 4,
+      "scope_key": "",
+      "scope_type": "ui_settings",
+      "source": "ui",
+      "summary": "Theme color scheme resolved by the theme"
+    },
+    {
+      "created_at": "<TS>",
+      "label": null,
+      "parent_rev_id": 4,
+      "payload_json": "{\"SaveGamelistsMode\":{\"type\":\"string\",\"value\":\"on exit\"},\"ThemeColorScheme\":{\"type\":\"string\",\"value\":\"light\"},\"ThemeFontSize\":{\"type\":\"string\",\"value\":\"medium\"},\"ThemeVariant\":{\"type\":\"string\",\"value\":\"textlistWithVideos\"}}",
+      "payload_sha256": "2a2ee923db14d623bf994a35316ad82533cc288cefcc364e0456231990ec5f07",
+      "pinned": 0,
+      "restored_from": 3,
+      "rev_id": 5,
+      "scope_key": "",
+      "scope_type": "ui_settings",
+      "source": "rollback",
+      "summary": "Restored UI settings from 2026-02-01T09:15:00Z"
+    },
+    {
+      "created_at": "<TS>",
+      "label": null,
+      "parent_rev_id": 5,
+      "payload_json": "{\"SaveGamelistsMode\":{\"type\":\"string\",\"value\":\"on exit\"},\"ThemeColorScheme\":{\"type\":\"string\",\"value\":\"dark\"},\"ThemeFontSize\":{\"type\":\"string\",\"value\":\"medium\"},\"ThemeVariant\":{\"type\":\"string\",\"value\":\"textlistWithVideos\"}}",
+      "payload_sha256": "0e25ba29bd1aa102cd6299c3ab96b137217e9507ae79731ccf6982999a0faa53",
+      "pinned": 0,
+      "restored_from": 4,
+      "rev_id": 6,
+      "scope_key": "",
+      "scope_type": "ui_settings",
+      "source": "rollback",
+      "summary": "Restored UI settings from 2026-02-02T10:30:00Z"
+    },
+    {
+      "created_at": "<TS>",
+      "label": null,
+      "parent_rev_id": 6,
+      "payload_json": "{\"SaveGamelistsMode\":{\"type\":\"string\",\"value\":\"on exit\"},\"ThemeColorScheme\":{\"type\":\"string\",\"value\":\"light\"},\"ThemeFontSize\":{\"type\":\"string\",\"value\":\"medium\"},\"ThemeVariant\":{\"type\":\"string\",\"value\":\"textlistWithVideos\"}}",
+      "payload_sha256": "2a2ee923db14d623bf994a35316ad82533cc288cefcc364e0456231990ec5f07",
+      "pinned": 0,
+      "restored_from": 3,
+      "rev_id": 7,
+      "scope_key": "",
+      "scope_type": "ui_settings",
+      "source": "rollback",
+      "summary": "Restored UI settings from 2026-02-01T09:15:00Z"
+    }
+  ],
+  "scope_heads": [
+    {
+      "active_rev_id": 1,
+      "scope_key": "",
+      "scope_type": "profile_meta"
+    },
+    {
+      "active_rev_id": 7,
+      "scope_key": "",
+      "scope_type": "ui_settings"
+    }
+  ],
+  "system_prefs": [],
+  "ui_settings": [
+    {
+      "key": "SaveGamelistsMode",
+      "value_text": "on exit",
+      "value_type": "string"
+    },
+    {
+      "key": "ThemeColorScheme",
+      "value_text": "light",
+      "value_type": "string"
+    },
+    {
+      "key": "ThemeFontSize",
+      "value_text": "medium",
+      "value_type": "string"
+    },
+    {
+      "key": "ThemeVariant",
+      "value_text": "textlistWithVideos",
+      "value_type": "string"
+    }
+  ],
+  "user_version": 1
+}

@@ -1,0 +1,13 @@
+{
+  "_comment": "Residual case for profile-switch-flush-fail and supervised-refusal. Theme is a stored known-key override whose type no longer matches (string upstream, bool here), so it is dropped on load and the canonical payload differs from the stored head. Every profile start reaches saveFile() through the ApplicationRelease block, so the first commit happens at startup and is logged only; the fixture-only trigger aborts that commit and the later switch flush retry. The rows, head and revisions stay unchanged because the commit is rolled back, and the refusal keeps the existing 'settings: the file could not be written' report text.",
+  "ui_settings": [
+    {
+      "key": "Theme",
+      "type": "bool",
+      "value": "true"
+    }
+  ],
+  "post_setup_sql": [
+    "CREATE TRIGGER fail_ui_settings_insert BEFORE INSERT ON revisions WHEN NEW.scope_type = 'ui_settings' BEGIN SELECT RAISE(ABORT, 'injected settings write failure'); END"
+  ]
+}

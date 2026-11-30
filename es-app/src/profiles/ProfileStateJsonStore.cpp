@@ -152,22 +152,7 @@ void ProfileState::JsonStore::apply(const ProfileRecordKey& key, MetaDataList& r
 
     // Field by field: a valid field is applied even when a sibling has the wrong type; the
     // wrong-typed field takes its declared default.
-    for (const MetaDataDecl& decl : record.getMDD()) {
-        if (!isPersonalMetadata(decl))
-            continue;
-
-        std::string value;
-        bool applied {false};
-        for (const JsonField& field : entry->fields) {
-            if (field.key != decl.key || !field.typeValid)
-                continue;
-            applied = metadataFromJsonValue(decl, field.value, value);
-            break;
-        }
-
-        // A freshly loaded record has nothing pending: the overlay never sets the change flag.
-        record.setApplied(decl.key, applied ? value : decl.defaultValue);
-    }
+    applyJsonFields(*entry, record);
 }
 
 bool ProfileState::JsonStore::capture(const ProfileRecordKey& key, const MetaDataList& record)

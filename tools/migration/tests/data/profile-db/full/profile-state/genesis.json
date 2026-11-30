@@ -1,0 +1,10 @@
+{
+  "schema": "nitropie.profile-state",
+  "version": 1,
+  "system": "genesis",
+  "systemPreferences": {"launchOnOtherScreen": false},
+  "entries": [
+    {"type": "game", "path": "Sonic.smd",
+     "fields": {"hidemetadata": true, "controller": "pad", "screen": "crt"}}
+  ]
+}

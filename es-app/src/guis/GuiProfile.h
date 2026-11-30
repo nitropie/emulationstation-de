@@ -14,6 +14,8 @@
 #include "components/ImageComponent.h"
 #include "components/TextComponent.h"
 
+#include <functional>
+
 #include <memory>
 #include <string>
 #include <vector>
@@ -42,12 +44,16 @@ private:
     glm::vec2 nameRowSize() const;
     glm::vec2 tilePosition(int index) const;
     glm::vec2 nameRowPosition() const;
+    glm::vec2 historyRowSize() const;
+    glm::vec2 historyRowPosition() const;
+    int historyFocus() const;
 
     std::shared_ptr<TextComponent> mTitle;
     std::shared_ptr<TextComponent> mName;
     std::shared_ptr<TextComponent> mAvatarLabel;
     std::shared_ptr<TextComponent> mMessage;
     std::shared_ptr<TextComponent> mHint;
+    std::shared_ptr<TextComponent> mHistoryRow;
     std::vector<std::shared_ptr<ImageComponent>> mTiles;
     std::vector<std::string> mAvatarIds;
     int mFocus {0};

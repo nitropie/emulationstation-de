@@ -42,6 +42,7 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiLaunchPresets.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiLaunchScreen.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMediaViewerOptions.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiHistory.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMenu.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiProfile.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiProfileChooser.h
@@ -72,6 +73,7 @@ set(ES_HEADERS
 
     # Profiles
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/AvatarManifest.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileDatabase.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileJson.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileMetadata.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileChooserModel.h
@@ -79,12 +81,18 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileMode.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileRecordKey.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSession.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSettingsBundle.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSettingsStore.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileStateFile.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileStateJson.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileStateJsonStore.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileStateSqliteStore.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileStateStore.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/HistoryRefresh.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSwitch.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSwitchUi.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/RevisionStore.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/RevisionSummary.h
 )
 
 set(ES_SOURCES
@@ -120,6 +128,7 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiGamelistOptions.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiLaunchPresets.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiLaunchScreen.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiHistory.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMenu.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiProfile.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiProfileChooser.cpp
@@ -151,6 +160,7 @@ set(ES_SOURCES
 
     # Profiles
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/AvatarManifest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileDatabase.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileJson.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileMetadata.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileChooserModel.cpp
@@ -158,11 +168,16 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileMode.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileRecordKey.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSession.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSettingsBundle.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSettingsStore.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileStateFile.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileStateJson.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileStateJsonStore.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileStateSqliteStore.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSwitch.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSwitchUi.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/RevisionStore.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/RevisionSummary.cpp
 )
 
 if(WIN32)
@@ -517,11 +532,16 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/MediaLookupTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileLoadTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSaveTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileDatabaseTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/TestEnvironment.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/MetaDataOwnershipTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileRecordKeyTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileStateStoreTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileStateJsonStoreTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileStateSqliteStoreTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSeededFixtureTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSettingsTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileHistoryTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/AvatarManifestTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileMetadataTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSessionTests.cpp
@@ -535,7 +555,8 @@ if(BUILD_TESTS)
                                ${CMAKE_CURRENT_SOURCE_DIR}/tests
                                ${CMAKE_CURRENT_SOURCE_DIR}/../es-core/tests)
     target_compile_definitions(es-app-tests PRIVATE
-                               ES_APP_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
+                               ES_APP_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data"
+                               ES_APP_UI_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/ui")
     # Same link line as es-app, as linking es-core pulls in the static LunaSVG library. The
     # application objects come first so the linker resolves their es-core references.
     target_link_libraries(es-app-tests ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS} es-app-objects es-core

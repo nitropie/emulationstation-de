@@ -1,0 +1,57 @@
+# LABEL and PIN from the CONFIGURATION HISTORY row actions. The label goes through the on-screen
+# keyboard popup (the driver injects the text through the real text-input path) and the pin is the
+# third button of the same action dialog. The dump carries label and pinned.
+wait-text "Super Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 60
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+key return down
+key return up
+wait-text "PROFILE" 300
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+wait-text "CONFIGURATION HISTORY" 300
+
+# Row 0 is the seeded revision (the filter row is first, so one step down).
+key down down
+key down up
+key return down
+key return up
+# The head row offers LABEL first; RESTORE is not offered on CURRENT.
+wait-text "THIS REVISION IS CURRENT" 300
+key return down
+key return up
+wait-text "LABEL" 300
+text "keep this"
+key return down
+key return up
+wait-frames 20
+assert-text "keep this"
+capture config-history-labelled
+
+# PIN is the third button of the action dialog.
+key down down
+key down up
+key return down
+key return up
+wait-text "THIS REVISION IS CURRENT" 300
+key right down
+key right up
+key return down
+key return up
+wait-frames 20
+assert-text "PINNED"
+capture config-history-pinned
+quit

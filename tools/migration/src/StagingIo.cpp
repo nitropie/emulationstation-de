@@ -5,7 +5,7 @@
 
 #include "StagingIo.h"
 
-#include "Sha256.h"
+#include "profiles/RevisionStore.h"
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -219,7 +219,7 @@ bool MigrationSplit::digestMatches(const std::string& bytes, const std::string& 
 
 std::string MigrationSplit::hexDigest(const std::string& bytes)
 {
-    Sha256 hash;
+    ProfileRevision::Sha256 hash;
     hash.update(bytes);
     return hash.hex();
 }

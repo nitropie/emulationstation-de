@@ -7,7 +7,7 @@
 add_executable(es-de-migration
                src/MigrationTool.cpp
                src/MigrationSplit.cpp
-               src/Sha256.cpp
+               src/MigrationProfile.cpp
                src/StagingIo.cpp)
 target_include_directories(es-de-migration PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(es-de-migration ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS} es-app-objects
@@ -16,9 +16,10 @@ target_link_libraries(es-de-migration ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS} es-ap
 if(BUILD_TESTS)
     add_executable(es-migration-tests
                    src/MigrationSplit.cpp
-                   src/Sha256.cpp
                    src/StagingIo.cpp
+                   src/MigrationProfile.cpp
                    tests/MigrationSplitTests.cpp
+                   tests/MigrationProfileTests.cpp
                    ${CMAKE_SOURCE_DIR}/es-core/tests/TestMain.cpp
                    ${CMAKE_SOURCE_DIR}/es-core/tests/TestHarness.h
                    ${CMAKE_SOURCE_DIR}/es-app/tests/TestEnvironment.cpp)

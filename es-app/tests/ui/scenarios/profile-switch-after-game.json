@@ -21,5 +21,32 @@
   "request": {
     "expect": "bytes",
     "golden": "switch-request-second.golden.json"
-  }
+  },
+  "files": [
+    {
+      "path": "library/gamelists/snes/gamelist.xml",
+      "golden": "gamelists/snes/gamelist.xml"
+    }
+  ],
+  "database": [
+    {
+      "path": "profile/profile.db",
+      "golden": "dump-switch-after-game-david.json",
+      "mask": [
+        {
+          "pattern": "\"lastplayed\": \"[0-9]{8}T[0-9]{6}\"",
+          "replace": "\"lastplayed\": \"<TS>\""
+        },
+        {
+          "pattern": "\"playtime_sec\": [01](?![0-9])",
+          "replace": "\"playtime_sec\": <PT>"
+        }
+      ]
+    },
+    {
+      "path": "profiles/second/profile.db",
+      "golden": "dump-switch-second.json",
+      "unchanged": true
+    }
+  ]
 }

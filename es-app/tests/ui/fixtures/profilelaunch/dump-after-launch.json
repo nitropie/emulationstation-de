@@ -1,0 +1,98 @@
+{
+  "game_prefs": [],
+  "play_status": [
+    {
+      "completed": 0,
+      "favorite": 0,
+      "lastplayed": "20261128T234425",
+      "playcount": 0,
+      "playtime_sec": 0,
+      "record_path": "Folder One",
+      "record_type": "folder",
+      "system": "snes"
+    },
+    {
+      "completed": 0,
+      "favorite": 0,
+      "lastplayed": "20261128T234425",
+      "playcount": 1,
+      "playtime_sec": 0,
+      "record_path": "Folder One/Child One.sfc",
+      "record_type": "game",
+      "system": "snes"
+    }
+  ],
+  "profile_meta": [
+    {
+      "avatar_id": "dog",
+      "display_name": "Tester",
+      "profile_id": "d8e2f4b6-1c3a-4e59-8b70-62d5a9c1e3f7"
+    }
+  ],
+  "revisions": [
+    {
+      "created_at": "<TS>",
+      "label": null,
+      "parent_rev_id": null,
+      "payload_json": "{\"avatar_id\":\"dog\",\"display_name\":\"Tester\",\"profile_id\":\"d8e2f4b6-1c3a-4e59-8b70-62d5a9c1e3f7\"}",
+      "payload_sha256": "438fe2d082aacfb0be3f44754cc861c65fc17ea187e46bc00efa1cd53d602ae4",
+      "pinned": 0,
+      "restored_from": null,
+      "rev_id": 1,
+      "scope_key": "",
+      "scope_type": "profile_meta",
+      "source": "seed",
+      "summary": "Seeded UI test fixture"
+    },
+    {
+      "created_at": "<TS>",
+      "label": null,
+      "parent_rev_id": null,
+      "payload_json": "{\"LaunchScreenDuration\":{\"type\":\"string\",\"value\":\"disabled\"},\"MaxPlayTimeTracking\":{\"type\":\"int\",\"value\":\"0\"},\"SaveGamelistsMode\":{\"type\":\"string\",\"value\":\"never\"},\"ShowHiddenGames\":{\"type\":\"bool\",\"value\":\"false\"}}",
+      "payload_sha256": "5efd906bf0b5b1ccae0208336bf19b11f4e704a1c0da4d65554f75aa70f71259",
+      "pinned": 0,
+      "restored_from": null,
+      "rev_id": 2,
+      "scope_key": "",
+      "scope_type": "ui_settings",
+      "source": "seed",
+      "summary": "Initial profile seed"
+    }
+  ],
+  "scope_heads": [
+    {
+      "active_rev_id": 1,
+      "scope_key": "",
+      "scope_type": "profile_meta"
+    },
+    {
+      "active_rev_id": 2,
+      "scope_key": "",
+      "scope_type": "ui_settings"
+    }
+  ],
+  "system_prefs": [],
+  "ui_settings": [
+    {
+      "key": "LaunchScreenDuration",
+      "value_text": "disabled",
+      "value_type": "string"
+    },
+    {
+      "key": "MaxPlayTimeTracking",
+      "value_text": "0",
+      "value_type": "int"
+    },
+    {
+      "key": "SaveGamelistsMode",
+      "value_text": "never",
+      "value_type": "string"
+    },
+    {
+      "key": "ShowHiddenGames",
+      "value_text": "false",
+      "value_type": "bool"
+    }
+  ],
+  "user_version": 1
+}

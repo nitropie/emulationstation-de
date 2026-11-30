@@ -1,0 +1,78 @@
+# A UI setting changed in profile mode is committed to ui_settings on menu close, with exactly one
+# source 'ui' revision, and the staged es_settings.xml stays byte-identical (checked by the runner).
+#
+# The scenario pins ThemeColorScheme, ThemeFontSize and ThemeVariant in its settingsSeed because
+# opening the UI settings menu resolves those three values from the theme. Without the pins that
+# resolution would be a change of its own and add a second source='ui' revision, so the "exactly
+# one" assertion could not isolate the setting the driver actually changes.
+wait-text "Super Nintendo Entertainment System" 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+
+# UI SETTINGS is the entry after PROFILE.
+key down down
+key down up
+key return down
+key return up
+wait-text "THEME" 300
+wait-text "SYSTEM STATUS SETTINGS" 300
+capture profile-settings-menu
+
+# Profile mode hides THEME DOWNLOADER, so SYSTEM STATUS SETTINGS is the nineteenth row here.
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+wait-text "SYSTEM STATUS SETTINGS" 200
+wait-text "DISPLAY ETHERNET STATUS INDICATOR" 300
+
+# The status switches start with Bluetooth, so Ethernet is the third row.
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+wait-frames 30
+capture profile-settings-toggled
+
+# Closing the settings screen saves the setting through the profile store.
+key escape down
+key escape up
+wait-frames 60
+quit

@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <pugixml.hpp>
+#include <utility>
 #include <vector>
 
 namespace
@@ -73,6 +74,45 @@ namespace
             node.append_attribute("value").set_value(it->second.second);
         }
     }
+    void collectEntries(pugi::xml_document& doc, std::vector<Settings::XmlEntry>& entries)
+    {
+        auto collect = [&entries](pugi::xml_node node) {
+            for (; node; node = node.next_sibling(node.name())) {
+                Settings::XmlEntry entry;
+                entry.name = node.attribute("name").as_string();
+                entry.value = node.attribute("value").as_string();
+                const std::string tag {node.name()};
+                if (tag == "bool") {
+                    entry.type = Settings::Type::Bool;
+                    entry.boolValue = node.attribute("value").as_bool();
+                }
+                else if (tag == "int") {
+                    entry.type = Settings::Type::Int;
+                    entry.intValue = node.attribute("value").as_int();
+                }
+                else if (tag == "float") {
+                    entry.type = Settings::Type::Float;
+                    entry.floatValue = node.attribute("value").as_float();
+                }
+                else {
+                    entry.type = Settings::Type::String;
+                    entry.stringValue = node.attribute("value").as_string();
+                }
+                entries.push_back(std::move(entry));
+            }
+        };
+
+        // The transition period order: every node inside a <settings> root first, then every
+        // top-level node. The last occurrence of a name wins within each pass, and a top-level
+        // node always overrides a root child of the same name.
+        const pugi::xml_node& root {doc.child("settings")};
+        if (root != nullptr) {
+            for (const char* tag : {"bool", "int", "float", "string"})
+                collect(root.child(tag));
+        }
+        for (const char* tag : {"bool", "int", "float", "string"})
+            collect(doc.child(tag));
+    }
 } // namespace
 
 Settings::Settings()
@@ -92,6 +132,7 @@ void Settings::setDefaults()
 {
     mBoolMap.clear();
     mIntMap.clear();
+    mFloatMap.clear();
     mStringMap.clear();
 
     // All settings are in pairs of default values and current values.
@@ -418,10 +459,36 @@ void Settings::setDefaults()
                                              ViewTransitionAnimation::INSTANT};
     mIntMap["TransitionsStartupToGamelist"] = {ViewTransitionAnimation::INSTANT,
                                                ViewTransitionAnimation::INSTANT};
+
+    // Record the compiled keys before loadFile() can add names that are not settings at all. The
+    // reset and the enumeration use this registry, never the current map keys.
+    mRegisteredKeys.clear();
+    for (const auto& entry : mBoolMap)
+        mRegisteredKeys.insert(entry.first);
+    for (const auto& entry : mIntMap)
+        mRegisteredKeys.insert(entry.first);
+    for (const auto& entry : mFloatMap)
+        mRegisteredKeys.insert(entry.first);
+    for (const auto& entry : mStringMap)
+        mRegisteredKeys.insert(entry.first);
 }
 
 bool Settings::saveFile()
 {
+    // Profile mode: the installed handler owns the durable state. The settings file is neither
+    // read nor written here, and the change flag is only cleared when the handler succeeded.
+    if (mProfileSaveHandler) {
+        const bool saved {mProfileSaveHandler()};
+
+        if (saved) {
+            Scripting::fireEvent("config-changed");
+            Scripting::fireEvent("settings-changed");
+            mWasChanged = false;
+        }
+
+        return saved;
+    }
+
     const std::string path {Utils::FileSystem::getAppDataDirectory() + "/settings/es_settings.xml"};
 
     pugi::xml_document doc;
@@ -469,35 +536,270 @@ void Settings::loadFile()
         return;
     }
 
-    // The long term plan is to move each setting element into a "settings" root element in order
-    // to become fully XML standards compliant. During a transition period we'll have forward
-    // compatibility with this format by attempting to load any setting inside such a root element.
-    // Note that this is simplistic by design, any setting placed outside the "settings" root
-    // element will still be loaded and the file will be automatically converted to the old flat
-    // and noncompliant XML format. When the new format is rolled out in a future release, ES-DE
-    // will automatically restructure any legacy file to the new format on application startup.
-    // This will make it possible to move back and forth between versions without screwing up the
-    // configuration file, until support for the legacy format is completely removed.
-    const pugi::xml_node& root {doc.child("settings")};
-    if (root != nullptr) {
-        for (pugi::xml_node node {root.child("bool")}; node; node = node.next_sibling("bool"))
-            setBool(node.attribute("name").as_string(), node.attribute("value").as_bool());
-        for (pugi::xml_node node {root.child("int")}; node; node = node.next_sibling("int"))
-            setInt(node.attribute("name").as_string(), node.attribute("value").as_int());
-        for (pugi::xml_node node {root.child("float")}; node; node = node.next_sibling("float"))
-            setFloat(node.attribute("name").as_string(), node.attribute("value").as_float());
-        for (pugi::xml_node node {root.child("string")}; node; node = node.next_sibling("string"))
-            setString(node.attribute("name").as_string(), node.attribute("value").as_string());
+    std::vector<XmlEntry> entries;
+    collectEntries(doc, entries);
+    for (const XmlEntry& entry : entries)
+        applyXmlEntry(entry);
+}
+
+bool Settings::parseXmlEntries(const std::string& bytes,
+                              std::vector<XmlEntry>& entries,
+                              std::string& error)
+{
+    pugi::xml_document doc;
+    const pugi::xml_parse_result result {doc.load_buffer(bytes.data(), bytes.size())};
+    if (!result) {
+        error = result.description();
+        return false;
+    }
+    collectEntries(doc, entries);
+    error.clear();
+    return true;
+}
+
+void Settings::applyXmlEntry(const XmlEntry& entry)
+{
+    switch (entry.type) {
+        case Type::Bool:
+            setBool(entry.name, entry.boolValue);
+            break;
+        case Type::Int:
+            setInt(entry.name, entry.intValue);
+            break;
+        case Type::Float:
+            setFloat(entry.name, entry.floatValue);
+            break;
+        case Type::String:
+            setString(entry.name, entry.stringValue);
+            break;
+    }
+}
+
+void Settings::setProfileSaveHandler(SaveHandler handler)
+{
+    mProfileSaveHandler = std::move(handler);
+}
+
+void Settings::clearProfileSaveHandler()
+{
+    mProfileSaveHandler = nullptr;
+}
+
+bool Settings::hasProfileSaveHandler() const
+{
+    return mProfileSaveHandler != nullptr;
+}
+
+void Settings::setPolicyKeys(std::set<std::string> keys)
+{
+    mPolicyKeys = std::move(keys);
+}
+
+void Settings::setEphemeralKeys(std::set<std::string> keys)
+{
+    mEphemeralKeys = std::move(keys);
+}
+
+void Settings::markEphemeral(const std::string& name)
+{
+    mEphemeralKeys.insert(name);
+}
+
+bool Settings::isPolicyKey(const std::string& name) const
+{
+    return mPolicyKeys.find(name) != mPolicyKeys.end();
+}
+
+bool Settings::isEphemeral(const std::string& name) const
+{
+    return mEphemeralKeys.find(name) != mEphemeralKeys.end();
+}
+
+void Settings::resetPersistableToDefaults()
+{
+    // Only compiled settings are reset. Skip-listed and command-line keys keep their values, and a
+    // name that loadFile() added without a compiled default is not a setting.
+    for (auto& entry : mBoolMap) {
+        if (mRegisteredKeys.find(entry.first) == mRegisteredKeys.end())
+            continue;
+        if (std::find(settingsSkipSaving.cbegin(), settingsSkipSaving.cend(), entry.first) !=
+            settingsSkipSaving.cend())
+            continue;
+        if (isEphemeral(entry.first))
+            continue;
+        entry.second.second = entry.second.first;
     }
 
-    for (pugi::xml_node node {doc.child("bool")}; node; node = node.next_sibling("bool"))
-        setBool(node.attribute("name").as_string(), node.attribute("value").as_bool());
-    for (pugi::xml_node node {doc.child("int")}; node; node = node.next_sibling("int"))
-        setInt(node.attribute("name").as_string(), node.attribute("value").as_int());
-    for (pugi::xml_node node {doc.child("float")}; node; node = node.next_sibling("float"))
-        setFloat(node.attribute("name").as_string(), node.attribute("value").as_float());
-    for (pugi::xml_node node {doc.child("string")}; node; node = node.next_sibling("string"))
-        setString(node.attribute("name").as_string(), node.attribute("value").as_string());
+    for (auto& entry : mIntMap) {
+        if (mRegisteredKeys.find(entry.first) == mRegisteredKeys.end())
+            continue;
+        if (std::find(settingsSkipSaving.cbegin(), settingsSkipSaving.cend(), entry.first) !=
+            settingsSkipSaving.cend())
+            continue;
+        if (isEphemeral(entry.first))
+            continue;
+        entry.second.second = entry.second.first;
+    }
+
+    for (auto& entry : mFloatMap) {
+        if (mRegisteredKeys.find(entry.first) == mRegisteredKeys.end())
+            continue;
+        if (std::find(settingsSkipSaving.cbegin(), settingsSkipSaving.cend(), entry.first) !=
+            settingsSkipSaving.cend())
+            continue;
+        if (isEphemeral(entry.first))
+            continue;
+        entry.second.second = entry.second.first;
+    }
+
+    for (auto& entry : mStringMap) {
+        if (mRegisteredKeys.find(entry.first) == mRegisteredKeys.end())
+            continue;
+        if (std::find(settingsSkipSaving.cbegin(), settingsSkipSaving.cend(), entry.first) !=
+            settingsSkipSaving.cend())
+            continue;
+        if (isEphemeral(entry.first))
+            continue;
+        entry.second.second = entry.second.first;
+    }
+
+    mWasChanged = false;
+}
+
+bool Settings::hasUnsavedChanges() const
+{
+    return mWasChanged;
+}
+
+void Settings::clearUnsavedChanges()
+{
+    mWasChanged = false;
+}
+
+std::vector<Settings::Entry> Settings::settingEntries() const
+{
+    std::vector<Entry> entries;
+    entries.reserve(mRegisteredKeys.size());
+
+    for (const std::string& name : mRegisteredKeys) {
+        Type type;
+        if (settingType(name, type))
+            entries.push_back({name, type});
+    }
+
+    return entries;
+}
+
+bool Settings::settingType(const std::string& name, Type& type) const
+{
+    if (mBoolMap.find(name) != mBoolMap.end()) {
+        type = Type::Bool;
+        return true;
+    }
+    if (mIntMap.find(name) != mIntMap.end()) {
+        type = Type::Int;
+        return true;
+    }
+    if (mFloatMap.find(name) != mFloatMap.end()) {
+        type = Type::Float;
+        return true;
+    }
+    if (mStringMap.find(name) != mStringMap.end()) {
+        type = Type::String;
+        return true;
+    }
+
+    return false;
+}
+
+bool Settings::currentValue(const std::string& name, Value& value) const
+{
+    if (mBoolMap.find(name) != mBoolMap.end()) {
+        value = Value {};
+        value.type = Type::Bool;
+        value.boolean = mBoolMap.at(name).second;
+        return true;
+    }
+    if (mIntMap.find(name) != mIntMap.end()) {
+        value = Value {};
+        value.type = Type::Int;
+        value.integer = mIntMap.at(name).second;
+        return true;
+    }
+    if (mFloatMap.find(name) != mFloatMap.end()) {
+        value = Value {};
+        value.type = Type::Float;
+        value.floating = mFloatMap.at(name).second;
+        return true;
+    }
+    if (mStringMap.find(name) != mStringMap.end()) {
+        value = Value {};
+        value.type = Type::String;
+        value.text = mStringMap.at(name).second;
+        return true;
+    }
+
+    return false;
+}
+
+bool Settings::defaultValue(const std::string& name, Value& value) const
+{
+    if (mBoolMap.find(name) != mBoolMap.end()) {
+        value = Value {};
+        value.type = Type::Bool;
+        value.boolean = mBoolMap.at(name).first;
+        return true;
+    }
+    if (mIntMap.find(name) != mIntMap.end()) {
+        value = Value {};
+        value.type = Type::Int;
+        value.integer = mIntMap.at(name).first;
+        return true;
+    }
+    if (mFloatMap.find(name) != mFloatMap.end()) {
+        value = Value {};
+        value.type = Type::Float;
+        value.floating = mFloatMap.at(name).first;
+        return true;
+    }
+    if (mStringMap.find(name) != mStringMap.end()) {
+        value = Value {};
+        value.type = Type::String;
+        value.text = mStringMap.at(name).first;
+        return true;
+    }
+
+    return false;
+}
+
+bool Settings::setValue(const std::string& name, const Value& value)
+{
+    Type type;
+    if (!settingType(name, type) || type != value.type)
+        return false;
+
+    switch (type) {
+        case Type::Bool:
+            setBool(name, value.boolean);
+            return true;
+        case Type::Int:
+            setInt(name, value.integer);
+            return true;
+        case Type::Float:
+            setFloat(name, value.floating);
+            return true;
+        case Type::String:
+            setString(name, value.text);
+            return true;
+    }
+
+    return false;
+}
+
+bool Settings::isSkippedKey(const std::string& name)
+{
+    return std::find(settingsSkipSaving.cbegin(), settingsSkipSaving.cend(), name) !=
+           settingsSkipSaving.cend();
 }
 
 // Macro to create the get and set functions for the various data types.

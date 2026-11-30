@@ -101,6 +101,11 @@ namespace ProfileState
     // key.
     const MetaDataDecl* personalDecl(ProfileRecordType type, const std::string& key);
 
+    // Applies one entry's personal fields to a record of the matching type, field by field: a
+    // valid field is applied even when a sibling has the wrong type; a wrong-typed field takes its
+    // declared default. Shared by the JSON store and the migration converter.
+    void applyJsonFields(const JsonEntry& entry, MetaDataList& record);
+
     // Diagnostics for the records currently in the document, one line per invalid field or
     // unresolved key.
     std::vector<std::string> recordErrors(const JsonDocument& document);

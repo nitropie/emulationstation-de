@@ -3,8 +3,9 @@
 //  ES-DE Frontend
 //  ProfileMetadataTests.cpp
 //
-//  Test cases for the profile metadata file M: id matching, name validation, unknown avatars
-//  and keys, atomic writes and unusable files.
+//  Test cases for the SQLite-backed profile metadata: id matching, name validation, unknown
+//  avatars, the read-only chooser connection and unusable databases. The SQLite profile has no
+//  backup files; the removed JSON recovery cases are covered by ProfileStateJsonStoreTests.cpp.
 //
 
 #include "TestHarness.h"
@@ -12,6 +13,10 @@
 #include "profiles/AvatarManifest.h"
 #include "profiles/ProfileMetadata.h"
 #include "profiles/ProfileStateFile.h"
+
+#include "ProfileDatabaseTestSupport.h"
+
+#include <sqlite3.h>
 
 #include <cstdio>
 #include <filesystem>
@@ -49,56 +54,6 @@ namespace
         file << contents;
     }
 
-    fs::path tempFile(const std::string& name)
-    {
-        const fs::path path {fs::temp_directory_path() / name};
-        fs::remove(path);
-        return path;
-    }
-
-    class FaultyFiles final : public ProfileState::FileOperations
-    {
-    public:
-        bool failRename {false};
-
-        ProfileState::ReadStatus readFile(const std::string& path, std::string& contents) override
-        {
-            return ProfileState::systemFileOperations().readFile(path, contents);
-        }
-
-        bool writeFile(const std::string& path, const std::string& contents) override
-        {
-            return ProfileState::systemFileOperations().writeFile(path, contents);
-        }
-
-        bool writeNewFile(const std::string& path, const std::string& contents) override
-        {
-            return ProfileState::systemFileOperations().writeNewFile(path, contents);
-        }
-
-        bool syncFile(const std::string& path) override
-        {
-            return ProfileState::systemFileOperations().syncFile(path);
-        }
-
-        bool renameFile(const std::string& from, const std::string& to) override
-        {
-            if (failRename)
-                return false;
-            return ProfileState::systemFileOperations().renameFile(from, to);
-        }
-
-        bool syncDirectory(const std::string& directory) override
-        {
-            return ProfileState::systemFileOperations().syncDirectory(directory);
-        }
-
-        bool removeFile(const std::string& path) override
-        {
-            return ProfileState::systemFileOperations().removeFile(path);
-        }
-    };
-
     std::string nameWithLength(const std::string& unit, const std::size_t count)
     {
         std::string name;
@@ -106,49 +61,53 @@ namespace
             name += unit;
         return name;
     }
+
+    bool execute(sqlite3* db, const std::string& sql)
+    {
+        return sqlite3_exec(db, sql.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK;
+    }
 } // namespace
 
 TEST_CASE(unknownAvatarDisplaysDefaultAndIsKept)
 {
-    const fs::path path {tempFile("es-de-profile-metadata-unknown.json")};
-    writeFile(path, testData("profile-unknown.json"));
+    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-meta-avatar")};
+    const fs::path database {directory / "profile.db"};
+    EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(database, sProfileA, "David",
+                                                           "future-avatar"));
 
-    const fs::path manifestPath {tempFile("es-de-profile-avatars.json")};
+    const fs::path manifestPath {directory / "avatars.json"};
     writeFile(manifestPath, testData("avatars.json"));
     std::string manifestError;
     const auto manifest {ProfileAvatars::Manifest::load(
         manifestPath.string(), ProfileState::systemFileOperations(), manifestError)};
     EXPECT(manifest.has_value());
 
-    ProfileMetadata metadata {path.string(), sProfileA, ProfileState::systemFileOperations()};
+    ProfileMetadata metadata {ProfileDatabaseTestSupport::metadataPathFor(database).string(),
+                              sProfileA, ProfileState::systemFileOperations()};
     EXPECT(metadata.isResolved());
     EXPECT(metadata.loadErrors().empty());
+    EXPECT(metadata.displayName() == "David");
     EXPECT(metadata.avatarId() == "future-avatar");
     EXPECT(metadata.displayedAvatar(*manifest) == "fox");
 
+    // The chooser connection is read-only.
     std::string error;
-    EXPECT(metadata.setDisplayName("David II", error));
-    EXPECT(error.empty());
-
-    const ProfileState::FlushResult result {metadata.flush()};
-    EXPECT(result.status == ProfileState::FlushStatus::success);
-
-    const std::string actual {readFile(path)};
-    if (actual != testData("profile-unknown-golden.json"))
-        std::printf("--- actual ---\n%s\n", actual.c_str());
-    EXPECT(actual == testData("profile-unknown-golden.json"));
-    EXPECT(actual.find("\"avatar\": \"future-avatar\"") != std::string::npos);
-    EXPECT(actual.find("\"aaaExtra\"") < actual.find("\"zzzExtra\""));
-    fs::remove(path);
-    fs::remove(manifestPath);
+    EXPECT(!metadata.setDisplayName("David II", error));
+    EXPECT(!error.empty());
+    EXPECT(!metadata.hasPendingWrites());
 }
 
 TEST_CASE(invalidNamesAreRejected)
 {
-    const fs::path path {tempFile("es-de-profile-metadata-names.json")};
-    writeFile(path, testData("profile.json"));
+    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-meta-names")};
+    const fs::path database {directory / "profile.db"};
+    EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(database, sProfileA, "David"));
 
-    ProfileMetadata metadata {path.string(), sProfileA, ProfileState::systemFileOperations()};
+    ProfileDatabase db {database.string()};
+    EXPECT(db.isResolved());
+    ProfileDatabaseTestSupport::FixedClock clock;
+    RevisionStore revisions {db, clock};
+    ProfileMetadata metadata {sProfileA, db, revisions};
     EXPECT(metadata.isResolved());
 
     const std::string longName {nameWithLength("a", 33)};
@@ -169,30 +128,35 @@ TEST_CASE(invalidNamesAreRejected)
     EXPECT(metadata.setDisplayName(nameWithLength("\xC3\xA9", 32), error));
     EXPECT(error.empty());
     EXPECT(metadata.hasPendingWrites());
-    fs::remove(path);
 }
 
 TEST_CASE(namesAreTrimmed)
 {
-    const fs::path path {tempFile("es-de-profile-metadata-trim.json")};
-    writeFile(path, testData("profile.json"));
+    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-meta-trim")};
+    const fs::path database {directory / "profile.db"};
+    EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(database, sProfileA, "David"));
 
-    ProfileMetadata metadata {path.string(), sProfileA, ProfileState::systemFileOperations()};
+    ProfileDatabase db {database.string()};
+    ProfileDatabaseTestSupport::FixedClock clock;
+    RevisionStore revisions {db, clock};
+    ProfileMetadata metadata {sProfileA, db, revisions};
+
     std::string error;
     EXPECT(metadata.setDisplayName("  David  ", error));
     EXPECT(error.empty());
     EXPECT(metadata.displayName() == "David");
     EXPECT(!metadata.hasPendingWrites());
     EXPECT(metadata.flush().status == ProfileState::FlushStatus::nothingToDo);
-    fs::remove(path);
 }
 
 TEST_CASE(mismatchedIdIsUnresolved)
 {
-    const fs::path path {tempFile("es-de-profile-metadata-id.json")};
-    writeFile(path, testData("profile.json"));
+    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-meta-id")};
+    const fs::path database {directory / "profile.db"};
+    EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(database, sProfileA));
 
-    ProfileMetadata metadata {path.string(), "3f6c2a6e-0e8a-4c5b-9d0a-6f8f0e3b1c2d",
+    ProfileMetadata metadata {ProfileDatabaseTestSupport::metadataPathFor(database).string(),
+                              "3f6c2a6e-0e8a-4c5b-9d0a-6f8f0e3b1c2d",
                               ProfileState::systemFileOperations()};
     EXPECT(!metadata.isResolved());
     EXPECT(!metadata.loadErrors().empty());
@@ -201,86 +165,127 @@ TEST_CASE(mismatchedIdIsUnresolved)
                std::string::npos);
     }
     EXPECT(metadata.flush().status == ProfileState::FlushStatus::failure);
-    fs::remove(path);
 }
 
-TEST_CASE(writeFailureKeepsOldFileAndDirtyState)
+TEST_CASE(writeFailureKeepsOldRowAndDirtyState)
 {
-    const fs::path path {tempFile("es-de-profile-metadata-failure.json")};
-    writeFile(path, testData("profile.json"));
-    const std::string previous {readFile(path)};
+    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-meta-fail")};
+    const fs::path database {directory / "profile.db"};
+    EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(database, sProfileA, "David"));
 
-    FaultyFiles files;
-    ProfileMetadata metadata {path.string(), sProfileA, files};
+    ProfileDatabase db {database.string()};
+    ProfileDatabaseTestSupport::FixedClock clock;
+    RevisionStore revisions {db, clock};
+    ProfileMetadata metadata {sProfileA, db, revisions};
+
     std::string error;
     EXPECT(metadata.setDisplayName("David II", error));
-    files.failRename = true;
+
+    // A fixture-only trigger injects the write failure deterministically, without chmod or uid.
+    EXPECT(execute(db.handle(),
+                   "CREATE TRIGGER fail_profile_meta BEFORE INSERT ON profile_meta "
+                   "BEGIN SELECT RAISE(ABORT, 'injected profile_meta failure'); END"));
 
     const ProfileState::FlushResult result {metadata.flush()};
     EXPECT(result.status == ProfileState::FlushStatus::failure);
-    EXPECT(result.reason.find("rename") != std::string::npos);
+    EXPECT(!result.reason.empty());
     EXPECT(metadata.hasPendingWrites());
-    EXPECT(readFile(path) == previous);
+    EXPECT(ProfileDatabaseTestSupport::execute(
+        db.handle(), std::string {"DROP TRIGGER fail_profile_meta"}));
 
-    files.failRename = false;
+    // The row is unchanged until the retry succeeds.
+    {
+        sqlite3_stmt* statement {nullptr};
+        EXPECT(sqlite3_prepare_v2(db.handle(),
+                                  "SELECT display_name FROM profile_meta", -1, &statement,
+                                  nullptr) == SQLITE_OK);
+        std::string name;
+        if (sqlite3_step(statement) == SQLITE_ROW) {
+            const unsigned char* text {sqlite3_column_text(statement, 0)};
+            name = text != nullptr ? reinterpret_cast<const char*>(text) : "";
+        }
+        sqlite3_finalize(statement);
+        EXPECT(name == "David");
+    }
+
     EXPECT(metadata.flush().status == ProfileState::FlushStatus::success);
-    EXPECT(readFile(path).find("\"displayName\": \"David II\"") != std::string::npos);
-    fs::remove(path);
+    EXPECT(!metadata.hasPendingWrites());
+    {
+        sqlite3_stmt* statement {nullptr};
+        EXPECT(sqlite3_prepare_v2(db.handle(),
+                                  "SELECT display_name FROM profile_meta", -1, &statement,
+                                  nullptr) == SQLITE_OK);
+        std::string name;
+        if (sqlite3_step(statement) == SQLITE_ROW) {
+            const unsigned char* text {sqlite3_column_text(statement, 0)};
+            name = text != nullptr ? reinterpret_cast<const char*>(text) : "";
+        }
+        sqlite3_finalize(statement);
+        EXPECT(name == "David II");
+    }
 }
 
-TEST_CASE(missingCorruptAndTooNewMetadataAreUnresolved)
+TEST_CASE(missingCorruptTooNewAndRowlessMetadataAreUnresolved)
 {
-    const std::string tooNew {
-        "{\n  \"schema\": \"nitropie.profile\",\n  \"version\": 9,\n  \"id\": \"" +
-        std::string {sProfileA} + "\",\n  \"displayName\": \"David\",\n  \"avatar\": \"fox\"\n}\n"};
+    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-meta-bad")};
 
-    const std::vector<std::string> cases {
-        std::string {""},
-        "not json\n",
-        "{\n  \"schema\": \"nitropie.profile\",\n  \"version\": 1,\n  \"id\": \"" +
-            std::string {sProfileA} + "\",\n  \"displayName\": \"David\",\n",
-        tooNew,
-    };
-
-    for (const std::string& contents : cases) {
-        const fs::path path {tempFile("es-de-profile-metadata-unusable.json")};
-        if (!contents.empty())
-            writeFile(path, contents);
-
-        ProfileMetadata metadata {path.string(), sProfileA, ProfileState::systemFileOperations()};
+    // Missing database: unresolved and no file created.
+    const fs::path missing {directory / "missing.db"};
+    {
+        ProfileMetadata metadata {ProfileDatabaseTestSupport::metadataPathFor(missing).string(),
+                                  sProfileA, ProfileState::systemFileOperations()};
         EXPECT(!metadata.isResolved());
         EXPECT(!metadata.loadErrors().empty());
         EXPECT(metadata.flush().status == ProfileState::FlushStatus::failure);
-        if (!contents.empty())
-            EXPECT(readFile(path) == contents);
-        fs::remove(path);
     }
-}
+    EXPECT(!fs::exists(missing));
 
-TEST_CASE(backupRecoveryRestoresTheLastGoodCopy)
-{
-    const fs::path path {tempFile("es-de-profile-metadata-backup.json")};
-    writeFile(path, testData("profile.json"));
-
+    // Corrupt bytes stay untouched.
+    const fs::path corrupt {directory / "corrupt.db"};
+    writeFile(corrupt, "not a sqlite database\n");
+    const std::string corruptBytes {readFile(corrupt)};
     {
-        ProfileMetadata metadata {path.string(), sProfileA, ProfileState::systemFileOperations()};
-        std::string error;
-        EXPECT(metadata.setDisplayName("David II", error));
-        EXPECT(metadata.flush().status == ProfileState::FlushStatus::success);
-        EXPECT(metadata.setDisplayName("David III", error));
-        EXPECT(metadata.flush().status == ProfileState::FlushStatus::success);
+        ProfileMetadata metadata {ProfileDatabaseTestSupport::metadataPathFor(corrupt).string(),
+                                  sProfileA, ProfileState::systemFileOperations()};
+        EXPECT(!metadata.isResolved());
+        EXPECT(!metadata.loadErrors().empty());
     }
+    EXPECT(readFile(corrupt) == corruptBytes);
 
-    const std::string good {readFile(path.string() + ".bak")};
-    writeFile(path, "corrupt\n");
+    // A newer schema stays untouched.
+    const fs::path newer {directory / "newer.db"};
+    EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(newer, sProfileA));
+    {
+        sqlite3* db {nullptr};
+        EXPECT(sqlite3_open_v2(newer.string().c_str(), &db,
+                               SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOFOLLOW, nullptr) == SQLITE_OK);
+        EXPECT(execute(db, "PRAGMA user_version = 2"));
+        sqlite3_close(db);
+    }
+    const std::string newerBytes {readFile(newer)};
+    {
+        ProfileMetadata metadata {ProfileDatabaseTestSupport::metadataPathFor(newer).string(),
+                                  sProfileA, ProfileState::systemFileOperations()};
+        EXPECT(!metadata.isResolved());
+        EXPECT(!metadata.loadErrors().empty());
+    }
+    EXPECT(readFile(newer) == newerBytes);
 
-    ProfileMetadata broken {path.string(), sProfileA, ProfileState::systemFileOperations()};
-    EXPECT(!broken.isResolved());
-    EXPECT(broken.recoverFromBackup());
-    EXPECT(broken.isResolved());
-    EXPECT(broken.hasPendingWrites());
-    EXPECT(broken.flush().status == ProfileState::FlushStatus::success);
-    EXPECT(readFile(path) == good);
-    fs::remove(path);
-    fs::remove(path.string() + ".bak");
+    // A valid v1 database without a profile_meta row is unresolved and not seeded.
+    const fs::path rowless {directory / "rowless.db"};
+    {
+        ProfileDatabase db {rowless.string()};
+        EXPECT(db.isResolved());
+    }
+    const std::string rowlessBytes {readFile(rowless)};
+    EXPECT(!rowlessBytes.empty());
+    {
+        ProfileMetadata metadata {ProfileDatabaseTestSupport::metadataPathFor(rowless).string(),
+                                  sProfileA, ProfileState::systemFileOperations()};
+        EXPECT(!metadata.isResolved());
+        EXPECT(!metadata.loadErrors().empty());
+        EXPECT(metadata.loadErrors().front().find("no profile metadata row") !=
+               std::string::npos);
+    }
+    EXPECT(readFile(rowless) == rowlessBytes);
 }

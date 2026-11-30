@@ -1,0 +1,52 @@
+{
+  "runs": 2,
+  "profile": {
+    "fixture": "profiled",
+    "id": "bbb35f7a-a579-4721-8510-2f777c27225a",
+    "metadata": "profile.json",
+    "preSeedUiSettings": true,
+    "history": [
+      {
+        "scope": "profile_meta",
+        "key": "",
+        "source": "migration",
+        "summary": "Profile settings imported",
+        "created_at": "2026-02-03T08:00:00Z",
+        "payload": "@head"
+      },
+      {
+        "scope": "ui_settings",
+        "key": "",
+        "source": "migration",
+        "summary": "UI settings imported",
+        "created_at": "2026-02-03T08:05:00Z",
+        "payload": "@head"
+      },
+      {
+        "scope": "system_prefs",
+        "key": "snes",
+        "source": "migration",
+        "summary": "System preferences imported",
+        "created_at": "2026-02-03T08:10:00Z",
+        "payload": "{\"alternative_emulator\":null,\"launch_on_other_screen\":true}"
+      },
+      {
+        "scope": "game_prefs",
+        "key": "snes:game:Super Mario World (USA).sfc",
+        "source": "migration",
+        "summary": "Game preferences imported",
+        "created_at": "2026-02-03T08:15:00Z",
+        "payload": "{\"altemulator\":null,\"collectionsortname\":null,\"controller\":null,\"hidden\":false,\"hidemetadata\":false,\"screen\":null}"
+      }
+    ]
+  },
+  "launch": [
+    "config-history-filters.txt"
+  ],
+  "database": [
+    {
+      "path": "profile/profile.db",
+      "golden": "dump-config-history-filters.json"
+    }
+  ]
+}

@@ -21,16 +21,20 @@
   },
   "files": [
     {
-      "path": "profile/profile.json",
-      "golden": "profile.json"
-    },
-    {
-      "path": "profiles/second/profile.json",
-      "golden": "second-profile.json"
-    },
-    {
       "path": "library/gamelists/snes/gamelist.xml",
       "golden": "gamelists/snes/gamelist.xml"
+    }
+  ],
+  "database": [
+    {
+      "path": "profile/profile.db",
+      "golden": "dump-switch-david.json",
+      "unchanged": true
+    },
+    {
+      "path": "profiles/second/profile.db",
+      "golden": "dump-switch-second.json",
+      "unchanged": true
     }
   ]
 }

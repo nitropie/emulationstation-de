@@ -158,26 +158,26 @@ comparison.
 ## Profile scenarios
 
 `fixtures/profiled/` is the profile-mode fixture: a three-avatar manifest with its images, a
-catalog whose entries point into the run directory, and metadata files. The runner substitutes
-the run directory for `@RUN@` in `catalog.json.in`, exports `NITROPIE_PROFILE_CATALOG` and
-`NITROPIE_PROFILE_ID`, and declares the persisted metadata file and its backup as `files`.
-Both are compared byte for byte against the goldens, so an unknown key in the input has to
-survive and the atomic publisher has to leave the previous bytes in `profile.json.bak`.
-`fixtures/noprofile/` runs without those variables and asserts that the `PROFILE` entry is
-absent.
+catalog whose entries point into the run directory, and JSON metadata/state files that are the
+seed input. The runner substitutes the run directory for `@RUN@` in `catalog.json.in`, exports
+`NITROPIE_PROFILE_CATALOG` and `NITROPIE_PROFILE_ID`, and transcodes the JSON into the profile's
+`profile.db`; `profile.json` and `profile-state/*.json` are never staged. A `database` expectation
+dumps the database and compares it to its golden, and `unchanged: true` also pins the file bytes
+and forbids a `-wal`/`-shm` side file. `fixtures/noprofile/` runs without those variables and
+asserts that the `PROFILE` entry is absent.
 
-A fixture may also ship `profile-state/<system>.json`; the runner stages it into the profile's
-appdata and the declared `files` goldens prove that loading the library leaves the personal state
-and the shared gamelist byte-identical. Profile-mode scenarios assert what the overlay does: a
-stored favourite sorts first and appears in the counters, a stored hidden game is absent, and a
-shared gamelist whose stale personal tags or preference elements disagree with the state changes
-nothing on screen.
+A fixture may also ship `profile-state/<system>.json`; the runner seeds its rows into the profile
+database, and the declared goldens prove what the overlay does: a stored favourite sorts first and
+appears in the counters, a stored hidden game is absent, and a shared gamelist whose stale
+personal tags or preference elements disagree with the database changes nothing on screen.
 
-When a store cannot be resolved (a corrupt or too-new state file), the frontend shows the reason
-before it offers the library and holds off the start view. `profilerecover` presses the first
-dialog button to recover from `.bak`; `profileunresolved` has no backup, so its only button quits
-and the scenario uses `expect-exit`. `noprofile-state-ignored` plants a state file without the
-profile environment and asserts that legacy mode ignores it.
+When the database cannot be resolved (a corrupt or newer schema), the frontend shows the reason
+before it offers the library and holds off the start view. `profileunresolved` seeds
+`PRAGMA user_version = 2`, so its only button quits and the scenario uses `expect-exit` and pins
+the database bytes. `profileflushfail` seeds write-failure triggers on `play_status` so the flush
+fails deterministically; the message box names the failed group and the stored rows stay
+unchanged. `noprofile-state-ignored` plants a state file without the profile environment and
+asserts that legacy mode ignores it.
 
 A scenario can launch the frontend more than once over the same staged data. The expectations
 JSON is the scenario; its scripts are named in `launch`, so `profilerestart-part1.txt` and
@@ -186,9 +186,8 @@ JSON is the scenario; its scripts are named in `launch`, so `profilerestart-part
 ```json
 {
   "launch": ["profilerestart-part1.txt", "profilerestart-part2.txt"],
-  "files": [
-    { "path": "profile/profile.json", "golden": "profile-restart.json" },
-    { "path": "profile/profile.json.bak", "golden": "profile-renamed.json" }
+  "database": [
+    { "path": "profile/profile.db", "golden": "dump-profile-restart.json" }
   ]
 }
 ```

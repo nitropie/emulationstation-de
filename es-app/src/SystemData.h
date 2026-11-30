@@ -31,7 +31,7 @@
 
 namespace ProfileState
 {
-    class JsonStore;
+    class Store;
 }
 
 class FileData;
@@ -235,7 +235,7 @@ public:
     static void reportPersonalFlushFailure(const std::string& system, const std::string& reason);
 
     // The personal state store for this system. Nullptr in legacy mode and for collection systems.
-    ProfileState::JsonStore* personalStore() const { return mPersonalStore; }
+    ProfileState::Store* personalStore() const { return mPersonalStore; }
 
     void setupSystemSortType(FileData* rootFolder);
 
@@ -267,7 +267,7 @@ private:
     FileData* mPlaceholder;
 
     // Profile mode only. Owned by ProfileMode and kept for the whole process.
-    ProfileState::JsonStore* mPersonalStore {nullptr};
+    ProfileState::Store* mPersonalStore {nullptr};
 
     void loadPersonalState();
     void applyPersonalState(FileData* record);

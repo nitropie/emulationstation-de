@@ -14,6 +14,8 @@
 #include "Settings.h"
 #include "profiles/ProfileMode.h"
 #include "profiles/ProfileSession.h"
+
+#include "ProfileDatabaseTestSupport.h"
 #include "profiles/ProfileSwitch.h"
 #include "utils/PlatformUtil.h"
 
@@ -73,7 +75,8 @@ namespace
         for (const char* name : {"NITROPIE_SESSION_MODE", "NITROPIE_SESSION_NONCE",
                                  "NITROPIE_READY_FD", "NITROPIE_SESSION_ROOT",
                                  "NITROPIE_SWITCH_REQUEST", "NITROPIE_SESSION_NOTICE",
-                                 "NITROPIE_PROFILE_CATALOG", "NITROPIE_PROFILE_ID"})
+                                 "NITROPIE_PROFILE_CATALOG", "NITROPIE_PROFILE_ID",
+                                 "NITROPIE_PROFILE_SETTINGS"})
             clearEnv(name);
         ProfileSwitch::resetForTesting();
         ProfileMode::initialize();
@@ -201,12 +204,12 @@ namespace
             const fs::path avatars {root / "avatars.json"};
             const fs::path homeA {root / "a/home"};
             const fs::path homeB {root / "b/home"};
-            writeFile(metadataA, "{\"schema\":\"nitropie.profile\",\"version\":1,\"id\":\"" +
-                                     std::string {sProfileA} +
-                                     "\",\"displayName\":\"A\",\"avatar\":\"dog\"}\n");
-            writeFile(metadataB, "{\"schema\":\"nitropie.profile\",\"version\":1,\"id\":\"" +
-                                     std::string {sProfileB} +
-                                     "\",\"displayName\":\"B\",\"avatar\":\"dog\"}\n");
+            fs::create_directories(root / "a");
+            fs::create_directories(root / "b");
+            EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(root / "a/profile.db",
+                                                                   sProfileA, "A", "dog"));
+            EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(root / "b/profile.db",
+                                                                   sProfileB, "B", "dog"));
             writeFile(avatars,
                       "{\"version\":1,\"default\":\"dog\",\"avatars\":[{\"id\":\"dog\","
                       "\"file\":\"dog.png\",\"label\":\"Dog\"}]}\n");
@@ -267,9 +270,8 @@ namespace
             const fs::path catalog {root / "catalog.json"};
             const fs::path home {root / "home"};
 
-            writeFile(metadata, "{\"schema\":\"nitropie.profile\",\"version\":1,\"id\":\"" +
-                                    std::string {sProfileA} +
-                                    "\",\"displayName\":\"Tester\",\"avatar\":\"dog\"}\n");
+            EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(root / "profile.db", sProfileA,
+                                                                   "Tester", "dog"));
             writeFile(avatars,
                       "{\"version\":1,\"default\":\"dog\",\"avatars\":[{\"id\":\"dog\","
                       "\"file\":\"dog.png\",\"label\":\"Dog\"}]}\n");
@@ -295,13 +297,21 @@ namespace
                           "\",\"xdgStateHome\":\"" + (root / "bhome/.local/state").string() +
                           "\",\"xdgCacheHome\":\"" + (root / "bhome/.cache").string() +
                           "\"}]}\n");
-            writeFile(root / "b.json", "{\"schema\":\"nitropie.profile\",\"version\":1,"
-                                       "\"id\":\"" +
-                                           std::string {sProfileB} +
-                                           "\",\"displayName\":\"B\",\"avatar\":\"dog\"}\n");
+            EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(root / "b.db", sProfileB, "B",
+                                                                   "dog"));
 
+            const fs::path settingsBundle {root / "profile-settings.json"};
+            writeFile(settingsBundle,
+                      "{\"schema\":\"nitropie.profile-settings\",\"version\":1,"
+                      "\"policy\":[],\"profiles\":[{\"id\":\"" + std::string {sProfileA} +
+                          "\",\"settingsSeed\":[],\"metadataSeed\":{\"displayName\":"
+                          "\"Tester\",\"avatar\":\"dog\"}},{\"id\":\"" +
+                          std::string {sProfileB} +
+                          "\",\"settingsSeed\":[],\"metadataSeed\":{\"displayName\":"
+                          "\"B\",\"avatar\":\"dog\"}}]}\n");
             setEnv("NITROPIE_PROFILE_CATALOG", catalog.string());
             setEnv("NITROPIE_PROFILE_ID", sProfileA);
+            setEnv("NITROPIE_PROFILE_SETTINGS", settingsBundle.string());
             ProfileMode::initialize();
         }
     };

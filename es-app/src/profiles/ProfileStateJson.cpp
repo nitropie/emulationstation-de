@@ -396,6 +396,25 @@ ProfileState::LoadResult ProfileState::loadDocument(const std::string& bytes,
     return LoadResult::loaded;
 }
 
+void ProfileState::applyJsonFields(const JsonEntry& entry, MetaDataList& record)
+{
+    for (const MetaDataDecl& decl : record.getMDD()) {
+        if (!isPersonalMetadata(decl))
+            continue;
+
+        std::string value;
+        bool applied {false};
+        for (const JsonField& field : entry.fields) {
+            if (field.key != decl.key || !field.typeValid)
+                continue;
+            applied = metadataFromJsonValue(decl, field.value, value);
+            break;
+        }
+
+        record.setApplied(decl.key, applied ? value : decl.defaultValue);
+    }
+}
+
 std::vector<std::string> ProfileState::recordErrors(const JsonDocument& document)
 {
     std::vector<std::string> errors;

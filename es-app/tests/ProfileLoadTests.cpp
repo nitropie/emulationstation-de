@@ -15,6 +15,8 @@
 #include "Settings.h"
 #include "SystemData.h"
 #include "profiles/ProfileMode.h"
+
+#include "ProfileDatabaseTestSupport.h"
 #include "utils/FileSystemUtil.h"
 
 #include <algorithm>
@@ -112,6 +114,7 @@ namespace
         }
 
         fs::path statePath() const { return appdata / "profile-state" / "snes.json"; }
+        fs::path databasePath() const { return root / "session" / "profile.db"; }
 
         // Copies one of the state fixtures to the profile's state directory.
         void stageState(const std::string& fixture, const bool withBackup = false) const
@@ -131,6 +134,39 @@ namespace
         env->mLaunchCommands = {{"%EMULATOR% %ROM%", "Snes9x - Current"}};
         return new SystemData("snes", "Super Nintendo", "Super Nintendo", env, "snes", false,
                               false);
+    }
+
+    // Seeds the rows the JSON profile-state fixtures used to carry. Play status and preferences
+    // live in one profile.db now; a row that would only hold defaults is omitted.
+    bool seedState(const fs::path& databasePath, const std::string& fixture)
+    {
+        ProfileDatabase database {databasePath.string()};
+        if (!database.isResolved())
+            return false;
+        sqlite3* db {database.handle()};
+        bool ok {true};
+
+        if (fixture == "profile-state") {
+            ok = ok && ProfileDatabaseTestSupport::insertGamePrefs(db, "snes", "game", "Second Game (USA).sfc", 1, 0, "", "",
+                                       "", "");
+            ok = ok && ProfileDatabaseTestSupport::insertGamePrefs(db, "snes", "game", "Gone Folder/Gone Child.sfc", 1, 0, "",
+                                       "", "", "");
+            ok = ok && ProfileDatabaseTestSupport::insertGamePrefs(db, "snes", "game", "Deep1/Deep2/Deep3.sfc", 1, 0, "", "",
+                                       "", "");
+            ok = ok && ProfileDatabaseTestSupport::insertPlayStatus(db, "snes", "game", "Third Game (USA).sfc", 1, 0, 5, 0,
+                                        "20250102T030405");
+            ok = ok && ProfileDatabaseTestSupport::insertPlayStatus(db, "snes", "folder", "Extra Folder", 1, 0, 0, 0, "");
+            ok = ok && ProfileDatabaseTestSupport::insertPlayStatus(db, "snes", "game", "Extra Folder/Extra Child.sfc", 0, 0,
+                                        2, 0, "");
+            ok = ok && ProfileDatabaseTestSupport::insertSystemPrefs(db, "snes", "Snes9x - Current", 0);
+        }
+        else if (fixture == "profile-state-invalid") {
+            ok = ok && ProfileDatabaseTestSupport::insertGamePrefs(db, "snes", "game", "Second Game (USA).sfc", 1, 0, "", "",
+                                       "", "");
+            ok = ok && ProfileDatabaseTestSupport::insertSystemPrefs(db, "snes", "No Such Emulator", 0);
+        }
+
+        return ok;
     }
 
     // A deterministic dump of every game and folder record: type, relative path, then every
@@ -220,9 +256,8 @@ namespace
         const fs::path avatars {session / "avatars.json"};
         const fs::path catalog {session / "catalog.json"};
 
-        writeFile(metadata, "{\"schema\": \"nitropie.profile\", \"version\": 1, \"id\": \"" +
-                                std::string {sProfileId} +
-                                "\", \"displayName\": \"David\", \"avatar\": \"dog\"}\n");
+        EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(
+            session / "profile.db", sProfileId, "David", "dog"));
         writeFile(avatars, "{\"version\": 1, \"default\": \"dog\", \"avatars\": [{\"id\": "
                            "\"dog\", \"file\": \"dog.png\", \"label\": \"Dog\"}]}\n");
 
@@ -241,13 +276,24 @@ namespace
 
         setenv("NITROPIE_PROFILE_CATALOG", catalog.c_str(), 1);
         setenv("NITROPIE_PROFILE_ID", sProfileId, 1);
+        const fs::path settingsBundle {session / "profile-settings.json"};
+        writeFile(settingsBundle,
+                  "{\"schema\": \"nitropie.profile-settings\", \"version\": 1, "
+                  "\"policy\": [], \"profiles\": [{\"id\": \"" + std::string {sProfileId} +
+                      "\", \"settingsSeed\": [], \"metadataSeed\": "
+                      "{\"displayName\": \"Tester\", \"avatar\": \"dog\"}}]}\n");
+        setenv("NITROPIE_PROFILE_SETTINGS", settingsBundle.c_str(), 1);
         ProfileMode::initialize();
+        // The fixture's persistable settings are discarded by the profile reset.
+        Settings::getInstance()->setString("SaveGamelistsMode", "never");
+        Settings::getInstance()->setBool("ShowHiddenGames", false);
     }
 
     void leaveProfileMode()
     {
         unsetenv("NITROPIE_PROFILE_CATALOG");
         unsetenv("NITROPIE_PROFILE_ID");
+        unsetenv("NITROPIE_PROFILE_SETTINGS");
         ProfileMode::initialize();
     }
 } // namespace
@@ -280,8 +326,8 @@ TEST_CASE(legacySystemLoadIgnoresAStateFile)
 TEST_CASE(profileOverlayResetsStalePersonalTags)
 {
     Fixture fixture;
-    fixture.stageState("profile-state");
     enterProfileMode(fixture.appdata);
+    EXPECT(seedState(fixture.databasePath(), "profile-state"));
     SystemData* system {loadSystem(fixture)};
 
     FileData* first {findNode(*system, "First Game (USA).sfc")};
@@ -305,8 +351,8 @@ TEST_CASE(profileOverlayResetsStalePersonalTags)
 TEST_CASE(profileOverlayAppliesTheStateFile)
 {
     Fixture fixture;
-    fixture.stageState("profile-state");
     enterProfileMode(fixture.appdata);
+    EXPECT(seedState(fixture.databasePath(), "profile-state"));
     SystemData* system {loadSystem(fixture)};
 
     // A hidden record is filtered and its now-empty parent removed.
@@ -354,8 +400,8 @@ TEST_CASE(profileLoadLeavesNoChangeFlags)
 {
     {
         Fixture fixture;
-        fixture.stageState("profile-state");
         enterProfileMode(fixture.appdata);
+        EXPECT(seedState(fixture.databasePath(), "profile-state"));
         SystemData* system {loadSystem(fixture)};
         int nodes {0};
         EXPECT(everyChangeFlagCleared(*system, nodes));
@@ -379,23 +425,23 @@ TEST_CASE(profileLoadLeavesNoChangeFlags)
 TEST_CASE(profileLoadDoesNotTouchTheFiles)
 {
     Fixture fixture;
-    fixture.stageState("profile-state");
     // The legacy exit path writes the gamelist in this mode; profile mode must not.
     Settings::getInstance()->setString("SaveGamelistsMode", "on exit");
     enterProfileMode(fixture.appdata);
+    EXPECT(seedState(fixture.databasePath(), "profile-state"));
 
     const std::string gamelistBytes {readFile(fixture.gamelist)};
-    const std::string stateBytes {readFile(fixture.statePath())};
+    const std::string databaseBytes {readFile(fixture.databasePath())};
     const fs::file_time_type gamelistTime {fs::last_write_time(fixture.gamelist)};
-    const fs::file_time_type stateTime {fs::last_write_time(fixture.statePath())};
+    const fs::file_time_type databaseTime {fs::last_write_time(fixture.databasePath())};
 
     SystemData* system {loadSystem(fixture)};
     delete system;
 
     EXPECT(readFile(fixture.gamelist) == gamelistBytes);
-    EXPECT(readFile(fixture.statePath()) == stateBytes);
+    EXPECT(readFile(fixture.databasePath()) == databaseBytes);
     EXPECT(fs::last_write_time(fixture.gamelist) == gamelistTime);
-    EXPECT(fs::last_write_time(fixture.statePath()) == stateTime);
+    EXPECT(fs::last_write_time(fixture.databasePath()) == databaseTime);
 
     leaveProfileMode();
 }
@@ -403,7 +449,6 @@ TEST_CASE(profileLoadDoesNotTouchTheFiles)
 TEST_CASE(profilePreferencesOverrideTheSharedGamelist)
 {
     Fixture fixture {"gamelist-preferences.xml"};
-    fixture.stageState("profile-state");
 
     // Legacy mode reads the stale preference elements from the shared gamelist.
     leaveProfileMode();
@@ -415,6 +460,7 @@ TEST_CASE(profilePreferencesOverrideTheSharedGamelist)
     // Profile mode resets them and applies the stored ones, including the launch screen
     // preference, which the XML reader only handles on Android.
     enterProfileMode(fixture.appdata);
+    EXPECT(seedState(fixture.databasePath(), "profile-state"));
     SystemData* system {loadSystem(fixture)};
     EXPECT(system->getAlternativeEmulator() == "Snes9x - Current");
     EXPECT(!system->getLaunchOnOtherScreen());
@@ -426,10 +472,10 @@ TEST_CASE(profilePreferencesOverrideTheSharedGamelist)
 TEST_CASE(profileInvalidStoredEmulatorKeepsTheMarkerAndTheFile)
 {
     Fixture fixture;
-    fixture.stageState("profile-state-invalid");
     enterProfileMode(fixture.appdata);
+    EXPECT(seedState(fixture.databasePath(), "profile-state-invalid"));
 
-    const std::string stateBytes {readFile(fixture.statePath())};
+    const std::string databaseBytes {readFile(fixture.databasePath())};
 
     SystemData* system {loadSystem(fixture)};
     EXPECT(system->getAlternativeEmulator() == "<INVALID>No Such Emulator");
@@ -437,38 +483,7 @@ TEST_CASE(profileInvalidStoredEmulatorKeepsTheMarkerAndTheFile)
     delete system;
 
     // The stored label stays until the user picks another emulator.
-    EXPECT(readFile(fixture.statePath()) == stateBytes);
-
-    leaveProfileMode();
-}
-
-TEST_CASE(unresolvedStoreIsReportedAndRecoverable)
-{
-    Fixture fixture;
-    fixture.stageState("profile-state-too-new");
-    enterProfileMode(fixture.appdata);
-
-    SystemData* system {loadSystem(fixture)};
-    EXPECT(!ProfileMode::storesResolved());
-    EXPECT(!ProfileMode::hasRecoverableStore());
-    EXPECT(ProfileMode::unresolvedReason().find("snes") != std::string::npos);
-    EXPECT(ProfileMode::unresolvedReason().find("version") != std::string::npos);
-    delete system;
-
-    // A usable backup makes the store recoverable.
-    fixture.stageState("profile-state-too-new", true);
-    EXPECT(ProfileMode::hasRecoverableStore());
-    EXPECT(ProfileMode::recoverStores());
-    EXPECT(ProfileMode::storesResolved());
-
-    // The recovered state is applied on the next load, and the unusable file is still untouched.
-    SystemData* recovered {loadSystem(fixture)};
-    EXPECT(findNode(*recovered, "Second Game (USA).sfc") == nullptr);
-    FileData* third {findNode(*recovered, "Third Game (USA).sfc")};
-    EXPECT(third != nullptr);
-    if (third != nullptr)
-        EXPECT(third->metadata.get("favorite") == "true");
-    delete recovered;
+    EXPECT(readFile(fixture.databasePath()) == databaseBytes);
 
     leaveProfileMode();
 }
@@ -506,9 +521,8 @@ TEST_CASE(profileLoadReadsGamelistFromCatalogLibraryRootWhenAppdataGamelistsIsEm
     const fs::path catalog {session / "catalog.json"};
     const std::string home {(fixture.appdata.parent_path() / "home").string()};
 
-    writeFile(metadata, "{\"schema\": \"nitropie.profile\", \"version\": 1, \"id\": \"" +
-                            std::string {sProfileId} +
-                            "\", \"displayName\": \"David\", \"avatar\": \"dog\"}\n");
+    EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(session / "profile.db", sProfileId,
+                                                           "David", "dog"));
     writeFile(avatars, "{\"version\": 1, \"default\": \"dog\", \"avatars\": [{\"id\": "
                        "\"dog\", \"file\": \"dog.png\", \"label\": \"Dog\"}]}\n");
     writeFile(catalog,
@@ -523,9 +537,18 @@ TEST_CASE(profileLoadReadsGamelistFromCatalogLibraryRootWhenAppdataGamelistsIsEm
                   ", \"xdgStateHome\": \"" + home + "/.local/state\"" +
                   ", \"xdgCacheHome\": \"" + home + "/.cache\"}]}\n");
 
+    const fs::path settingsBundle {session / "profile-settings.json"};
+    writeFile(settingsBundle,
+              "{\"schema\": \"nitropie.profile-settings\", \"version\": 1, "
+              "\"policy\": [], \"profiles\": [{\"id\": \"" + std::string {sProfileId} +
+                  "\", \"settingsSeed\": [], \"metadataSeed\": "
+                  "{\"displayName\": \"David\", \"avatar\": \"dog\"}}]}\n");
     setenv("NITROPIE_PROFILE_CATALOG", catalog.c_str(), 1);
     setenv("NITROPIE_PROFILE_ID", sProfileId, 1);
+    setenv("NITROPIE_PROFILE_SETTINGS", settingsBundle.c_str(), 1);
     ProfileMode::initialize();
+    Settings::getInstance()->setString("SaveGamelistsMode", "never");
+    Settings::getInstance()->setBool("ShowHiddenGames", false);
 
     SystemData* system {loadSystem(fixture)};
     FileData* first {findNode(*system, "First Game (USA).sfc")};

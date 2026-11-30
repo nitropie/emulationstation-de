@@ -16,37 +16,94 @@
       }
     ],
     "faults": {
-      "crash": {"profileId": "david", "attempt": 1, "timeout": 60}
+      "crash": {
+        "profileId": "david",
+        "attempt": 1,
+        "timeout": 60,
+        "watch": {
+          "system": "snes",
+          "recordType": "game",
+          "recordPath": "First Game (USA).sfc",
+          "favorite": true
+        }
+      }
     },
     "phases": [
       {
         "exit": 137,
         "maxSeconds": 90,
         "events": [
-          {"event": "child-started", "mode": "chooser"},
-          {"event": "child-ready", "mode": "chooser"},
-          {"event": "switch-accepted", "source": "chooser", "target": "david"},
-          {"event": "child-started", "mode": "profile", "profileId": "david"},
-          {"event": "child-ready", "mode": "profile", "profileId": "david"},
-          {"event": "child-crashed", "mode": "profile", "profileId": "david"}
+          {
+            "event": "child-started",
+            "mode": "chooser"
+          },
+          {
+            "event": "child-ready",
+            "mode": "chooser"
+          },
+          {
+            "event": "switch-accepted",
+            "source": "chooser",
+            "target": "david"
+          },
+          {
+            "event": "child-started",
+            "mode": "profile",
+            "profileId": "david"
+          },
+          {
+            "event": "child-ready",
+            "mode": "profile",
+            "profileId": "david"
+          },
+          {
+            "event": "child-crashed",
+            "mode": "profile",
+            "profileId": "david"
+          }
         ],
         "starts": [
-          {"mode": "chooser", "profileId": null, "script": "chooser.txt"},
-          {"mode": "profile", "profileId": "david",
-           "script": "11111111-1111-4111-8111-111111111111-1.txt", "fault": "crash"}
+          {
+            "mode": "chooser",
+            "profileId": null,
+            "script": "chooser.txt"
+          },
+          {
+            "mode": "profile",
+            "profileId": "david",
+            "script": "11111111-1111-4111-8111-111111111111-1.txt",
+            "fault": "crash"
+          }
         ]
       },
       {
         "exit": 0,
         "events": [
-          {"event": "notice", "kind": "session-recovered", "profileId": "david"},
-          {"event": "child-started", "mode": "profile", "profileId": "david"},
-          {"event": "notice-cleared"},
-          {"event": "child-ready", "mode": "profile", "profileId": "david"}
+          {
+            "event": "notice",
+            "kind": "session-recovered",
+            "profileId": "david"
+          },
+          {
+            "event": "child-started",
+            "mode": "profile",
+            "profileId": "david"
+          },
+          {
+            "event": "notice-cleared"
+          },
+          {
+            "event": "child-ready",
+            "mode": "profile",
+            "profileId": "david"
+          }
         ],
         "starts": [
-          {"mode": "profile", "profileId": "david",
-           "script": "11111111-1111-4111-8111-111111111111-2.txt"}
+          {
+            "mode": "profile",
+            "profileId": "david",
+            "script": "11111111-1111-4111-8111-111111111111-2.txt"
+          }
         ],
         "lastProfile": "david",
         "phase": "stopped",
@@ -60,11 +117,12 @@
           "david": [
             "home/ES-DE/collections",
             "home/ES-DE/controllers",
+            "home/ES-DE/downloaded_media",
               "home/ES-DE/gamelists",
             "home/ES-DE/logs",
             "home/ES-DE/logs/es_log.txt",
             "home/ES-DE/logs/es_log.txt.bak",
-            "home/ES-DE/profile-state/snes.json",
+            "profile.db",
             "home/ES-DE/screensavers",
             "home/ES-DE/screensavers/custom_slideshow",
             "home/ES-DE/scripts",

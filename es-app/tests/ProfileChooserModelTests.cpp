@@ -12,6 +12,8 @@
 #include "Log.h"
 #include "profiles/ProfileChooserModel.h"
 #include "profiles/ProfileSession.h"
+
+#include "ProfileDatabaseTestSupport.h"
 #include "profiles/ProfileStateFile.h"
 
 #include <cstdio>
@@ -39,14 +41,6 @@ namespace
         file << contents;
     }
 
-    std::string metadata(const std::string& id,
-                         const std::string& name,
-                         const std::string& avatar)
-    {
-        return "{\"schema\":\"nitropie.profile\",\"version\":1,\"id\":\"" + id +
-               "\",\"displayName\":\"" + name + "\",\"avatar\":\"" + avatar + "\"}\n";
-    }
-
     // A three-profile catalog: A resolved with a known avatar, B ("Dolly") resolved with an
     // unknown avatar id, C with a corrupt metadata file.
     struct Fixture {
@@ -61,9 +55,11 @@ namespace
             writeFile(root / "avatars.json",
                       "{\"version\":1,\"default\":\"dog\",\"avatars\":["
                       "{\"id\":\"dog\",\"file\":\"dog.png\",\"label\":\"Dog\"}]}\n");
-            writeFile(root / "a.json", metadata(sA, "David", "dog"));
-            writeFile(root / "b.json", metadata(sB, "Dolly", "ghost"));
-            writeFile(root / "c.json", "{not json");
+            EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(root / "a.db", sA, "David",
+                                                                   "dog"));
+            EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(root / "b.db", sB, "Dolly",
+                                                                   "ghost"));
+            writeFile(root / "c.db", "{not json");
             writeFile(root / "catalog.json",
                       "{\"version\":1,\"default\":\"" + defaultId +
                           "\",\"libraryRoot\":\"" + root.string() +
@@ -302,7 +298,8 @@ TEST_CASE(chooserNoticeParsing)
 TEST_CASE(chooserLogsDuplicateDisplayNames)
 {
     Fixture fixture {"duplicates"};
-    writeFile(fixture.root / "d.json", metadata(sC, "David", "dog"));
+    EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(fixture.root / "d.db", sC, "David",
+                                                           "dog"));
     writeFile(fixture.root / "catalog.json",
               "{\"version\":1,\"default\":\"" + std::string {sA} +
                   "\",\"libraryRoot\":\"" + fixture.root.string() +

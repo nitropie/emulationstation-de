@@ -3,23 +3,20 @@
 //  ES-DE Frontend
 //  ProfileMetadata.cpp
 //
-//  Reader and writer for the profile metadata file M.
+//  Profile metadata in the profile's SQLite database.
 //
 
 #include "profiles/ProfileMetadata.h"
 
-#include "profiles/ProfileJson.h"
+#include "profiles/ProfileStateJson.h"
+#include "profiles/ProfileStateSqliteStore.h"
+#include "profiles/RevisionSummary.h"
 
-#include "rapidjson/document.h"
-
-#include <algorithm>
 #include <cstddef>
 #include <utility>
 
 namespace
 {
-    constexpr const char* sProfileSchema {"nitropie.profile"};
-
     std::string trim(const std::string& text)
     {
         std::size_t begin {0};
@@ -78,168 +75,212 @@ namespace
 
         return true;
     }
+
+    bool endsWith(const std::string& text, const std::string& suffix)
+    {
+        return text.size() >= suffix.size() &&
+               text.compare(text.size() - suffix.size(), suffix.size(), suffix) == 0;
+    }
+    bool materializeMetadata(sqlite3* db,
+                             const std::string& payloadJson,
+                             const std::string& expectedId,
+                             std::string& reason)
+    {
+        std::string profileId, displayName, avatarId;
+        bool profileIdNull {false};
+        bool displayNameNull {false};
+        bool avatarIdNull {false};
+        if (!ProfileState::payloadReadString(payloadJson, "profile_id", profileId, profileIdNull,
+                                             reason) ||
+            !ProfileState::payloadReadString(payloadJson, "display_name", displayName,
+                                             displayNameNull, reason) ||
+            !ProfileState::payloadReadString(payloadJson, "avatar_id", avatarId, avatarIdNull,
+                                             reason))
+            return false;
+        (void)profileIdNull;
+        (void)displayNameNull;
+        (void)avatarIdNull;
+
+        if (profileId != expectedId) {
+            reason = "the profile metadata payload names a different profile";
+            return false;
+        }
+
+        const char* sql {
+            "INSERT INTO profile_meta (profile_id, display_name, avatar_id) VALUES (?, ?, ?) "
+            "ON CONFLICT(profile_id) DO UPDATE SET display_name = excluded.display_name, "
+            "avatar_id = excluded.avatar_id"};
+        sqlite3_stmt* statement {nullptr};
+        if (sqlite3_prepare_v2(db, sql, -1, &statement, nullptr) != SQLITE_OK) {
+            reason = sqlite3_errmsg(db);
+            return false;
+        }
+
+        const bool bound {
+            sqlite3_bind_text(statement, 1, profileId.c_str(),
+                              static_cast<int>(profileId.size()), SQLITE_TRANSIENT) == SQLITE_OK &&
+            sqlite3_bind_text(statement, 2, displayName.c_str(),
+                              static_cast<int>(displayName.size()), SQLITE_TRANSIENT) ==
+                SQLITE_OK &&
+            sqlite3_bind_text(statement, 3, avatarId.c_str(),
+                              static_cast<int>(avatarId.size()), SQLITE_TRANSIENT) == SQLITE_OK};
+        const int status {bound ? sqlite3_step(statement) : SQLITE_ERROR};
+        if (status != SQLITE_DONE) {
+            reason = sqlite3_errmsg(db);
+            sqlite3_finalize(statement);
+            return false;
+        }
+        sqlite3_finalize(statement);
+        return true;
+    }
 } // namespace
+
+std::optional<std::string> ProfileMetadata::databasePathForMetadataPath(
+    const std::string& metadataPath)
+{
+    if (endsWith(metadataPath, ".db"))
+        return metadataPath;
+    if (endsWith(metadataPath, ".json"))
+        return metadataPath.substr(0, metadataPath.size() - 5) + ".db";
+    return std::nullopt;
+}
 
 ProfileMetadata::ProfileMetadata(std::string path,
                                  std::string expectedId,
                                  ProfileState::FileOperations& files,
                                  ProfileState::Clock& clock)
-    : mPath {std::move(path)}
-    , mExpectedId {std::move(expectedId)}
-    , mFiles {files}
-    , mClock {clock}
+    : mExpectedId {std::move(expectedId)}, mFiles {files}, mClock {clock}
 {
-    std::string bytes;
-    switch (mFiles.readFile(mPath, bytes)) {
-        case ProfileState::ReadStatus::missing: {
-            // Nix seeds M before the session starts, so a missing file is an anomaly. A backup
-            // can be recovered.
-            mResolved = false;
-            std::string backup;
-            const ProfileState::ReadStatus backupStatus {mFiles.readFile(mPath + ".bak", backup)};
-            if (backupStatus == ProfileState::ReadStatus::ok ||
-                backupStatus == ProfileState::ReadStatus::error)
-                mErrors.emplace_back("the profile metadata is missing but a backup exists at " +
-                                     mPath + ".bak");
-            else
-                mErrors.emplace_back("the profile metadata is missing at " + mPath);
-            break;
-        }
-        case ProfileState::ReadStatus::error:
-            mResolved = false;
-            mErrors.emplace_back("could not read the profile metadata " + mPath);
-            break;
-        case ProfileState::ReadStatus::ok: {
-            mHasPreviousFile = true;
-            mPreviousBytes = bytes;
+    // The compatibility arguments are not used by the SQLite backend.
+    (void)mFiles;
+    (void)mClock;
 
-            std::string error;
-            if (!readDocument(bytes, error)) {
-                mResolved = false;
-                mErrors.emplace_back("the profile metadata " + mPath + " is not usable: " + error);
-            }
-            break;
-        }
+    const std::optional<std::string> databasePath {databasePathForMetadataPath(path)};
+    if (!databasePath) {
+        mPath = std::move(path);
+        mResolved = false;
+        mLoadErrors.emplace_back("the profile metadata path \"" + mPath +
+                                 "\" is neither a profile.json nor a profile.db path");
+        rebuildErrors();
+        return;
     }
+
+    mPath = *databasePath;
+    mReadOnly = true;
+    mOwnedDatabase = std::make_unique<ProfileDatabase>(mPath, ProfileDatabase::OpenMode::readOnly);
+    mDatabase = mOwnedDatabase.get();
+
+    if (!mDatabase->isResolved()) {
+        mResolved = false;
+        mLoadErrors = mDatabase->loadErrors();
+        if (mLoadErrors.empty())
+            mLoadErrors.emplace_back("the profile database " + mPath + " is not readable");
+        rebuildErrors();
+        return;
+    }
+
+    loadRow();
+    rebuildErrors();
 }
 
-bool ProfileMetadata::readDocument(const std::string& bytes, std::string& error)
+ProfileMetadata::ProfileMetadata(std::string expectedId,
+                                 ProfileDatabase& database,
+                                 RevisionStore& revisions)
+    : ProfileMetadata(std::move(expectedId), database, revisions, RevisionSource::ui,
+                      "Profile metadata")
 {
-    rapidjson::Document document;
-    if (!ProfileJson::parseObject(bytes, document, error))
-        return false;
+}
 
-    std::string duplicate;
-    if (ProfileJson::hasDuplicateKeys(document, duplicate)) {
-        error = "duplicate key \"" + duplicate + "\"";
-        return false;
+ProfileMetadata::ProfileMetadata(std::string expectedId,
+                                 ProfileDatabase& database,
+                                 RevisionStore& revisions,
+                                 RevisionSource commitSource,
+                                 std::string commitSummary)
+    : mExpectedId {std::move(expectedId)}, mFiles {ProfileState::systemFileOperations()}
+    , mClock {ProfileState::systemClock()}, mDatabase {&database}, mRevisions {&revisions}
+    , mCommitSource(commitSource), mCommitSummary(std::move(commitSummary))
+{
+    mPath = database.path();
+
+    if (!database.isResolved()) {
+        mResolved = false;
+        mLoadErrors = database.loadErrors();
+        if (mLoadErrors.empty())
+            mLoadErrors.emplace_back("the profile database " + mPath + " is not readable");
+        rebuildErrors();
+        return;
     }
 
-    const rapidjson::Value::ConstMemberIterator schema {document.FindMember("schema")};
-    if (schema == document.MemberEnd() || !schema->value.IsString() ||
-        std::string {schema->value.GetString()} != sProfileSchema) {
-        error = "the schema is not \"" + std::string {sProfileSchema} + "\"";
-        return false;
+    loadRow();
+    rebuildErrors();
+}
+
+void ProfileMetadata::loadRow()
+{
+    sqlite3_stmt* statement {nullptr};
+    const char* sql {
+        "SELECT profile_id, display_name, avatar_id FROM profile_meta LIMIT 1"};
+    if (sqlite3_prepare_v2(mDatabase->handle(), sql, -1, &statement, nullptr) != SQLITE_OK) {
+        mResolved = false;
+        mLoadErrors.emplace_back("could not read the profile metadata: " +
+                                 std::string {sqlite3_errmsg(mDatabase->handle())});
+        return;
     }
 
-    const rapidjson::Value::ConstMemberIterator version {document.FindMember("version")};
-    if (version == document.MemberEnd() || !version->value.IsInt() || version->value.GetInt() < 1) {
-        error = "the file has no supported version";
-        return false;
+    const int status {sqlite3_step(statement)};
+    if (status == SQLITE_ROW) {
+        const unsigned char* id {sqlite3_column_text(statement, 0)};
+        const unsigned char* name {sqlite3_column_text(statement, 1)};
+        const unsigned char* avatar {sqlite3_column_text(statement, 2)};
+        const std::string storedId {
+            id != nullptr ? reinterpret_cast<const char*>(id) : std::string {}};
+        mDisplayName.assign(name != nullptr ? reinterpret_cast<const char*>(name) : "");
+        mAvatar.assign(avatar != nullptr ? reinterpret_cast<const char*>(avatar) : "");
+
+        if (storedId != mExpectedId) {
+            mResolved = false;
+            mLoadErrors.emplace_back("the id \"" + storedId +
+                                     "\" does not match the profile directory \"" + mExpectedId +
+                                     "\"");
+        }
+    }
+    else if (status == SQLITE_DONE) {
+        mResolved = false;
+        mLoadErrors.emplace_back("the profile database has no profile metadata row");
+    }
+    else {
+        mResolved = false;
+        mLoadErrors.emplace_back("could not read the profile metadata: " +
+                                 std::string {sqlite3_errmsg(mDatabase->handle())});
     }
 
-    if (version->value.GetInt() > 1) {
-        mVersion = version->value.GetInt();
-        mErrors.emplace_back("the profile metadata has version " + std::to_string(mVersion) +
-                             ", newer than 1");
-        return false;
-    }
+    sqlite3_finalize(statement);
 
-    const rapidjson::Value::ConstMemberIterator id {document.FindMember("id")};
-    if (id == document.MemberEnd() || !id->value.IsString()) {
-        error = "the file has no id";
-        return false;
-    }
-
-    if (mExpectedId != id->value.GetString()) {
-        error = "the id \"" + std::string {id->value.GetString()} +
-                "\" does not match the profile directory \"" + mExpectedId + "\"";
-        return false;
-    }
-
-    const rapidjson::Value::ConstMemberIterator name {document.FindMember("displayName")};
-    if (name == document.MemberEnd() || !name->value.IsString()) {
-        error = "the file has no displayName";
-        return false;
-    }
-
-    mDisplayName = name->value.GetString();
-
-    const rapidjson::Value::ConstMemberIterator avatar {document.FindMember("avatar")};
-    if (avatar == document.MemberEnd() || !avatar->value.IsString()) {
-        error = "the file has no avatar";
-        return false;
-    }
-
-    mAvatar = avatar->value.GetString();
+    if (!mResolved)
+        return;
 
     // Report, but keep, values the screen can let the user fix.
     std::string trimmed;
     std::string nameError;
     if (!validateDisplayName(mDisplayName, trimmed, nameError))
-        mErrors.emplace_back(nameError);
+        mLoadErrors.emplace_back(nameError);
 
     if (!ProfileAvatars::isAvatarId(mAvatar))
-        mErrors.emplace_back("the avatar \"" + mAvatar + "\" is not a valid avatar id");
-
-    for (rapidjson::Value::ConstMemberIterator member {document.MemberBegin()};
-         member != document.MemberEnd(); ++member) {
-        const std::string key {member->name.GetString()};
-        if (key == "schema" || key == "version" || key == "id" || key == "displayName" ||
-            key == "avatar")
-            continue;
-        mExtraKeys.push_back({key, ProfileJson::fragment(member->value), true});
-    }
-
-    return true;
+        mLoadErrors.emplace_back("the avatar \"" + mAvatar + "\" is not a valid avatar id");
 }
 
-std::string ProfileMetadata::serialize() const
+std::string ProfileMetadata::displayedAvatar(const ProfileAvatars::Manifest& manifest) const
 {
-    rapidjson::StringBuffer buffer;
-    ProfileJson::Writer writer {buffer};
-    writer.SetIndent(' ', 2);
-
-    writer.StartObject();
-    writer.Key("schema");
-    writer.String(sProfileSchema);
-    writer.Key("version");
-    writer.Int(1);
-    writer.Key("id");
-    writer.String(mExpectedId.c_str(), static_cast<rapidjson::SizeType>(mExpectedId.size()));
-    writer.Key("displayName");
-    writer.String(mDisplayName.c_str(), static_cast<rapidjson::SizeType>(mDisplayName.size()));
-    writer.Key("avatar");
-    writer.String(mAvatar.c_str(), static_cast<rapidjson::SizeType>(mAvatar.size()));
-
-    std::vector<ProfileState::JsonField> extra {mExtraKeys};
-    std::sort(extra.begin(), extra.end(),
-              [](const ProfileState::JsonField& left, const ProfileState::JsonField& right) {
-                  return left.key < right.key;
-              });
-    for (const ProfileState::JsonField& field : extra) {
-        writer.Key(field.key.c_str(), static_cast<rapidjson::SizeType>(field.key.size()));
-        ProfileJson::emitFragment(writer, field.value);
-    }
-
-    writer.EndObject();
-    buffer.Put('\n');
-
-    return std::string {buffer.GetString(), buffer.GetSize()};
+    return manifest.displayFor(mAvatar).id;
 }
 
 bool ProfileMetadata::setDisplayName(const std::string& name, std::string& error)
 {
+    if (mReadOnly) {
+        error = "the profile metadata is read-only";
+        return false;
+    }
+
     std::string trimmed;
     if (!validateDisplayName(name, trimmed, error))
         return false;
@@ -255,6 +296,11 @@ bool ProfileMetadata::setDisplayName(const std::string& name, std::string& error
 
 bool ProfileMetadata::setAvatar(const std::string& avatarId, std::string& error)
 {
+    if (mReadOnly) {
+        error = "the profile metadata is read-only";
+        return false;
+    }
+
     if (!ProfileAvatars::isAvatarId(avatarId)) {
         error = "the avatar \"" + avatarId + "\" is not a valid avatar id";
         return false;
@@ -269,79 +315,109 @@ bool ProfileMetadata::setAvatar(const std::string& avatarId, std::string& error)
     return true;
 }
 
-std::string ProfileMetadata::displayedAvatar(const ProfileAvatars::Manifest& manifest) const
-{
-    return manifest.displayFor(mAvatar).id;
-}
-
 ProfileState::FlushResult ProfileMetadata::flush()
 {
     if (!mResolved) {
         return {ProfileState::FlushStatus::failure,
-                mErrors.empty() ? "the profile metadata is unresolved" : mErrors.front()};
+                mLoadErrors.empty() ? "the profile metadata is unresolved" : mLoadErrors.front()};
     }
 
     if (!mDirty)
         return {ProfileState::FlushStatus::nothingToDo, ""};
 
-    const std::string bytes {serialize()};
-
-    // Validate the bytes with the reader before anything on disk is touched. The check object
-    // re-reads the current file in its constructor, so its diagnostics are cleared first.
-    ProfileMetadata check {mPath, mExpectedId, mFiles, mClock};
-    check.mErrors.clear();
-    check.mExtraKeys.clear();
-    std::string error;
-    if (!check.readDocument(bytes, error) || !check.mErrors.empty()) {
-        return {ProfileState::FlushStatus::failure,
-                "the serialized profile metadata did not validate: " + error};
+    if (mReadOnly || mRevisions == nullptr) {
+        return {ProfileState::FlushStatus::failure, "the profile metadata is read-only"};
     }
 
-    const ProfileState::PublishResult published {ProfileState::publishFileAtomically(
-        mFiles, mPath, bytes, mPreviousBytes, mHasPreviousFile)};
-    if (!published.success)
-        return {ProfileState::FlushStatus::failure, published.reason};
+    std::string error;
+    if (!commitValues(mCommitSource, mCommitSummary, error))
+        return {ProfileState::FlushStatus::failure, error};
 
     mDirty = false;
-    mPreviousBytes = bytes;
-    mHasPreviousFile = true;
-
     return {ProfileState::FlushStatus::success, ""};
+}
+
+bool ProfileMetadata::commitValues(RevisionSource source,
+                                    const std::string& summary,
+                                    std::string& error)
+{
+    ProfileState::PayloadBuilder payload;
+    payload.setString("avatar_id", mAvatar);
+    payload.setString("display_name", mDisplayName);
+    payload.setString("profile_id", mExpectedId);
+
+    const std::string id {mExpectedId};
+    const std::string json {payload.json()};
+    const CommitResult result {mRevisions->commitScope(
+        RevisionScopeType::profileMeta, std::string(), source, summary, json,
+        [id](sqlite3* db, const std::string& payloadJson, std::string& reason) {
+            return materializeMetadata(db, payloadJson, id, reason);
+        })};
+
+    if (result.status == CommitStatus::failure) {
+        error = result.error;
+        return false;
+    }
+    mDirty = false;
+    error.clear();
+    return true;
+}
+
+bool ProfileMetadata::rollback(sqlite3_int64 targetRevId, std::string& error)
+{
+    if (mReadOnly || mRevisions == nullptr) {
+        error = "the profile metadata is read-only";
+        return false;
+    }
+    if (mDirty) {
+        error = "the profile metadata has staged changes";
+        return false;
+    }
+    const std::optional<RevisionRecord> target {mRevisions->getRevision(targetRevId)};
+    if (!target || target->scope != RevisionScopeType::profileMeta || !target->scopeKey.empty()) {
+        error = "the revision does not belong to this profile's metadata";
+        return false;
+    }
+    const std::optional<RevisionRecord> head {
+        mRevisions->getActiveHead(RevisionScopeType::profileMeta, "")};
+    if (head && head->payloadSha256 == target->payloadSha256) {
+        error.clear();
+        return true;
+    }
+    const std::string summary {
+        RevisionSummary::rollback("Profile metadata", target->createdAt)};
+    const std::string id {mExpectedId};
+    const CommitResult result {mRevisions->rollbackScope(
+        RevisionScopeType::profileMeta, "", targetRevId, summary,
+        [id](sqlite3* db, const std::string& payloadJson, std::string& reason) {
+            return materializeMetadata(db, payloadJson, id, reason);
+        })};
+    if (result.status == CommitStatus::failure) {
+        error = result.error;
+        return false;
+    }
+    loadRow();
+    error.clear();
+    return true;
+}
+
+bool ProfileMetadata::commitMigrated(const std::string& displayName,
+                                     const std::string& avatarId,
+                                     RevisionSource source,
+                                     const std::string& summary,
+                                     std::string& error)
+{
+    if (mReadOnly || mRevisions == nullptr) {
+        error = "the profile metadata is read-only";
+        return false;
+    }
+    mDisplayName = displayName;
+    mAvatar = avatarId;
+    return commitValues(source, summary, error);
 }
 
 bool ProfileMetadata::recoverFromBackup()
 {
-    const std::string backupPath {mPath + ".bak"};
-    std::string bytes;
-    if (mFiles.readFile(backupPath, bytes) != ProfileState::ReadStatus::ok) {
-        mErrors.emplace_back("no readable backup at " + backupPath);
-        return false;
-    }
-
-    // Parse the backup into the document state, restoring the current state on failure.
-    const int version {mVersion};
-    const std::string name {mDisplayName};
-    const std::string avatar {mAvatar};
-    const std::vector<ProfileState::JsonField> extra {mExtraKeys};
-    const std::vector<std::string> errors {mErrors};
-
-    mVersion = 1;
-    mErrors.clear();
-    mExtraKeys.clear();
-
-    std::string error;
-    if (!readDocument(bytes, error)) {
-        mVersion = version;
-        mDisplayName = name;
-        mAvatar = avatar;
-        mExtraKeys = extra;
-        mErrors = errors;
-        mErrors.emplace_back("the backup at " + backupPath + " is not usable: " + error);
-        return false;
-    }
-
-    mResolved = true;
-    mDirty = true;
-    mHasPreviousFile = false;
-    return true;
+    // SQLite profiles keep their history in the database and have no backup files.
+    return false;
 }

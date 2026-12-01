@@ -1,20 +1,45 @@
-# David starts cleanly, then asks the menu to switch to Second. Second's start is injected to
-# fail before it can acknowledge readiness, so this child leaves through the switch outcome and
-# the supervisor has to route back to the chooser.
+# David starts cleanly, then logs out through QUIT -> LOGOUT -> YES. The supervisor returns to
+# the chooser, where Second's start is injected to fail before readiness.
 wait-text "Super Nintendo Entertainment System" 600
 assert-text "First fixture game."
-capture david-before-switch
+capture david-before-logout
 
 key escape down
 key escape up
 wait-text "MAIN MENU" 120
-assert-text "SWITCH PROFILE"
+assert-absent "SWITCH PROFILE"
+assert-absent "QUIT ES-DE"
+
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
 key down down
 key down up
 key return down
 key return up
-wait-text "Second" 300
-assert-text "David  ACTIVE"
+wait-text "LOGOUT" 300
+key return down
+key return up
+wait-text "REALLY LOGOUT?" 300
 key return down
 key return up
 expect-exit

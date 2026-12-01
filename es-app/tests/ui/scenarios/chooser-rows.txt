@@ -51,5 +51,13 @@ key down down
 key down up
 wait-text "chooser focus=5 entries=David|Dolly|Unresolved profile|Eve|Frank|Grace" 60
 
+# Down from the last row reaches the power row; Up returns to the remembered tile.
+key down down
+key down up
+wait-text "chooser focus=shutdown entries=David|Dolly|Unresolved profile|Eve|Frank|Grace" 60
+key up down
+key up up
+wait-text "chooser focus=5 entries=David|Dolly|Unresolved profile|Eve|Frank|Grace" 60
+
 capture end
 quit

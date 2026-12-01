@@ -5,21 +5,8 @@
     "id": "bbb35f7a-a579-4721-8510-2f777c27225a",
     "metadata": "profile.json"
   },
-  "switch": {
-    "singleProfile": true
-  },
   "launch": [
     "profile-menu-single-profile.txt"
   ],
-  "exitStatus": 0,
-  "request": {
-    "expect": "absent"
-  },
-  "database": [
-    {
-      "path": "profile/profile.db",
-      "golden": "dump-switch-david.json",
-      "unchanged": true
-    }
-  ]
+  "exitStatus": 0
 }

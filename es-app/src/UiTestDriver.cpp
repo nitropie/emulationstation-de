@@ -12,8 +12,10 @@
 #include "GuiComponent.h"
 #include "UiTestScript.h"
 #include "Window.h"
+#include "guis/GuiProfile.h"
 #include "guis/GuiProfileChooser.h"
 #include "renderers/Renderer.h"
+#include "utils/PlatformUtil.h"
 #include "views/GamelistView.h"
 #include "views/ViewController.h"
 
@@ -103,6 +105,10 @@ namespace
             // the scenario assertions. Only the UI test driver reads it.
             if (auto* chooser = dynamic_cast<GuiProfileChooser*>(top))
                 sSceneText.push_back(chooser->sceneState());
+            // The PROFILE screen has the same need: a capture cannot assert that the history
+            // row is below the avatar grid, and a screenshot hash would not say why.
+            if (auto* profile = dynamic_cast<GuiProfile*>(top))
+                sSceneText.push_back(profile->sceneState());
             std::sort(sSceneText.begin(), sSceneText.end());
             sSceneTextFrame = sFrame;
         }
@@ -330,6 +336,12 @@ void UiTest::initialize()
         return;
 
     sEnabled = true;
+    // A power action in a chooser scenario must never shut down the build host. Record the
+    // command instead so the runner can assert which action was requested.
+    Utils::Platform::setShutdownCommandRunnerForTesting([](const std::string& command) {
+        std::printf("[ui-test] shutdown-command %s\n", command.c_str());
+        return 0;
+    });
     std::printf("[ui-test] WARNING: the UI test driver is active, script %s. "
                 "The frontend is being driven by injected SDL events.\n",
                 scriptPath);

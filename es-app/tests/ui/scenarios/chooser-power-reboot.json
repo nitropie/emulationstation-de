@@ -1,0 +1,15 @@
+{
+  "runs": 2,
+  "chooser": {
+    "fixture": "chooser-boot"
+  },
+  "launch": [
+    "chooser-power-reboot.txt"
+  ],
+  "exitStatus": 0,
+  "shutdownCommand": "reboot",
+  "request": {
+    "expect": "absent"
+  },
+  "unchanged": true
+}

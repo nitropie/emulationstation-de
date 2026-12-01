@@ -21,7 +21,10 @@ file-write or network primitive; it can only inject input, inspect the scene and
 The runner (`run_ui_tests.py`) stages a fresh `HOME` and `ESDE_APPDATA_DIR` from a fixture for
 every run, starts the binary with the SDL `offscreen` video driver on Mesa `llvmpipe`, checks the
 scenario result and the persisted gamelist, and runs each scenario twice to compare the asserted
-scene text and persisted values.
+scene text and persisted values. Independent scenarios run on bounded workers (`--jobs N`,
+default `min(4, cpu_count)`): `chooser-boot` runs first, `wifi-*` scenarios run sequentially on
+the shared session D-Bus, and the rest overlap. Each `PASS` line and `results.json` carries the
+scenario's `elapsedSeconds`.
 
 ## Running
 
@@ -115,7 +118,8 @@ the nix store are read-only.
   "persisted": {
     "./F-Zero (USA).sfc": {"name": "F-Zero", "favorite": "false"},
     "./Super Mario World (USA).sfc": {"name": "Super Mario World", "favorite": "true"}
-  }
+  },
+  "shutdownCommand": "none"
 }
 ```
 
@@ -214,22 +218,17 @@ check with the scene dump instead of in the persisted file. The captures print t
 field text, which is how the grid path was established: the key that was focused is the one
 whose character appears in the field after A.
 
-## Profile switch scenarios
+## Profile switching and logout
 
-A scenario with a `switch` block runs in profile mode with a second declared profile and the
-session supervisor's switch environment. The active profile is the normal `profile` block entry;
-`switch.second` names the second profile's canonical id and a metadata fixture file. The runner
-appends it to the generated catalog under `profiles/second/`, sets
-`NITROPIE_SESSION_MODE=profile`, a fresh nonce, `NITROPIE_SESSION_ROOT` and
-`NITROPIE_SWITCH_REQUEST`, and passes a fresh readiness pipe; the expected line is
-`READY <nonce> <active id>`.
-
-`profile-switch-happy` opens the main menu, asserts the `SWITCH PROFILE` entry, opens the dialog
-(both names, the active one tagged, focus on the other), accepts the other profile and expects
-exit 42 plus the whole request file with source = active and target = the second profile (only
-requestId and nonce masked). `files` goldens prove both metadata files and the shared gamelist
-stay byte-identical. `profile-switch-same` moves back to the active row and accepts it: both
-menus close, no request is written, the start view remains and the driver quits with 0.
+The in-app SWITCH PROFILE menu was removed, together with its reduced kid menu. A profile change
+is made from the boot chooser: the chooser writes the supervisor's switch request and the
+supervisor restarts the target profile. The QUIT menu carries LOGOUT in a multi-profile session:
+it writes the same request with `targetProfileId: "chooser"` and the supervisor returns to the
+chooser. The runner's `switch` block still stages the two-profile session environment and checks
+the request bytes, so the `profile-logout-*` scenarios use it. They cover the happy path (with
+the full QUIT menu), a failed settings flush and the collection-edit blocker.
+`supervised-switch-roundtrip` drives the real supervisor through two logouts and proves
+profile-state isolation; `supervised-start-failure` logs out before the injected failed start.
 
 ## Chooser scenarios
 
@@ -316,6 +315,12 @@ and capped at 160 characters plus `...`. The notice scenarios are
 `chooser-notice-invalid` (no banner, `session notice ignored` in the log) and
 `chooser-notice-long-message`.
 
+`chooser.settings` may set `ShowChooserPowerMenu` to false, which hides the SHUTDOWN SYSTEM and
+REBOOT SYSTEM buttons below the grid. `chooser-power-disabled`, `chooser-power-shutdown` and
+`chooser-power-reboot` cover the setting and both actions. A scenario declares the expected
+platform command as `shutdownCommand` (`poweroff`, `reboot` or `none`); the UI test driver
+records the command instead of running it, so a scenario never shuts the build host down.
+
 `sceneBaseline` compares a capture with a capture of an earlier scenario: every baseline line
 must still be present, the extra lines are counted (`addedLines`) and the frame hash must stay
 the same or change as declared. The notice scenarios use `chooser-boot` as the baseline, proving
@@ -336,8 +341,8 @@ startup. A generated wrapper is the supervisor's `--exec` and `--chooser-exec`: 
 driver script from `NITROPIE_SESSION_MODE` and `NITROPIE_PROFILE_ID` plus a per-id start counter
 (`chooser.txt`, `<id>-1.txt`, `<id>-2.txt`, ...), records one JSON ledger line per start (mode,
 profile, nonce, pid, HOME, XDG_RUNTIME_DIR, script) and execs the real frontend. The scripts live
-in a directory named after the scenario, so `supervised-switch-roundtrip/chooser.txt` belongs to
-`supervised-switch-roundtrip.json`.
+in a directory named after the scenario, so `supervised-chooser-second/chooser.txt` belongs to
+`supervised-chooser-second.json`.
 
 The `supervised.expect` block declares the supervisor exit status, the exact child lifecycle
 event order (`child-started`, `child-ready`, `switch-accepted`), the expected starts and their

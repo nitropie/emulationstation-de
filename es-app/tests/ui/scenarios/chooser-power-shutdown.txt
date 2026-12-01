@@ -1,0 +1,22 @@
+# The chooser power row: Down from the last profile row focuses SHUTDOWN SYSTEM, Return opens
+# the confirmation and YES asks the platform to power off. The UI test driver records the
+# command instead of shutting the build host down.
+wait-text "SELECT PROFILE" 300
+assert-text "SHUTDOWN SYSTEM"
+assert-text "REBOOT SYSTEM"
+assert-text "chooser focus=0 entries=David|Dolly|Unresolved profile"
+capture power-row
+
+key down down
+key down up
+wait-text "chooser focus=shutdown entries=David|Dolly|Unresolved profile" 60
+capture power-shutdown-focused
+
+key return down
+key return up
+wait-text "REALLY POWER OFF?" 300
+wait-frames 30
+capture power-shutdown-confirm
+key return down
+key return up
+expect-exit

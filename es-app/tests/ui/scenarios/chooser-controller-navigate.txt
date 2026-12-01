@@ -30,8 +30,13 @@ wait-frames 3
 assert-text "chooser focus=2 entries=David|Dolly|Unresolved profile"
 controller down down
 controller down up
-wait-frames 3
-assert-text "chooser focus=2 entries=David|Dolly|Unresolved profile"
+wait-text "chooser focus=reboot entries=David|Dolly|Unresolved profile" 60
+controller left down
+controller left up
+wait-text "chooser focus=shutdown entries=David|Dolly|Unresolved profile" 60
+controller up down
+controller up up
+wait-text "chooser focus=2 entries=David|Dolly|Unresolved profile" 60
 
 capture end
 quit

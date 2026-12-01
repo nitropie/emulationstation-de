@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "default": "dog",
+  "avatars": [
+    {
+      "id": "dog",
+      "file": "dog.png",
+      "label": "Dog"
+    },
+    {
+      "id": "cat",
+      "file": "cat.png",
+      "label": "Cat"
+    },
+    {
+      "id": "owl",
+      "file": "owl.png",
+      "label": "Owl"
+    },
+    {
+      "id": "avatar04",
+      "file": "avatar04.png",
+      "label": "Avatar 4"
+    },
+    {
+      "id": "avatar05",
+      "file": "avatar05.png",
+      "label": "Avatar 5"
+    },
+    {
+      "id": "avatar06",
+      "file": "avatar06.png",
+      "label": "Avatar 6"
+    },
+    {
+      "id": "avatar07",
+      "file": "avatar07.png",
+      "label": "Avatar 7"
+    },
+    {
+      "id": "avatar08",
+      "file": "avatar08.png",
+      "label": "Avatar 8"
+    },
+    {
+      "id": "avatar09",
+      "file": "avatar09.png",
+      "label": "Avatar 9"
+    },
+    {
+      "id": "avatar10",
+      "file": "avatar10.png",
+      "label": "Avatar 10"
+    },
+    {
+      "id": "avatar11",
+      "file": "avatar11.png",
+      "label": "Avatar 11"
+    },
+    {
+      "id": "avatar12",
+      "file": "avatar12.png",
+      "label": "Avatar 12"
+    },
+    {
+      "id": "avatar13",
+      "file": "avatar13.png",
+      "label": "Avatar 13"
+    },
+    {
+      "id": "avatar14",
+      "file": "avatar14.png",
+      "label": "Avatar 14"
+    },
+    {
+      "id": "avatar15",
+      "file": "avatar15.png",
+      "label": "Avatar 15"
+    },
+    {
+      "id": "avatar16",
+      "file": "avatar16.png",
+      "label": "Avatar 16"
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+# The PROFILE screen layout: the CONFIGURATION HISTORY row is drawn below the avatar grid, not
+# behind the avatars, and it is the last focusable row. The scene state line is emitted only for
+# the native UI test driver; it reports the grid bottom and the row top so the invariant can be
+# asserted without reading pixels.
+wait-text "Super Nintendo Entertainment System" 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+key return down
+key return up
+wait-text "NAME   David" 300
+assert-text "CONFIGURATION HISTORY"
+assert-text "historyBelowAvatars=true"
+assert-absent "historySelected=true"
+capture profile-screen-layout
+wait-frames 30
+
+# Down from the name row reaches the avatar grid; after the fourth tile row the next Down is the
+# history row (16 avatars, four rows of four).
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-frames 10
+assert-text "historySelected=true"
+assert-text "historyBelowAvatars=true"
+capture profile-history-focus
+
+# Accepting the row opens the unified configuration history.
+key return down
+key return up
+wait-text "FILTER" 300
+assert-text "FILTER"
+capture profile-history-open
+controller b down
+controller b up
+wait-frames 10
+
+controller b down
+controller b up
+wait-text "MAIN MENU" 120
+quit

@@ -1,0 +1,52 @@
+# Profile mode with two declared profiles: QUIT opens the menu, LOGOUT asks for confirmation and
+# YES closes every GUI before the logout request is written. The runner checks exit 42 and the
+# whole request file with target "chooser".
+wait-text "Super Nintendo Entertainment System" 600
+assert-text "Fixture game for the native UI scenario."
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+assert-absent "SWITCH PROFILE"
+assert-absent "QUIT ES-DE"
+
+# QUIT is the last entry; extra Down presses clamp there.
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+wait-text "LOGOUT" 300
+assert-text "REBOOT SYSTEM"
+assert-text "POWER OFF SYSTEM"
+assert-text "SUSPEND SYSTEM"
+assert-absent "QUIT ES-DE"
+capture quit-menu
+
+key return down
+key return up
+wait-text "REALLY LOGOUT?" 300
+capture logout-confirm
+key return down
+key return up
+expect-exit

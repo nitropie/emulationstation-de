@@ -13,19 +13,29 @@
 
 namespace ProfileChooser
 {
-    Controller::Controller(const int count, const int initialIndex)
+    Controller::Controller(const int count,
+                           const int initialIndex,
+                           const bool powerActionsEnabled)
         : mCount {std::max(0, count)}
+        , mPowerEnabled {powerActionsEnabled}
     {
-        if (mCount == 0)
+        if (mCount == 0) {
+            // A broken catalog still offers the power row, so the appliance can be shut down or
+            // rebooted without a manual restart.
+            if (mPowerEnabled)
+                mPowerFocus = PowerAction::Shutdown;
             return;
+        }
         mFocus = std::clamp(initialIndex, 0, mCount - 1);
+        mLastProfileFocus = mFocus;
     }
 
-    Controller Controller::fromModel(const Model& model)
+    Controller Controller::fromModel(const Model& model, const bool powerActionsEnabled)
     {
         if (!model.isUsable())
-            return Controller(0, -1);
-        return Controller(static_cast<int>(model.entries().size()), model.highlight());
+            return Controller(0, -1, powerActionsEnabled);
+        return Controller(static_cast<int>(model.entries().size()), model.highlight(),
+                          powerActionsEnabled);
     }
 
     int Controller::rowWidth(const int count, const int row)
@@ -57,15 +67,58 @@ namespace ProfileChooser
         mFocus = nextRow * COLUMNS + nextColumn;
     }
 
+    void Controller::enterPowerRow()
+    {
+        mLastProfileFocus = mFocus;
+        // The left button is nearest to the left half of the grid, the right button to the
+        // right half.
+        mPowerFocus = (mFocus % COLUMNS < 2) ? PowerAction::Shutdown : PowerAction::Reboot;
+    }
+
     Controller::Result Controller::handle(const Action action)
     {
         Result result;
         // An activation is in flight: every later action is ignored until the caller either
         // completes the selection or releases the guard after a refusal.
-        if (mActivated || mFocus < 0)
+        if (mActivated || (mFocus < 0 && mPowerFocus == PowerAction::None))
             return result;
 
+        if (mPowerFocus != PowerAction::None) {
+            const PowerAction previous {mPowerFocus};
+            switch (action) {
+                case Action::Left:
+                    if (mPowerFocus == PowerAction::Reboot)
+                        mPowerFocus = PowerAction::Shutdown;
+                    break;
+                case Action::Right:
+                    if (mPowerFocus == PowerAction::Shutdown)
+                        mPowerFocus = PowerAction::Reboot;
+                    break;
+                case Action::Up:
+                    if (mCount > 0) {
+                        mPowerFocus = PowerAction::None;
+                        if (mFocus < 0)
+                            mFocus = mLastProfileFocus;
+                    }
+                    break;
+                case Action::Down:
+                    break;
+                case Action::Accept:
+                    mActivated = true;
+                    result.handled = true;
+                    result.activatedPower = mPowerFocus;
+                    return result;
+                case Action::Cancel:
+                case Action::Start:
+                case Action::Select:
+                    return result;
+            }
+            result.handled = mPowerFocus != previous;
+            return result;
+        }
+
         const int previous {mFocus};
+        const PowerAction previousPower {mPowerFocus};
         switch (action) {
             case Action::Left:
                 moveHorizontally(-1);
@@ -76,9 +129,14 @@ namespace ProfileChooser
             case Action::Up:
                 moveVertically(-1);
                 break;
-            case Action::Down:
-                moveVertically(1);
+            case Action::Down: {
+                const int row {mFocus / COLUMNS};
+                if ((row + 1) * COLUMNS >= mCount && mPowerEnabled)
+                    enterPowerRow();
+                else
+                    moveVertically(1);
                 break;
+            }
             case Action::Accept: {
                 const int index {activate()};
                 if (index >= 0) {
@@ -93,7 +151,7 @@ namespace ProfileChooser
                 return result;
         }
 
-        result.handled = mFocus != previous;
+        result.handled = mFocus != previous || mPowerFocus != previousPower;
         return result;
     }
 

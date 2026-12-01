@@ -1,0 +1,18 @@
+{
+  "runs": 2,
+  "chooser": {
+    "fixture": "chooser-boot",
+    "settings": {
+      "ShowChooserPowerMenu": false
+    }
+  },
+  "launch": [
+    "chooser-power-disabled.txt"
+  ],
+  "exitStatus": 0,
+  "shutdownCommand": "none",
+  "request": {
+    "expect": "absent"
+  },
+  "unchanged": true
+}

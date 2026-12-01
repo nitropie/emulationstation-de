@@ -8,11 +8,13 @@
 
 #include "guis/GuiProfileChooser.h"
 
+#include "Settings.h"
 #include "Window.h"
 #include "guis/GuiMsgBox.h"
 #include "profiles/ProfileSwitch.h"
 #include "renderers/Renderer.h"
 #include "utils/LocalizationUtil.h"
+#include "utils/PlatformUtil.h"
 
 #include <algorithm>
 #include <cmath>
@@ -24,8 +26,13 @@ namespace
     constexpr float sGap {24.0f};
     constexpr float sNameHeight {26.0f};
     constexpr float sGridTop {196.0f};
+    constexpr float sPowerTop {592.0f};
+    constexpr float sPowerHeight {44.0f};
+    constexpr float sPowerWidth {260.0f};
+    constexpr float sPowerGap {28.0f};
     constexpr unsigned int sBackgroundColor {0x14141EFF};
     constexpr unsigned int sTileColor {0x2A2A38FF};
+    constexpr unsigned int sPowerColor {0x22222EFF};
     constexpr unsigned int sHighlightColor {0xF2C14EFF};
     constexpr unsigned int sTextColor {0xF5F5F5FF};
     constexpr unsigned int sDimTextColor {0x9A9AA8FF};
@@ -57,12 +64,19 @@ namespace
 
 GuiProfileChooser::GuiProfileChooser(ProfileChooser::Model model)
     : mModel {std::move(model)}
-    , mController {ProfileChooser::Controller::fromModel(mModel)}
+    , mController {ProfileChooser::Controller::fromModel(mModel, false)}
 {
     mWidth = Renderer::getInstance()->getScreenWidth();
     mHeight = Renderer::getInstance()->getScreenHeight();
     setPosition(0.0f, 0.0f);
     setSize(mWidth, mHeight);
+
+    // The power buttons are an appliance-wide setting. They are pointless where ES-DE cannot
+    // reboot or power off the machine, so those platforms never offer them.
+#if !defined(__APPLE__) && !defined(__ANDROID__)
+    mPowerActionsEnabled = Settings::getInstance()->getBool("ShowChooserPowerMenu");
+#endif
+    mController = ProfileChooser::Controller::fromModel(mModel, mPowerActionsEnabled);
 
     const float s {scale()};
 
@@ -90,11 +104,15 @@ GuiProfileChooser::GuiProfileChooser(ProfileChooser::Model model)
         glm::ivec2 {0, 0}, glm::vec3 {0.0f, 664.0f * s, 0.0f}, glm::vec2 {mWidth, 28.0f * s});
     addChild(mHint.get());
 
+    if (mPowerActionsEnabled)
+        buildPowerButtons();
+
     if (!mModel.isUsable()) {
         // A broken catalog is not fixed by a restart, and the supervisor's retry would only
-        // flicker the display. Stay here with the reason; there is nothing to select.
+        // flicker the display. Stay here with the reason; the power buttons still work.
         mMessage->setText(std::string {_("THE PROFILE CHOOSER IS NOT USABLE")} + "\n" +
                           mModel.error());
+        refreshFocus();
         return;
     }
 
@@ -103,6 +121,27 @@ GuiProfileChooser::GuiProfileChooser(ProfileChooser::Model model)
     mHint->setText(_("A: SELECT PROFILE"));
     if (mModel.notice().present)
         showNotice();
+}
+
+void GuiProfileChooser::buildPowerButtons()
+{
+    const glm::vec2 shutdownPosition {powerPosition(false)};
+    const glm::vec2 rebootPosition {powerPosition(true)};
+    const float s {scale()};
+
+    mShutdownButton = std::make_shared<TextComponent>(
+        _("SHUTDOWN SYSTEM"), Font::get(FONT_SIZE_MEDIUM), sDimTextColor, ALIGN_CENTER,
+        ALIGN_CENTER, glm::ivec2 {0, 0},
+        glm::vec3 {shutdownPosition.x, shutdownPosition.y, 0.0f},
+        glm::vec2 {sPowerWidth * s, sPowerHeight * s});
+    addChild(mShutdownButton.get());
+
+    mRebootButton = std::make_shared<TextComponent>(
+        _("REBOOT SYSTEM"), Font::get(FONT_SIZE_MEDIUM), sDimTextColor, ALIGN_CENTER,
+        ALIGN_CENTER, glm::ivec2 {0, 0},
+        glm::vec3 {rebootPosition.x, rebootPosition.y, 0.0f},
+        glm::vec2 {sPowerWidth * s, sPowerHeight * s});
+    addChild(mRebootButton.get());
 }
 
 void GuiProfileChooser::showNotice()
@@ -186,6 +225,14 @@ glm::vec2 GuiProfileChooser::namePosition(const int index) const
     return {position.x, position.y + tileSize() + 4.0f * scale()};
 }
 
+glm::vec2 GuiProfileChooser::powerPosition(const bool reboot) const
+{
+    const float s {scale()};
+    const float total {2.0f * sPowerWidth * s + sPowerGap * s};
+    const float left {(mWidth - total) / 2.0f};
+    return {reboot ? left + sPowerWidth * s + sPowerGap * s : left, sPowerTop * s};
+}
+
 void GuiProfileChooser::buildTiles()
 {
     const float size {tileSize()};
@@ -213,10 +260,24 @@ void GuiProfileChooser::buildTiles()
 
 void GuiProfileChooser::refreshFocus()
 {
+    const bool powerFocused {
+        mController.powerFocus() != ProfileChooser::Controller::PowerAction::None};
+
     for (std::size_t index {0}; index < mTiles.size(); ++index) {
-        const bool focused {static_cast<int>(index) == mController.focus()};
+        const bool focused {!powerFocused && static_cast<int>(index) == mController.focus()};
         mTiles[index]->setOpacity(focused ? 1.0f : 0.55f);
         mNames[index]->setColor(focused ? sHighlightColor : sDimTextColor);
+    }
+
+    if (mShutdownButton != nullptr) {
+        const bool focused {
+            mController.powerFocus() == ProfileChooser::Controller::PowerAction::Shutdown};
+        mShutdownButton->setColor(focused ? sHighlightColor : sDimTextColor);
+    }
+    if (mRebootButton != nullptr) {
+        const bool focused {
+            mController.powerFocus() == ProfileChooser::Controller::PowerAction::Reboot};
+        mRebootButton->setColor(focused ? sHighlightColor : sDimTextColor);
     }
 }
 
@@ -237,6 +298,27 @@ void GuiProfileChooser::select(const int index)
     // Stay on the chooser and let the user pick again.
     mController.releaseAfterFailure();
     mWindow->pushGui(new GuiMsgBox(error));
+}
+
+void GuiProfileChooser::confirmPower(
+    const ProfileChooser::Controller::PowerAction action)
+{
+    const bool shutdown {action == ProfileChooser::Controller::PowerAction::Shutdown};
+    mWindow->pushGui(new GuiMsgBox(
+        shutdown ? _("REALLY POWER OFF?") : _("REALLY REBOOT?"), _("YES"),
+        [this, shutdown] { executePowerAction(shutdown); }, _("NO"),
+        [this] { mController.releaseAfterFailure(); }, "", nullptr, "", nullptr,
+        [this] { mController.releaseAfterFailure(); }));
+}
+
+void GuiProfileChooser::executePowerAction(const bool shutdown)
+{
+    if (mSelectionSent)
+        return;
+    mSelectionSent = true;
+    mHint->setText(shutdown ? _("POWERING OFF SYSTEM") : _("REBOOTING SYSTEM"));
+    Utils::Platform::quitES(shutdown ? Utils::Platform::QuitMode::POWEROFF :
+                                       Utils::Platform::QuitMode::REBOOT);
 }
 
 bool GuiProfileChooser::input(InputConfig* config, Input input)
@@ -267,6 +349,8 @@ bool GuiProfileChooser::input(InputConfig* config, Input input)
     const ProfileChooser::Controller::Result result {mController.handle(action)};
     if (result.handled)
         refreshFocus();
+    if (result.activatedPower != ProfileChooser::Controller::PowerAction::None)
+        confirmPower(result.activatedPower);
     if (result.activated >= 0)
         select(result.activated);
     return true;
@@ -284,7 +368,20 @@ std::vector<HelpPrompt> GuiProfileChooser::getHelpPrompts()
 
 std::string GuiProfileChooser::sceneState() const
 {
-    std::string state {"chooser focus=" + std::to_string(mController.focus()) + " entries="};
+    std::string focus;
+    switch (mController.powerFocus()) {
+        case ProfileChooser::Controller::PowerAction::Shutdown:
+            focus = "shutdown";
+            break;
+        case ProfileChooser::Controller::PowerAction::Reboot:
+            focus = "reboot";
+            break;
+        case ProfileChooser::Controller::PowerAction::None:
+            focus = std::to_string(mController.focus());
+            break;
+    }
+
+    std::string state {"chooser focus=" + focus + " entries="};
     for (std::size_t index {0}; index < mModel.entries().size(); ++index) {
         if (index > 0)
             state += "|";
@@ -303,6 +400,16 @@ void GuiProfileChooser::render(const glm::mat4& parentTrans)
     renderer->drawRect(0.0f, 0.0f, mWidth, mHeight, sBackgroundColor, sBackgroundColor);
 
     if (!mModel.isUsable()) {
+        // The catalog is broken, but the power buttons remain usable.
+        if (mPowerActionsEnabled) {
+            const glm::vec2 shutdownPosition {powerPosition(false)};
+            const glm::vec2 rebootPosition {powerPosition(true)};
+            const float s {scale()};
+            renderer->drawRect(shutdownPosition.x, shutdownPosition.y, sPowerWidth * s,
+                               sPowerHeight * s, sPowerColor, sPowerColor);
+            renderer->drawRect(rebootPosition.x, rebootPosition.y, sPowerWidth * s,
+                               sPowerHeight * s, sPowerColor, sPowerColor);
+        }
         GuiComponent::render(trans);
         return;
     }
@@ -314,11 +421,44 @@ void GuiProfileChooser::render(const glm::mat4& parentTrans)
         renderer->drawRect(position.x, position.y, size, size, sTileColor, sTileColor);
     }
 
+    // Power buttons: the backdrop belongs below the label, so it is drawn before the children.
+    const float s {scale()};
+    if (mPowerActionsEnabled) {
+        const glm::vec2 shutdownPosition {powerPosition(false)};
+        const glm::vec2 rebootPosition {powerPosition(true)};
+        renderer->drawRect(shutdownPosition.x, shutdownPosition.y, sPowerWidth * s,
+                           sPowerHeight * s, sPowerColor, sPowerColor);
+        renderer->drawRect(rebootPosition.x, rebootPosition.y, sPowerWidth * s,
+                           sPowerHeight * s, sPowerColor, sPowerColor);
+        if (mController.powerFocus() == ProfileChooser::Controller::PowerAction::Shutdown) {
+            renderer->drawRect(shutdownPosition.x, shutdownPosition.y, sPowerWidth * s, border,
+                               sHighlightColor, sHighlightColor);
+            renderer->drawRect(shutdownPosition.x, shutdownPosition.y + sPowerHeight * s - border,
+                               sPowerWidth * s, border, sHighlightColor, sHighlightColor);
+            renderer->drawRect(shutdownPosition.x, shutdownPosition.y, border,
+                               sPowerHeight * s, sHighlightColor, sHighlightColor);
+            renderer->drawRect(shutdownPosition.x + sPowerWidth * s - border,
+                               shutdownPosition.y, border, sPowerHeight * s, sHighlightColor,
+                               sHighlightColor);
+        }
+        if (mController.powerFocus() == ProfileChooser::Controller::PowerAction::Reboot) {
+            renderer->drawRect(rebootPosition.x, rebootPosition.y, sPowerWidth * s, border,
+                               sHighlightColor, sHighlightColor);
+            renderer->drawRect(rebootPosition.x, rebootPosition.y + sPowerHeight * s - border,
+                               sPowerWidth * s, border, sHighlightColor, sHighlightColor);
+            renderer->drawRect(rebootPosition.x, rebootPosition.y, border, sPowerHeight * s,
+                               sHighlightColor, sHighlightColor);
+            renderer->drawRect(rebootPosition.x + sPowerWidth * s - border, rebootPosition.y,
+                               border, sPowerHeight * s, sHighlightColor, sHighlightColor);
+        }
+    }
+
     GuiComponent::render(trans);
 
     // Focus border around the avatar and its name.
     const int focus {mController.focus()};
-    if (focus >= 0) {
+    if (focus >= 0 &&
+        mController.powerFocus() == ProfileChooser::Controller::PowerAction::None) {
         const glm::vec2 position {tilePosition(focus)};
         const float height {size + nameHeight() + 8.0f * scale()};
         renderer->setMatrix(trans);

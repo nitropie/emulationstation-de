@@ -197,18 +197,21 @@ namespace
             return nullptr;
         std::string error;
         sChooserCatalogValid = ProfileSession::readCatalog(bytes, sChooserCatalog, error);
-        if (!sChooserCatalogValid)
+        if (!sChooserCatalogValid) {
             LOG(LogWarning) << "ProfileSwitch: " << error;
+        }
         return sChooserCatalogValid ? &sChooserCatalog : nullptr;
     }
 
     bool catalogHasProfile(const std::string& targetId)
     {
         const ProfileSession::Catalog* catalog {nullptr};
-        if (ProfileMode::isResolved())
+        if (ProfileMode::isResolved()) {
             catalog = &ProfileMode::session().catalog();
-        else if (sChooser)
+        }
+        else if (sChooser) {
             catalog = chooserCatalog();
+        }
 
         if (catalog == nullptr)
             return false;
@@ -496,26 +499,22 @@ namespace ProfileSwitch
         return report;
     }
 
-    bool requestSwitch(const std::string& targetId, std::string& error)
+    bool requestLogout(std::string& error)
     {
         if (!isEnabled()) {
             error = disabledReason();
             return false;
         }
         if (sChooser) {
-            error = "a switch request is not available in chooser mode";
+            error = "a logout request is not available in chooser mode";
             return false;
         }
-        if (!isUuidV4(targetId)) {
-            error = "the target is not a canonical lowercase UUIDv4";
+        if (!ProfileMode::isResolved()) {
+            error = "profile mode has no resolved session";
             return false;
         }
-        if (!catalogHasProfile(targetId)) {
-            error = "the target is not in the profile catalog";
-            return false;
-        }
-        if (targetId == activeProfileId()) {
-            error = "the target is already the active profile";
+        if (ProfileMode::session().catalog().profiles.size() <= 1) {
+            error = "cannot log out with a single declared profile";
             return false;
         }
         std::string reason;
@@ -536,7 +535,7 @@ namespace ProfileSwitch
             return false;
         }
 
-        const std::string bytes {buildRequest(activeProfileId(), targetId, report)};
+        const std::string bytes {buildRequest(activeProfileId(), sChooserId, report)};
         if (!writeRequestAtomically(bytes, error))
             return false;
         sRequestWritten = true;

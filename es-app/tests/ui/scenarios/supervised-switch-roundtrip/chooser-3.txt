@@ -1,0 +1,11 @@
+# Second logged out, so the chooser highlights Second (the last committed profile). Move back to
+# David and accept him.
+wait-text "SELECT PROFILE" 300
+wait-text "chooser focus=1 entries=David|Second" 300
+capture chooser-after-second
+key left down
+key left up
+wait-text "chooser focus=0 entries=David|Second" 60
+key return down
+key return up
+expect-exit

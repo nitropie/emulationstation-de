@@ -13,6 +13,7 @@
 #include "GuiComponent.h"
 #include "components/ImageComponent.h"
 #include "components/TextComponent.h"
+#include "profiles/ProfileLayout.h"
 
 #include <functional>
 
@@ -29,8 +30,13 @@ public:
     bool input(InputConfig* config, Input input) override;
     std::vector<HelpPrompt> getHelpPrompts() override;
 
+    // The layout and focus state as one line, for the native UI test driver. Rendering does
+    // not use it; it is only read while a UI scenario is active.
+    std::string sceneState() const;
+
 private:
     void rebuild();
+    void layoutRows();
     void refresh();
     void openNameEditor();
     void applyName(const std::string& value);
@@ -41,6 +47,8 @@ private:
     float tileSize() const;
     float tileGap() const;
     float gridTop() const;
+    float gridBottom() const;
+    ProfileLayout::Rows rowLayout() const;
     glm::vec2 nameRowSize() const;
     glm::vec2 tilePosition(int index) const;
     glm::vec2 nameRowPosition() const;

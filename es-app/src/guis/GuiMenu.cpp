@@ -12,8 +12,6 @@
 #include "guis/GuiHistory.h"
 
 #include "guis/GuiProfile.h"
-#include "guis/GuiProfileSwitch.h"
-#include "profiles/ProfileChooserModel.h"
 #include "profiles/ProfileMode.h"
 #include "profiles/ProfileSwitch.h"
 #include "profiles/ProfileSwitchUi.h"
@@ -153,32 +151,18 @@ namespace
 
 } // namespace
 
-GuiMenu::GuiMenu(const bool reducedSwitchMenu)
+GuiMenu::GuiMenu()
     : mRenderer {Renderer::getInstance()}
     , mMenu {_("MAIN MENU")}
     , mThemeDownloaderReloadCounter {0}
 {
     const bool isFullUI {UIModeController::getInstance()->isUIModeFull()};
 
-    // The reduced menu exists only for kid mode with EnableMenuKidMode off: its sole entry is
-    // SWITCH PROFILE, chosen because every other kid-mode entry (including PROFILE, SOUND
-    // SETTINGS and QUIT/reboot/poweroff) must stay out of the way.
-    if (reducedSwitchMenu) {
-        addSwitchProfileEntry();
-        addChild(&mMenu);
-        addVersionInfo();
-        setSize(mMenu.getSize());
-        setPosition((mRenderer->getScreenWidth() - mSize.x) / 2.0f,
-                    std::round(mRenderer->getScreenHeight() * 0.13f));
-        return;
-    }
-
     // Profile mode only. The screen is read-only when the profile is unresolved, so the entry
     // is still shown and explains why.
     if (ProfileMode::isMode()) {
         addEntry(_("PROFILE"), mMenuColorPrimary, true,
                  [this] { mWindow->pushGui(new GuiProfile()); });
-        addSwitchProfileEntry();
     }
 
     if (isFullUI && !ProfileMode::isMode())
@@ -214,42 +198,28 @@ GuiMenu::GuiMenu(const bool reducedSwitchMenu)
     if (isFullUI)
         addEntry(_("UTILITIES"), mMenuColorPrimary, true, [this] { openUtilities(); });
 
-    if (!Settings::getInstance()->getBool("ForceKiosk") &&
-        Settings::getInstance()->getString("UIMode") != "kiosk") {
-#if defined(__APPLE__)
-        addEntry(_("QUIT ES-DE"), mMenuColorPrimary, false, [this] { openQuitMenu(); });
-#elif defined(__ANDROID__)
-        if (!AndroidVariables::sIsHomeApp)
-            addEntry(_("QUIT ES-DE"), mMenuColorPrimary, false, [this] { openQuitMenu(); });
-#else
-        if (Settings::getInstance()->getBool("ShowQuitMenu"))
-            addEntry(_("QUIT"), mMenuColorPrimary, true, [this] { openQuitMenu(); });
-        else
-            addEntry(_("QUIT ES-DE"), mMenuColorPrimary, false, [this] { openQuitMenu(); });
+    // QUIT opens a menu; there is no direct quit entry, because a quit leaves the appliance
+    // with a blank screen. The menu carries LOGOUT in a multi-profile session and the platform
+    // power entries when ShowQuitMenu is set, so it is offered when either exists.
+    bool showQuit {false};
+#if !defined(__APPLE__) && !defined(__ANDROID__)
+    showQuit = Settings::getInstance()->getBool("ShowQuitMenu");
 #endif
-    }
+    const bool showLogout {
+        ProfileMode::isMode() &&
+        ProfileSwitchUi::isLogoutVisible(ProfileSwitch::isEnabled(), ProfileSwitch::isChooser(),
+                                         ProfileMode::session().catalog().profiles.size(),
+                                         ProfileMode::isResolved())};
+
+    if (!Settings::getInstance()->getBool("ForceKiosk") &&
+        Settings::getInstance()->getString("UIMode") != "kiosk" && (showQuit || showLogout))
+        addEntry(_("QUIT"), mMenuColorPrimary, true, [this] { openQuitMenu(); });
 
     addChild(&mMenu);
     addVersionInfo();
     setSize(mMenu.getSize());
     setPosition((mRenderer->getScreenWidth() - mSize.x) / 2.0f,
                 std::round(mRenderer->getScreenHeight() * 0.13f));
-}
-
-void GuiMenu::addSwitchProfileEntry()
-{
-    const std::size_t declaredProfiles {
-        ProfileMode::isMode() ? ProfileMode::session().catalog().profiles.size() : 0};
-    if (ProfileMode::isMode() &&
-        ProfileSwitchUi::isMenuEntryVisible(ProfileSwitch::isEnabled(),
-                                            ProfileSwitch::isChooser(),
-                                            declaredProfiles,
-                                            ProfileMode::isResolved())) {
-        addEntry(_("SWITCH PROFILE"), mMenuColorPrimary, true, [this] {
-            mWindow->pushGui(new GuiProfileSwitch(
-                this, ProfileChooser::Model::fromEnvironment()));
-        });
-    }
 }
 
 GuiMenu::~GuiMenu()
@@ -2765,42 +2735,48 @@ void GuiMenu::openUtilities()
 
 void GuiMenu::openQuitMenu()
 {
-#if defined(__APPLE__) || defined(__ANDROID__)
-    if (true) {
-#else
-    if (!Settings::getInstance()->getBool("ShowQuitMenu")) {
-#endif
-        mWindow->pushGui(new GuiMsgBox(
-            _("REALLY QUIT?"), _("YES"),
-            [this] {
-                close(true);
-                Utils::Platform::quitES();
-            },
-            _("NO"), nullptr));
-    }
-    else {
-        auto s = new GuiSettings(_("QUIT"));
+    auto s = new GuiSettings(_("QUIT"));
 
-        Window* window {mWindow};
+    Window* window {mWindow};
 
-        ComponentListRow row;
+    ComponentListRow row;
 
-        row.makeAcceptInputHandler([window, this] {
+    const bool showLogout {
+        ProfileMode::isMode() &&
+        ProfileSwitchUi::isLogoutVisible(ProfileSwitch::isEnabled(), ProfileSwitch::isChooser(),
+                                         ProfileMode::session().catalog().profiles.size(),
+                                         ProfileMode::isResolved())};
+
+    if (showLogout) {
+        row.makeAcceptInputHandler([window] {
             window->pushGui(new GuiMsgBox(
-                _("REALLY QUIT?"), _("YES"),
-                [this] {
-                    close(true);
-                    Utils::Platform::quitES();
+                _("REALLY LOGOUT?"), _("YES"),
+                [window] {
+                    // The logout refuses while a dialog is open, and deleting the dialog and
+                    // the menus inside the input callback would invalidate the stack. Defer
+                    // the unwind to the next frame, then request the logout.
+                    window->defer([window] {
+                        while (window->peekGui() != ViewController::getInstance())
+                            delete window->peekGui();
+                        std::string error;
+                        if (!ProfileSwitch::requestLogout(error))
+                            window->pushGui(
+                                new GuiMsgBox(ProfileSwitchUi::failureText(error)));
+                    });
                 },
                 _("NO"), nullptr));
         });
-        auto quitText = std::make_shared<TextComponent>(
-            _("QUIT ES-DE"), Font::get(FONT_SIZE_MEDIUM), mMenuColorPrimary);
-        quitText->setSelectable(true);
-        row.addElement(quitText, true);
+        auto logoutText = std::make_shared<TextComponent>(
+            _("LOGOUT"), Font::get(FONT_SIZE_MEDIUM), mMenuColorPrimary);
+        logoutText->setSelectable(true);
+        row.addElement(logoutText, true);
         s->addRow(row);
-
         row.elements.clear();
+    }
+
+    // Upstream semantics: this setting also controls the reboot, power-off and suspend
+    // entries. It never controls LOGOUT, which is not a power action.
+    if (Settings::getInstance()->getBool("ShowQuitMenu")) {
         row.makeAcceptInputHandler([window] {
             window->pushGui(new GuiMsgBox(
                 _("REALLY REBOOT?"), _("YES"),
@@ -2857,10 +2833,10 @@ void GuiMenu::openQuitMenu()
         row.addElement(suspendText, true);
         s->addRow(row);
 #endif
-
-        s->setSize(mSize);
-        mWindow->pushGui(s);
     }
+
+    s->setSize(mSize);
+    mWindow->pushGui(s);
 }
 
 void GuiMenu::addVersionInfo()

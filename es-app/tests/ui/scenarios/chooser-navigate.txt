@@ -27,15 +27,20 @@ key right up
 wait-frames 3
 assert-text "chooser focus=2 entries=David|Dolly|Unresolved profile"
 
-# One row: the vertical directions do nothing.
+# One row: Up does nothing, Down reaches the power row and Up returns to the tile.
 key up down
 key up up
 wait-frames 3
 assert-text "chooser focus=2 entries=David|Dolly|Unresolved profile"
 key down down
 key down up
-wait-frames 3
-assert-text "chooser focus=2 entries=David|Dolly|Unresolved profile"
+wait-text "chooser focus=reboot entries=David|Dolly|Unresolved profile" 60
+key left down
+key left up
+wait-text "chooser focus=shutdown entries=David|Dolly|Unresolved profile" 60
+key up down
+key up up
+wait-text "chooser focus=2 entries=David|Dolly|Unresolved profile" 60
 
 capture end
 quit

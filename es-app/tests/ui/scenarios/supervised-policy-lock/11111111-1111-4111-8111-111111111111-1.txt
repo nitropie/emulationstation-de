@@ -6,9 +6,9 @@ key escape down
 key escape up
 wait-text "MAIN MENU" 120
 
-# With two declared profiles the main menu shows SWITCH PROFILE after PROFILE. OTHER SETTINGS is
-# the ninth entry. Its first row is the ALTERNATIVE EMULATORS navigation entry, so the first
-# slider is one row down.
+# OTHER SETTINGS is two entries above QUIT. Navigating from the bottom keeps the count
+# independent of the optional BLUETOOTH and WI-FI entries above it. Its first row is the
+# ALTERNATIVE EMULATORS navigation entry, so the first slider is one row down.
 key down down
 key down up
 key down down
@@ -25,6 +25,22 @@ key down down
 key down up
 key down down
 key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key up down
+key up up
+key up down
+key up up
 key return down
 key return up
 wait-text "MAX PLAY TIME TRACKING" 300

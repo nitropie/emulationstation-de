@@ -325,7 +325,7 @@ TEST_CASE(switchIsDisabledWithoutTheEnvironment)
     EXPECT(!ProfileSwitch::disabledReason().empty());
 
     std::string error;
-    EXPECT(!ProfileSwitch::requestSwitch(sProfileB, error));
+    EXPECT(!ProfileSwitch::requestLogout(error));
     EXPECT(!error.empty());
     EXPECT(!ProfileSwitch::hasRequest());
 }
@@ -550,7 +550,7 @@ TEST_CASE(switchSettingsFlushReportsFailure)
                     fs::perm_options::replace, ec);
 }
 
-TEST_CASE(switchProfileRequestRefusesNonIdleAndUnknownTargets)
+TEST_CASE(logoutRequestRefusesNonIdleSessions)
 {
     ProfileFixture fixture {"refusals"};
     fixture.enter();
@@ -566,26 +566,70 @@ TEST_CASE(switchProfileRequestRefusesNonIdleAndUnknownTargets)
 
     EXPECT(ProfileSwitch::isEnabled());
 
+    // A registered blocker refuses the logout.
     std::string error;
-    // Not a canonical UUIDv4.
-    EXPECT(!ProfileSwitch::requestSwitch("not-a-uuid", error));
-    // Uppercase letters are not canonical.
-    EXPECT(!ProfileSwitch::requestSwitch("ABCDEF01-2345-4678-9ABC-DEF012345678", error));
-    // Unknown target.
-    EXPECT(!ProfileSwitch::requestSwitch("33333333-3333-4333-8333-333333333333", error));
-    // Target equals the active profile.
-    EXPECT(!ProfileSwitch::requestSwitch(sProfileA, error));
-    EXPECT(error.find("already the active profile") != std::string::npos);
-    // A registered blocker refuses the switch.
     ProfileSwitch::registerBlocker("test-blocker", []() { return true; });
-    EXPECT(!ProfileSwitch::requestSwitch(sProfileB, error));
+    EXPECT(!ProfileSwitch::requestLogout(error));
     EXPECT(error.find("test-blocker") != std::string::npos);
     EXPECT(!ProfileSwitch::hasRequest());
 
     clearSwitchEnvironment();
 }
 
-TEST_CASE(switchRequestRefusesAFailedFlushGroup)
+TEST_CASE(logoutRequestRefusesChooserMode)
+{
+    ChooserFixture fixture {"logout-chooser"};
+    fixture.enter();
+
+    std::string error;
+    EXPECT(!ProfileSwitch::requestLogout(error));
+    EXPECT(error.find("chooser mode") != std::string::npos);
+    EXPECT(!ProfileSwitch::hasRequest());
+
+    clearSwitchEnvironment();
+}
+
+TEST_CASE(logoutRequestRefusesASingleProfile)
+{
+    ProfileFixture fixture {"single-profile"};
+    fixture.enter();
+
+    // Rewrite the catalog with only the active profile: there is no chooser to return to.
+    const fs::path appdata {TestEnvironment::appDataDirectory()};
+    const fs::path home {fixture.root / "home"};
+    writeFile(fixture.root / "catalog.json",
+              "{\"version\":1,\"default\":\"" + std::string {sProfileA} +
+                  "\",\"libraryRoot\":\"" + appdata.string() +
+                  "\",\"avatarManifest\":\"" + (fixture.root / "avatars.json").string() +
+                  "\",\"profiles\":[{\"id\":\"" + std::string {sProfileA} +
+                  "\",\"metadata\":\"" + (fixture.root / "profile.json").string() +
+                  "\",\"home\":\"" + home.string() +
+                  "\",\"appdata\":\"" + appdata.string() + "\",\"saves\":\"" +
+                  home.string() + "/saves\",\"xdgConfigHome\":\"" + home.string() +
+                  "/.config\",\"xdgDataHome\":\"" + home.string() +
+                  "/.local/share\",\"xdgStateHome\":\"" + home.string() +
+                  "/.local/state\",\"xdgCacheHome\":\"" + home.string() +
+                  "/.cache\"}]}\n");
+    ProfileMode::initialize();
+
+    setEnv("NITROPIE_SESSION_MODE", "profile");
+    setEnv("NITROPIE_SESSION_NONCE", sNonce);
+    setEnv("NITROPIE_SESSION_ROOT", fixture.root.string());
+    setEnv("NITROPIE_SWITCH_REQUEST", (fixture.root / "switch-request.json").string());
+    Pipe pipe;
+    setEnv("NITROPIE_READY_FD", std::to_string(pipe.writeFd));
+    ProfileSwitch::resetForTesting();
+    ProfileSwitch::initialize();
+
+    std::string error;
+    EXPECT(!ProfileSwitch::requestLogout(error));
+    EXPECT(error.find("single declared profile") != std::string::npos);
+    EXPECT(!ProfileSwitch::hasRequest());
+
+    clearSwitchEnvironment();
+}
+
+TEST_CASE(logoutRequestRefusesAFailedFlushGroup)
 {
     ProfileFixture fixture {"flush-failure"};
     fixture.enter();
@@ -612,7 +656,7 @@ TEST_CASE(switchRequestRefusesAFailedFlushGroup)
     ProfileSwitch::setQuitHandlerForTesting([&quits]() { ++quits; });
 
     std::string error;
-    EXPECT(!ProfileSwitch::requestSwitch(sProfileB, error));
+    EXPECT(!ProfileSwitch::requestLogout(error));
     EXPECT(error.find("flush failed") != std::string::npos);
     EXPECT(quits == 0);
     EXPECT(!ProfileSwitch::hasRequest());
@@ -620,7 +664,7 @@ TEST_CASE(switchRequestRefusesAFailedFlushGroup)
     clearSwitchEnvironment();
 }
 
-TEST_CASE(switchProfileRequestWritesTheFlushReport)
+TEST_CASE(logoutRequestWritesTheFlushReport)
 {
     ProfileFixture fixture {"success"};
     fixture.enter();
@@ -640,7 +684,7 @@ TEST_CASE(switchProfileRequestWritesTheFlushReport)
     ProfileSwitch::setQuitHandlerForTesting([&quits]() { ++quits; });
 
     std::string error;
-    EXPECT(ProfileSwitch::requestSwitch(sProfileB, error));
+    EXPECT(ProfileSwitch::requestLogout(error));
     EXPECT(error.empty());
     EXPECT(quits == 1);
 
@@ -651,8 +695,8 @@ TEST_CASE(switchProfileRequestWritesTheFlushReport)
                                 "\",\"schema\":\"nitropie.profile-switch-request\","
                                 "\"sessionNonce\":\"" +
                                 std::string {sNonce} + "\",\"sourceProfileId\":\"" +
-                                std::string {sProfileA} + "\",\"targetProfileId\":\"" +
-                                std::string {sProfileB} + "\",\"version\":1}\n"};
+                                std::string {sProfileA} +
+                                "\",\"targetProfileId\":\"chooser\",\"version\":1}\n"};
     EXPECT(readFile(request) == expected);
 
     clearSwitchEnvironment();

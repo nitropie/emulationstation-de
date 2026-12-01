@@ -1,6 +1,6 @@
 # David's first start. His personal state is empty, so the shared collection shows two games and
 # no favourite. He marks the first game as favourite through the normal gamelist action and then
-# asks the menu to switch to Second.
+# logs out: QUIT -> LOGOUT -> YES. The supervisor routes the request back to the chooser.
 wait-text "Super Nintendo Entertainment System" 600
 assert-text "First fixture game."
 assert-text " 2   0"
@@ -24,18 +24,42 @@ wait-text "Super Nintendo Entertainment System" 300
 key escape down
 key escape up
 wait-text "MAIN MENU" 120
-assert-text "SWITCH PROFILE"
+assert-absent "SWITCH PROFILE"
+assert-absent "QUIT ES-DE"
 
-# PROFILE is the first entry, SWITCH PROFILE the second.
+# QUIT is the last entry; extra Down presses clamp there.
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
 key down down
 key down up
 key return down
 key return up
-wait-text "Second" 300
-assert-text "David  ACTIVE"
-capture david-switch-dialog
-
-# The dialog focuses the first non-active profile.
+wait-text "LOGOUT" 300
+capture david-quit-menu
+key return down
+key return up
+wait-text "REALLY LOGOUT?" 300
+capture david-logout-confirm
 key return down
 key return up
 expect-exit

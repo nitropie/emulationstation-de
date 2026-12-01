@@ -64,10 +64,12 @@ namespace ProfileSwitch
 
     FlushReport flushAll();
 
-    // Profile mode. Refuses with `error` and writes nothing unless everything is idle and every
-    // flush group is ok or nothingToDo. On success it writes the request atomically and asks the
-    // platform layer to quit with the switch exit code.
-    bool requestSwitch(const std::string& targetId, std::string& error);
+    // Profile mode. Ends the profile session and returns to the boot chooser. Refuses with
+    // `error` and writes nothing unless everything is idle, the catalog declares more than one
+    // profile, and every flush group is ok or nothingToDo. On success it writes the request
+    // atomically and asks the platform layer to quit with the switch exit code; the supervisor
+    // routes the "chooser" target back to the chooser.
+    bool requestLogout(std::string& error);
     // Chooser mode: source "chooser", idle true, every flush group nothingToDo, no flush calls.
     bool requestSelection(const std::string& targetId, std::string& error);
 

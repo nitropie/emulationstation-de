@@ -25,6 +25,7 @@ import urllib.parse
 import xml.etree.ElementTree as ET
 import zlib
 
+SHUTDOWN_RE = re.compile(r"^\[ui-test\] shutdown-command (\S+)$")
 CAPTURE_RE = re.compile(
     r"^\[ui-test\] capture (\S+) frame \d+ \d+x\d+ "
     r"full=([0-9a-f]+) top=([0-9a-f]+) bottom=([0-9a-f]+)$"
@@ -2905,7 +2906,8 @@ def start_wifi_server(binary, mock, config_path, rfkill_path=None):
     while time.time() < deadline:
         if process.poll() is not None:
             output = process.stdout.read() if process.stdout else ""
-            fail(f"the Wi-Fi test server exited before becoming ready: {output.strip()}")
+            fail(f"the Wi-Fi test server exited before becoming ready "
+                 f"(status {process.returncode}): {output.strip()}")
         ready, _, _ = select.select([process.stdout], [], [], 0.2)
         if not ready:
             continue
@@ -3007,6 +3009,7 @@ def run_launch(binary, script, env, run_dir, timeout, expected_exit=0, ready_exp
         print(f"[ui-runner] readiness line {shown!r} ok")
 
     captures = {}
+    shutdown_commands = []
     for line in completed.stdout.splitlines():
         match = CAPTURE_RE.match(line)
         if match:
@@ -3016,11 +3019,15 @@ def run_launch(binary, script, env, run_dir, timeout, expected_exit=0, ready_exp
         if match:
             captures.setdefault(match.group(1), {"hashes": None, "text": []})["text"].append(
                 match.group(2))
+            continue
+        match = SHUTDOWN_RE.match(line)
+        if match:
+            shutdown_commands.append(match.group(1))
 
     if not captures:
         fail("the scenario captured no scene")
 
-    return captures
+    return captures, shutdown_commands
 
 
 def apply_masks(text, masks, what):
@@ -3096,6 +3103,90 @@ def check_gamelist(gamelist, expected):
             for path, game in games.items() if path in expected}
 
 
+def run_worker(args, name):
+    """Runs one scenario in its own process so independent scenarios can overlap.
+
+    Each worker keeps the normal single-scenario path, including the sceneBaseline dependency
+    resolution, and writes its run directories below the parallel work directory.
+    """
+    command = [
+        sys.executable, os.path.abspath(__file__),
+        "--binary", args.binary,
+        "--fixtures", args.fixtures,
+        "--scenarios", args.scenarios,
+        "--work-dir", os.path.join(args.work_dir, "parallel", name),
+        "--scenario", name,
+        "--timeout", str(args.timeout),
+        "--jobs", "1",
+    ]
+    if args.wifi_server:
+        command += ["--wifi-server", args.wifi_server]
+    if args.supervisor:
+        command += ["--supervisor", args.supervisor]
+    completed = subprocess.run(command, capture_output=True, text=True)
+    if completed.stdout:
+        sys.stdout.write(completed.stdout)
+    if completed.stderr:
+        sys.stderr.write(completed.stderr)
+    return completed.returncode, completed.stdout
+
+
+def run_parallel(args, scenarios):
+    """Runs chooser-boot first, wifi-* sequentially, and the rest on bounded workers."""
+    ordered = ([name for name in scenarios if name == "chooser-boot"] +
+               [name for name in scenarios if name != "chooser-boot"])
+    sequential = [name for name in ordered if name.startswith("wifi-")]
+    parallel = [name for name in ordered if not name.startswith("wifi-")]
+    results = {}
+    failures = []
+
+    def collect(name, code, output):
+        if code != 0:
+            failures.append(name)
+            return
+        elapsed = None
+        for line in output.splitlines():
+            match = re.match(r"^\[ui-runner\] PASS " + re.escape(name) +
+                             r" \(\d+ runs, ([0-9.]+)s,", line)
+            if match:
+                elapsed = float(match.group(1))
+                break
+        results[name] = {"elapsedSeconds": elapsed if elapsed is not None else 0.0}
+
+    # The baseline runs first so a broken base fails fast and the sample directory is warm.
+    for name in [n for n in ordered if n == "chooser-boot"]:
+        code, output = run_worker(args, name)
+        collect(name, code, output)
+
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        futures = {pool.submit(run_worker, args, name): name for name in parallel}
+        for future in as_completed(futures):
+            name = futures[future]
+            code, output = future.result()
+            collect(name, code, output)
+
+    # Wi-Fi scenarios own the shared session-bus name, and the es-core WifiManager tests in the
+    # same ctest invocation can own it for their first ~30 s. Run them one at a time, last.
+    for name in sequential:
+        code, output = run_worker(args, name)
+        collect(name, code, output)
+
+    with open(os.path.join(args.work_dir, "results.json"), "w", encoding="utf-8") as handle:
+        json.dump(results, handle, indent=2, sort_keys=True)
+
+    total = sum(entry["elapsedSeconds"] for entry in results.values())
+    slowest = sorted(results.items(), key=lambda item: item[1]["elapsedSeconds"],
+                     reverse=True)[:10]
+    print(f"[ui-runner] parallel {len(results)} scenarios, worker time sum {total:.1f}s, "
+          f"jobs {args.jobs}")
+    for name, entry in slowest:
+        print(f"[ui-runner] slowest {entry['elapsedSeconds']:.1f}s {name}")
+    if failures:
+        fail("scenarios failed: " + ", ".join(sorted(failures)))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--binary", required=True)
@@ -3109,6 +3200,9 @@ def main():
     # ctest owns the command line of the packaged check, so it supplies the path through the
     # environment instead.
     parser.add_argument("--supervisor", default=os.environ.get("NITROPIE_SESSION_BIN"))
+    # Bounded parallel execution for independent scenarios. Wi-Fi scenarios always run
+    # sequentially because they own the shared session D-Bus name.
+    parser.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1))
     args = parser.parse_args()
 
     if not os.access(args.binary, os.X_OK):
@@ -3132,10 +3226,14 @@ def main():
                     scenarios.insert(0, baseline["scenario"])
 
     os.makedirs(args.work_dir, exist_ok=True)
+    if args.jobs > 1 and args.scenario is None and len(scenarios) > 1:
+        run_parallel(args, scenarios)
+        return
     results = {}
     scenes = {}
 
     for name in scenarios:
+        scenario_started = time.monotonic()
         expectations_path = os.path.join(args.scenarios, f"{name}.json")
         if not os.path.isfile(expectations_path):
             fail(f"missing expectations {expectations_path}")
@@ -3178,7 +3276,7 @@ def main():
             if not os.access(args.supervisor, os.X_OK):
                 fail(f"the supervisor {args.supervisor} is not executable")
             for unsupported in ("files", "request", "unchanged", "persisted", "settings", "wifi",
-                                "database"):
+                                "database", "shutdownCommand"):
                 if unsupported in expectations:
                     fail(f"{name}: {unsupported} is not supported in a supervised scenario")
             phases = supervised_phases(supervised)
@@ -3306,13 +3404,24 @@ def main():
                                              manifest_of_paths(run_dir, ["L", "P"])),
                     }
                 else:
+                    expected_shutdown = expectations.get("shutdownCommand", "none")
+                    if expected_shutdown not in ("none", "poweroff", "reboot"):
+                        fail(f"{name}: shutdownCommand must be none, poweroff or reboot")
                     for script_name in script_names:
                         script = os.path.join(args.scenarios, script_name)
                         if not os.path.isfile(script):
                             fail(f"missing scenario {script}")
-                        launch_captures.append(run_launch(args.binary, script, env, run_dir,
-                                                          args.timeout, expected_exit,
-                                                          ready_expected, nonce))
+                        captures, shutdown_commands = run_launch(
+                            args.binary, script, env, run_dir, args.timeout, expected_exit,
+                            ready_expected, nonce)
+                        launch_captures.append(captures)
+                        if expected_shutdown == "none":
+                            if shutdown_commands:
+                                fail(f"{name}: unexpected shutdown command "
+                                     f"{shutdown_commands}")
+                        elif shutdown_commands != [expected_shutdown]:
+                            fail(f"{name}: shutdown commands {shutdown_commands}, expected "
+                                 f"[{expected_shutdown!r}]")
             finally:
                 stop_wifi_server(wifi_server)
 
@@ -3506,13 +3615,16 @@ def main():
             check_scene_baseline(first["captures"][0], scenes[baseline_name][0], baseline, name)
         scenes[name] = first["captures"]
 
+        elapsed = time.monotonic() - scenario_started
         results[name] = {
             "runs": runs,
             "launches": len(first["captures"]),
             "scenes": sorted({scene for launch in first["captures"] for scene in launch}),
             "files": sorted(first["files"]),
+            "elapsedSeconds": round(elapsed, 3),
         }
-        print(f"[ui-runner] PASS {name} ({runs} runs, identical scene text and persisted files)")
+        print(f"[ui-runner] PASS {name} ({runs} runs, {elapsed:.1f}s, identical scene text and "
+              "persisted files)")
 
     with open(os.path.join(args.work_dir, "results.json"), "w", encoding="utf-8") as handle:
         json.dump(results, handle, indent=2, sort_keys=True)

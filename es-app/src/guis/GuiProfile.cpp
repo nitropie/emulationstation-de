@@ -12,6 +12,7 @@
 
 #include "Window.h"
 #include "guis/GuiTextEditKeyboardPopup.h"
+#include "profiles/ProfileLayout.h"
 #include "profiles/ProfileMode.h"
 #include "renderers/Renderer.h"
 
@@ -20,7 +21,7 @@ namespace
     constexpr int sColumns {4};
     constexpr float sTileSize {76.0f};
     constexpr float sGap {14.0f};
-    constexpr float sGridTop {176.0f};
+    constexpr float sGridTop {144.0f};
     constexpr unsigned int sBackgroundColor {0x14141EFF};
     constexpr unsigned int sTileColor {0x2A2A38FF};
     constexpr unsigned int sHighlightColor {0xF2C14EFF};
@@ -42,7 +43,7 @@ GuiProfile::GuiProfile()
 
     mTitle = std::make_shared<TextComponent>(
         _("PROFILE"), Font::get(FONT_SIZE_LARGE), sTextColor, ALIGN_CENTER, ALIGN_CENTER,
-        glm::ivec2 {0, 0}, glm::vec3 {0.0f, 32.0f * s, 0.0f}, glm::vec2 {mWidth, 52.0f * s});
+        glm::ivec2 {0, 0}, glm::vec3 {0.0f, 24.0f * s, 0.0f}, glm::vec2 {mWidth, 48.0f * s});
     addChild(mTitle.get());
 
     const glm::vec2 namePosition {nameRowPosition()};
@@ -54,31 +55,35 @@ GuiProfile::GuiProfile()
 
     mAvatarLabel = std::make_shared<TextComponent>(
         "", Font::get(FONT_SIZE_MEDIUM), sTextColor, ALIGN_CENTER, ALIGN_CENTER,
-        glm::ivec2 {0, 0}, glm::vec3 {0.0f, 540.0f * s, 0.0f}, glm::vec2 {mWidth, 38.0f * s});
+        glm::ivec2 {0, 0}, glm::vec3 {0.0f, 0.0f, 0.0f}, glm::vec2 {mWidth, 32.0f * s});
     addChild(mAvatarLabel.get());
 
     mMessage = std::make_shared<TextComponent>(
         "", Font::get(FONT_SIZE_MEDIUM), sDimTextColor, ALIGN_CENTER, ALIGN_CENTER,
-        glm::ivec2 {0, 0}, glm::vec3 {0.0f, 588.0f * s, 0.0f}, glm::vec2 {mWidth, 38.0f * s});
+        glm::ivec2 {0, 0}, glm::vec3 {0.0f, 0.0f, 0.0f}, glm::vec2 {mWidth, 32.0f * s});
     addChild(mMessage.get());
 
     mHint = std::make_shared<TextComponent>(
         "", Font::get(FONT_SIZE_SMALL), sDimTextColor, ALIGN_CENTER, ALIGN_CENTER,
-        glm::ivec2 {0, 0}, glm::vec3 {0.0f, 640.0f * s, 0.0f}, glm::vec2 {mWidth, 28.0f * s});
+        glm::ivec2 {0, 0},
+        glm::vec3 {0.0f, ProfileLayout::sHintTop * s, 0.0f},
+        glm::vec2 {mWidth, ProfileLayout::sHintHeight * s});
     addChild(mHint.get());
 
-    // Configuration history is the last focusable row, so existing navigation is unchanged.
+    // The avatar tiles come first: the rows below the grid are positioned from the tile count,
+    // and the history row has to render above the tiles rather than behind them. The row is
+    // the last focusable item, so navigation is unchanged.
+    rebuild();
+
     if (GuiHistory::visible()) {
-        const glm::vec2 historyPosition {historyRowPosition()};
-        const glm::vec2 historySize {historyRowSize()};
         mHistoryRow = std::make_shared<TextComponent>(
             _("CONFIGURATION HISTORY"), Font::get(FONT_SIZE_MEDIUM), sTextColor, ALIGN_CENTER,
-            ALIGN_CENTER, glm::ivec2 {0, 0},
-            glm::vec3 {historyPosition.x, historyPosition.y, 0.0f}, historySize);
+            ALIGN_CENTER, glm::ivec2 {0, 0}, glm::vec3 {0.0f, 0.0f, 0.0f},
+            glm::vec2 {1.0f, 1.0f});
         addChild(mHistoryRow.get());
+        layoutRows();
     }
 
-    rebuild();
     refresh();
 
     if (mReadOnly)
@@ -110,13 +115,13 @@ float GuiProfile::gridTop() const
 glm::vec2 GuiProfile::nameRowSize() const
 {
     const float s {scale()};
-    return {std::min(600.0f * s, mWidth * 0.85f), 48.0f * s};
+    return {std::min(600.0f * s, mWidth * 0.85f), 44.0f * s};
 }
 
 glm::vec2 GuiProfile::nameRowPosition() const
 {
     const glm::vec2 size {nameRowSize()};
-    return {(mWidth - size.x) / 2.0f, 104.0f * scale()};
+    return {(mWidth - size.x) / 2.0f, 84.0f * scale()};
 }
 
 glm::vec2 GuiProfile::tilePosition(const int index) const
@@ -134,15 +139,44 @@ glm::vec2 GuiProfile::tilePosition(const int index) const
 glm::vec2 GuiProfile::historyRowSize() const
 {
     const float s {scale()};
-    return {std::min(600.0f * s, mWidth * 0.85f), 40.0f * s};
+    return {std::min(600.0f * s, mWidth * 0.85f), ProfileLayout::sHistoryHeight * s};
+}
+
+float GuiProfile::gridBottom() const
+{
+    return ProfileLayout::gridBottom(avatarCount(), sColumns, gridTop(), tileSize(), tileGap());
+}
+
+ProfileLayout::Rows GuiProfile::rowLayout() const
+{
+    return ProfileLayout::rows(avatarCount(), sColumns, gridTop(), tileSize(), tileGap(), scale(),
+                               mHistoryRow != nullptr);
+}
+
+void GuiProfile::layoutRows()
+{
+    const ProfileLayout::Rows layout {rowLayout()};
+
+    mAvatarLabel->setPosition(0.0f, layout.avatarLabelTop);
+    mAvatarLabel->setSize(mWidth, layout.avatarLabelHeight);
+
+    if (mHistoryRow != nullptr) {
+        const glm::vec2 size {historyRowSize()};
+        mHistoryRow->setPosition((mWidth - size.x) / 2.0f, layout.historyTop);
+        mHistoryRow->setSize(size);
+    }
+
+    mMessage->setPosition(0.0f, layout.messageTop);
+    mMessage->setSize(mWidth, layout.messageHeight);
+
+    mHint->setPosition(0.0f, layout.hintTop);
+    mHint->setSize(mWidth, layout.hintHeight);
 }
 
 glm::vec2 GuiProfile::historyRowPosition() const
 {
     const glm::vec2 size {historyRowSize()};
-    const int rows {avatarCount() == 0 ? 0 : (avatarCount() - 1) / sColumns + 1};
-    const float bottom {gridTop() + rows * (tileSize() + tileGap()) + tileGap()};
-    return {(mWidth - size.x) / 2.0f, bottom};
+    return {(mWidth - size.x) / 2.0f, rowLayout().historyTop};
 }
 
 int GuiProfile::historyFocus() const
@@ -164,8 +198,10 @@ void GuiProfile::rebuild()
     mAvatarIds.clear();
 
     ProfileAvatars::Manifest* manifest {ProfileMode::manifest()};
-    if (manifest == nullptr)
+    if (manifest == nullptr) {
+        layoutRows();
         return;
+    }
 
     const float size {tileSize()};
     for (const ProfileAvatars::AvatarEntry& entry : manifest->avatars()) {
@@ -178,6 +214,8 @@ void GuiProfile::rebuild()
         mTiles.push_back(tile);
         mAvatarIds.push_back(entry.id);
     }
+
+    layoutRows();
 }
 
 void GuiProfile::refresh()
@@ -362,18 +400,21 @@ void GuiProfile::render(const glm::mat4& parentTrans)
         renderer->drawRect(position.x, position.y, size, size, sTileColor, sTileColor);
     }
 
-    GuiComponent::render(trans);
-
-    if (mFocus == historyFocus()) {
+    // The history backdrop and its focus border belong below the text: drawing them after
+    // GuiComponent::render() would paint over the label whenever the row is selected.
+    if (mHistoryRow != nullptr) {
         const glm::vec2 position {historyRowPosition()};
         const glm::vec2 size {historyRowSize()};
-        renderer->setMatrix(trans);
         renderer->drawRect(position.x, position.y, size.x, size.y, 0x22222EFF, 0x22222EFF);
-        renderer->drawRect(position.x, position.y, size.x, border, sHighlightColor,
-                           sHighlightColor);
-        renderer->drawRect(position.x, position.y + size.y - border, size.x, border,
-                           sHighlightColor, sHighlightColor);
+        if (mFocus == historyFocus() && !mReadOnly) {
+            renderer->drawRect(position.x, position.y, size.x, border, sHighlightColor,
+                               sHighlightColor);
+            renderer->drawRect(position.x, position.y + size.y - border, size.x, border,
+                               sHighlightColor, sHighlightColor);
+        }
     }
+
+    GuiComponent::render(trans);
 
     if (mFocus >= 1 && mFocus <= static_cast<int>(mTiles.size()) && !mReadOnly) {
         const glm::vec2 position {tilePosition(mFocus - 1)};
@@ -387,6 +428,23 @@ void GuiProfile::render(const glm::mat4& parentTrans)
         renderer->drawRect(position.x + size, position.y, border, size, sHighlightColor,
                            sHighlightColor);
     }
+}
+
+std::string GuiProfile::sceneState() const
+{
+    // Only the native UI test driver reads this. It exposes the layout rule that a capture
+    // cannot assert: the history row has to sit below the last avatar tile, and the row is
+    // selected only at its own focus index.
+    const float bottom {gridBottom()};
+    const float historyTop {historyRowPosition().y};
+    const bool below {historyTop > bottom};
+
+    return "profile avatars=" + std::to_string(avatarCount()) + " gridBottom=" +
+           std::to_string(static_cast<int>(bottom)) + " historyTop=" +
+           std::to_string(static_cast<int>(historyTop)) + " focus=" +
+           std::to_string(mFocus) + " historyFocus=" + std::to_string(historyFocus()) +
+           " historyBelowAvatars=" + (below ? "true" : "false") + " historySelected=" +
+           (mFocus == historyFocus() ? "true" : "false");
 }
 
 std::vector<HelpPrompt> GuiProfile::getHelpPrompts()

@@ -52,7 +52,7 @@ key escape down
 key escape up
 wait-text "MAIN MENU" 120
 
-# UTILITIES is the entry just above QUIT ES-DE. Navigating from the bottom keeps the
+# UTILITIES is the entry just above QUIT. Navigating from the bottom keeps the
 # count independent of the optional WI-FI entry above it.
 key down down
 key down up

@@ -7,6 +7,7 @@
 //  avatar and display name read from that profile's metadata. The last successful profile is
 //  highlighted, but a selection is always required: there is no timeout, no auto-pick and no way
 //  out, because the supervisor treats a chooser exit without a selection as a startup failure.
+//  Two confirmed power buttons sit below the grid when ShowChooserPowerMenu is enabled.
 //
 
 #ifndef ES_APP_GUIS_GUI_PROFILE_CHOOSER_H
@@ -37,10 +38,13 @@ public:
 
 private:
     void buildTiles();
+    void buildPowerButtons();
     void refreshFocus();
     void showNotice();
     std::string noticeHeadline() const;
     void select(const int index);
+    void confirmPower(ProfileChooser::Controller::PowerAction action);
+    void executePowerAction(bool shutdown);
     float scale() const;
     float tileSize() const;
     float tileGap() const;
@@ -48,6 +52,7 @@ private:
     float gridTop() const;
     glm::vec2 tilePosition(int index) const;
     glm::vec2 namePosition(int index) const;
+    glm::vec2 powerPosition(bool reboot) const;
 
     ProfileChooser::Model mModel;
     ProfileChooser::Controller mController;
@@ -57,6 +62,9 @@ private:
     std::shared_ptr<TextComponent> mHint;
     std::shared_ptr<TextComponent> mMessage;
     std::shared_ptr<TextComponent> mNoticeDetail;
+    std::shared_ptr<TextComponent> mShutdownButton;
+    std::shared_ptr<TextComponent> mRebootButton;
+    bool mPowerActionsEnabled {false};
     bool mSelectionSent {false};
     float mWidth {1280.0f};
     float mHeight {720.0f};

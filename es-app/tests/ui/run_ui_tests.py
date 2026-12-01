@@ -2021,15 +2021,6 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
         if not isinstance(crash["timeout"], (int, float)) or crash["timeout"] <= 0:
             fail("faults.crash timeout must be a positive number")
 
-    settings_flush_fail = supervised.get("settingsFlushFail")
-    if settings_flush_fail is True:
-        flush_fail_key = default_id
-    elif settings_flush_fail:
-        flush_fail_key = resolve_profile_value(settings_flush_fail, keys,
-                                               "settingsFlushFail")
-    else:
-        flush_fail_key = None
-
     session_root = os.path.join(run_dir, "R")
     profiles_root = os.path.join(run_dir, "P")
     library_root = os.path.join(run_dir, "L")
@@ -2049,10 +2040,7 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
     # profile gets the fixture's non-policy settings as its seed.
     supervised_settings = read_settings_xml(
         os.path.join(fixture_root, "settings", "es_settings.xml"))
-    _, supervised_seed = split_settings_entries(supervised_settings)
-    failure_spec = (settings_flush_failure_spec(os.path.dirname(fixture_root))
-                    if flush_fail_key is not None else None)
-    bundle_profiles = []
+    supervised_policy, supervised_seed = split_settings_entries(supervised_settings)
     # profile.json and es_settings.xml of every profile, plus the chooser's settings: the exact
     # files the session prepares before a spawn and the frontend must never touch.
     watch_profiles = []
@@ -2101,11 +2089,8 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
         # but never requires the file; ES-DE maps that path to <id>/profile.db. Only the database
         # is staged. (pkgs/nitropie-session/src/validate.rs, validate_layout.)
         profile_spec = profile_spec_from_documents(metadata, [])
-        add_ui_settings_to_seed(
-            profile_spec, supervised_seed,
-            failure_spec if profile["id"] == flush_fail_key else None)
+        add_ui_settings_to_seed(profile_spec, supervised_seed)
         seed_profile_database(os.path.join(base, "profile.db"), profile_spec)
-        bundle_profiles.append((profile["id"], supervised_seed, metadata))
         watch_profiles.append(metadata_path)
         watch_profile_settings.append(metadata_path)
         watch_profile_settings.append(settings_path)
@@ -2156,12 +2141,10 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
                                       watch_profile_settings)
     supervisor_home = os.path.join(run_dir, "supervisor-home")
     os.makedirs(supervisor_home)
-    bundle_path = os.path.join(run_dir, "profile-settings.json")
-    write_profile_settings_bundle(bundle_path, [], bundle_profiles)
+    # The session produces R/profile-settings.json and exports it to its profile children; the
+    # harness no longer stages a bundle for the supervised path.
+    session_bundle_path = os.path.join(session_root, "profile-settings.json")
     env = base_environment(supervisor_home, os.path.join(supervisor_home, "ES-DE"), run_dir)
-    # The session inherits its environment to the profile child unchanged; this proves the
-    # pass-through of the runtime settings bundle.
-    env["NITROPIE_PROFILE_SETTINGS"] = bundle_path
     env["XDG_RUNTIME_DIR"] = runtime_dir
     env["MESA_SHADER_CACHE_DISABLE"] = "1"
 
@@ -2180,13 +2163,13 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
             "chooserExec": [wrapper],
             "mediaRoot": os.path.join(library_root, "media"),
             "romsRoot": os.path.join(library_root, "roms"),
-            "settingsPolicy": [],
+            "settingsPolicy": supervised_policy,
             "profiles": [
                 {
                     "id": entry["id"],
                     "displayName": entry["displayName"],
                     "avatar": entry["avatar"],
-                    "settingsSeed": [],
+                    "settingsSeed": supervised_seed,
                     "artifacts": [],
                 }
                 for entry in entries
@@ -2223,7 +2206,7 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
         "touchTargets": {"chooser": sorted(watch_profiles + [chooser_settings]),
                          "profile": sorted(watch_profile_settings)},
         "chooserSettings": chooser_settings,
-        "bundlePath": bundle_path,
+        "sessionBundlePath": session_bundle_path,
     }
 
 
@@ -2647,15 +2630,20 @@ def check_phase(staging, expect, result, ledger, seen_nonces):
     if result["lockHeld"] is not True:
         fail("the session lock was not held while the session was running")
 
-    # zp2.14 proof: every ES-DE child must inherit the session's settings bundle, and the
-    # session-prepared files must be untouched for the child's whole lifetime.
+    # The session produces R/profile-settings.json in its exclusive transaction and exports that
+    # path to every profile child; the chooser must not see it at all.
+    if not os.path.isfile(staging["sessionBundlePath"]):
+        fail("the session did not write R/profile-settings.json")
     for start in ledger:
         if start.get("mode") == "chooser":
+            if start.get("profileSettings") is not None:
+                fail(f"the chooser child got NITROPIE_PROFILE_SETTINGS "
+                     f"{start.get('profileSettings')!r}")
             continue
-        if start.get("profileSettings") != staging["bundlePath"]:
+        if start.get("profileSettings") != staging["sessionBundlePath"]:
             fail(f"the {start.get('mode')} child got NITROPIE_PROFILE_SETTINGS "
-                 f"{start.get('profileSettings')!r}, expected the staged bundle "
-                 f"{staging['bundlePath']!r}")
+                 f"{start.get('profileSettings')!r}, expected the session bundle "
+                 f"{staging['sessionBundlePath']!r}")
     touch = check_touch_proof(staging, ledger)
 
     seen_nonces.extend(nonces)
@@ -2736,13 +2724,13 @@ def check_final(staging, expect, before_manifest, after_manifest):
             with open(metadata_path, encoding="utf-8") as handle:
                 metadata = json.load(handle)
             seed = None
-            with open(staging["bundlePath"], encoding="utf-8") as handle:
+            with open(staging["sessionBundlePath"], encoding="utf-8") as handle:
                 bundle = json.load(handle)
             for entry in bundle.get("profiles", []):
                 if entry.get("id") == profile["id"]:
                     seed = entry.get("metadataSeed") or {}
             if seed is None:
-                fail(f"{profile['key']} is missing from the staged settings bundle")
+                fail(f"{profile['key']} is missing from the session settings bundle")
             if (metadata.get("schema") != "nitropie.profile" or metadata.get("version") != 1 or
                     metadata.get("id") != profile["id"] or
                     metadata.get("displayName") != seed.get("displayName") or

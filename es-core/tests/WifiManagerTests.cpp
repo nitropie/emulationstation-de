@@ -998,7 +998,16 @@ TEST_CASE(wifiRepeatedPasswordChangeKeepsOneBlockPerSsid)
     EXPECT(countNetworkBlocks(readFile(fixture.configPath), "Cafe") == 1);
 
     // A failed attempt in between creates and removes its own block and must not duplicate the
-    // saved one.
+    // saved one. The snapshot reports the connection as completed before the attempt has finished
+    // its finalization calls, and the manager does not accept a new action while one is still
+    // active, so this waits for the operation on the network to be done, the same signal the UI
+    // uses before it offers CONNECT.
+    EXPECT(FakeWpaSupplicantServer::waitFor([&fixture] {
+        const std::shared_ptr<const WifiSnapshot> snapshot {fixture.snapshot()};
+        const WifiNetwork* cafe {findNetworkEntry(snapshot, "Cafe")};
+        return cafe != nullptr && cafe->pending == WifiOp::none;
+    }));
+
     fixture.manager->connectWithPassword("Cafe", sWrongPassphrase);
     EXPECT(FakeWpaSupplicantServer::waitFor([&fixture] {
         return fixture.snapshot()->lastError == "The Wi-Fi password was not accepted";

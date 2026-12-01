@@ -1969,6 +1969,128 @@ os.kill(os.getpid(), signal.SIGKILL)
     return wrapper
 
 
+# Device database schema v1 (pkgs/nitropie-session/src/device.rs). The harness writes the same
+# tables, CHECK constraints and seeded scopes the supervisor owns, so a supervised scenario starts
+# from the authoritative store instead of a declarative catalog.
+DEVICE_SCHEMA = """
+CREATE TABLE users (
+    id                TEXT PRIMARY KEY,
+    display_name      TEXT NOT NULL,
+    avatar_id         TEXT NOT NULL,
+    role              TEXT NOT NULL CHECK (role IN ('admin', 'user')),
+    passcode_hash     TEXT,
+    require_for_login INTEGER NOT NULL DEFAULT 0 CHECK (require_for_login IN (0, 1)),
+    require_for_kiosk INTEGER NOT NULL DEFAULT 0 CHECK (require_for_kiosk IN (0, 1)),
+    must_set_password INTEGER NOT NULL DEFAULT 0 CHECK (must_set_password IN (0, 1)),
+    created_at        TEXT NOT NULL,
+    CHECK (role != 'admin' OR require_for_login = 1),
+    CHECK (role != 'admin' OR must_set_password = 1 OR passcode_hash IS NOT NULL),
+    CHECK (require_for_login = 0 OR must_set_password = 1 OR passcode_hash IS NOT NULL),
+    CHECK (require_for_kiosk = 0 OR passcode_hash IS NOT NULL)
+);
+
+CREATE TABLE global_settings (
+    scope      TEXT NOT NULL CHECK (scope IN ('global_unprivileged', 'global_privileged', 'seed_defaults')),
+    key        TEXT NOT NULL,
+    value_type TEXT NOT NULL CHECK (value_type IN ('bool', 'int', 'float', 'string')),
+    value_text TEXT NOT NULL,
+    PRIMARY KEY (scope, key)
+);
+
+CREATE TABLE revisions (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    scope       TEXT NOT NULL CHECK (scope IN ('global_unprivileged', 'global_privileged', 'seed_defaults')),
+    parent_id   INTEGER REFERENCES revisions(id),
+    actor_id    TEXT,
+    summary     TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    snapshot    TEXT NOT NULL
+);
+
+CREATE TABLE scope_heads (
+    scope       TEXT PRIMARY KEY CHECK (scope IN ('global_unprivileged', 'global_privileged', 'seed_defaults')),
+    revision_id INTEGER NOT NULL REFERENCES revisions(id)
+);
+"""
+
+DEVICE_SCOPES = ("global_unprivileged", "global_privileged", "seed_defaults")
+DEVICE_CREATED_AT = "2026-12-01T00:00:00Z"
+
+# The deterministic PBKDF2 of the default Guest Konami passcode (1122343465) with the fixed
+# factory salt. Byte-identical to the supervisor's seeded value and the shared golden vector.
+DEVICE_GUEST_PASSCODE_HASH = (
+    "pbkdf2_sha256$100000$bml0cm9waWUtZ3Vlc3QhIQ=="
+    "$vgeEZrijjImmSsUW8YVJFbBxgKuEfcnHmDejk1s0rpQ="
+)
+
+
+def seed_device_database(path, entries, seed_defaults, admin_id):
+    """Writes R/device.db with schema v1, the fixture users and the seeded scopes.
+
+    The default profile is the admin the one-way importer produces (login required, passcode not
+    set yet); every other profile is a plain user. Seeds come from the scenario's non-policy
+    settings, exactly what the Nix factory seedDefaults preset carries.
+    """
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    connection = sqlite3.connect(path, isolation_level=None)
+    try:
+        connection.execute("PRAGMA journal_mode = WAL")
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.executescript(DEVICE_SCHEMA)
+        connection.execute("PRAGMA user_version = 1")
+        connection.execute("BEGIN IMMEDIATE")
+        scopes = {
+            "global_unprivileged": [],
+            "global_privileged": [
+                {"name": "AllowGuestProfile", "type": "bool", "value": "true"},
+                {"name": "AllowSelfSignup", "type": "bool", "value": "true"},
+                {"name": "GuestPasscodeHash", "type": "string",
+                 "value": DEVICE_GUEST_PASSCODE_HASH},
+                {"name": "GuestRequirePasscode", "type": "bool", "value": "true"},
+                {"name": "ShowChooserPowerMenu", "type": "bool", "value": "true"},
+            ],
+            "seed_defaults": seed_defaults,
+        }
+        for scope in DEVICE_SCOPES:
+            for entry in scopes[scope]:
+                connection.execute(
+                    "INSERT INTO global_settings (scope, key, value_type, value_text) "
+                    "VALUES (?, ?, ?, ?)",
+                    (scope, entry["name"], entry["type"], entry["value"]))
+        for entry in entries:
+            admin = entry["id"] == admin_id
+            connection.execute(
+                "INSERT INTO users (id, display_name, avatar_id, role, passcode_hash, "
+                "require_for_login, require_for_kiosk, must_set_password, created_at) "
+                "VALUES (?, ?, ?, ?, NULL, ?, 0, ?, ?)",
+                (entry["id"], entry["displayName"], entry["avatar"],
+                 "admin" if admin else "user",
+                 1 if admin else 0,
+                 1 if admin else 0,
+                 DEVICE_CREATED_AT))
+        for scope in DEVICE_SCOPES:
+            rows = connection.execute(
+                "SELECT key, value_type, value_text FROM global_settings "
+                "WHERE scope = ? ORDER BY key", (scope,)).fetchall()
+            snapshot = {key: {"type": kind, "value": value}
+                        for key, kind, value in rows}
+            cursor = connection.execute(
+                "INSERT INTO revisions (scope, parent_id, actor_id, summary, created_at, "
+                "snapshot) VALUES (?, NULL, 'system', 'factory defaults', ?, ?)",
+                (scope, DEVICE_CREATED_AT,
+                 json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"),
+                            sort_keys=True)))
+            connection.execute(
+                "INSERT INTO scope_heads (scope, revision_id) VALUES (?, ?)",
+                (scope, cursor.lastrowid))
+        connection.execute("COMMIT")
+        connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    finally:
+        connection.close()
+    os.chmod(path, 0o640)
+    os.chmod(os.path.dirname(path), 0o700)
+
+
 def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scenarios_dir):
     """Stages a real session for the compiled supervisor around the real frontend binary.
 
@@ -2225,7 +2347,6 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
         "kind": "ProfileConfig",
         "metadata": {"name": "ui-test"},
         "spec": {
-            "defaultProfileId": default_id,
             "libraryRoot": library_root,
             "profilesRoot": profiles_root,
             "sessionRoot": session_root,
@@ -2239,20 +2360,16 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
             "mediaRoot": os.path.join(library_root, "media"),
             "romsRoot": os.path.join(library_root, "roms"),
             "settingsPolicy": supervised_policy,
-            "profiles": [
-                {
-                    "id": entry["id"],
-                    "displayName": entry["displayName"],
-                    "avatar": entry["avatar"],
-                    "settingsSeed": supervised_seed,
-                    "artifacts": [],
-                }
-                for entry in entries
-            ],
+            # Profiles are authoritative rows in R/device.db, not declarations. The factory
+            # seedDefaults preset is copied into every new profile by the supervisor.
+            "seedDefaults": supervised_seed,
+            "templates": [],
         },
     }
     config_path = os.path.join(run_dir, "profile-config.json")
     write_canonical(config_path, config)
+    seed_device_database(os.path.join(session_root, "device.db"), entries,
+                         supervised_seed, default_id)
 
     command = [
         supervisor,

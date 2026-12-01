@@ -63,6 +63,12 @@ public:
 
     static Settings* getInstance();
 
+    // zp2.4c: a profile-mode child receives its settings from the profile store, so the startup
+    // read of es_settings.xml is skipped. es-app decides when to call this; es-core learns
+    // nothing about profiles or the environment.
+    static void skipInitialLoad();
+    static bool initialLoadSkipped();
+
     void loadFile();
     bool saveFile();
 
@@ -128,6 +134,7 @@ private:
     void setDefaults();
 
     bool mWasChanged;
+    static bool sSkipInitialLoad;
 
     // The compiled settings, recorded before loadFile() can add unknown names from the XML file.
     std::set<std::string> mRegisteredKeys;

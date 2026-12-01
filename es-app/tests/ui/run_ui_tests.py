@@ -1696,7 +1696,8 @@ def stage_switch(fixture_root, run_dir, profile, switch):
 # failure, a refusal or a diagnostic, and a supervised scenario forbids all of those.
 SUPERVISED_EVENT_KEYS = ("event", "mode", "profileId", "source", "target", "kind")
 SUPERVISED_LIFECYCLE = ("child-started", "child-ready", "switch-accepted", "notice",
-                        "notice-cleared", "child-crashed")
+                        "notice-cleared", "child-crashed", "migration-failed",
+                        "migration-fallback-chooser")
 SUPERVISED_FORBIDDEN = ("notice", "ready-rejected", "ready-timeout", "switch-rejected",
                         "child-crashed", "residue", "stragglers")
 SUPERVISED_STATE_SCHEMA = "nitropie.profile-session-state"
@@ -2024,6 +2025,18 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
     session_root = os.path.join(run_dir, "R")
     profiles_root = os.path.join(run_dir, "P")
     library_root = os.path.join(run_dir, "L")
+    migrate = supervised.get("migrate", False)
+    if not isinstance(migrate, bool):
+        fail("supervised.migrate must be a boolean")
+    corrupt_key = supervised.get("corrupt")
+    corrupt_id = (resolve_profile_value(corrupt_key, keys, "corrupt")
+                  if corrupt_key is not None else None)
+    last_key = supervised.get("last")
+    last_id = (resolve_profile_value(last_key, keys, "last")
+               if last_key is not None else None)
+    resume_key = supervised.get("resume")
+    resume_id = (resolve_profile_value(resume_key, keys, "resume")
+                 if resume_key is not None else None)
     backup_root = os.path.join(run_dir, "B")
     runtime_dir = os.path.join(run_dir, "runtime")
     chooser_home = os.path.join(session_root, "chooser-home")
@@ -2088,9 +2101,22 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
         # The supervisor compares the catalog path string to <profiles_root>/<id>/profile.json
         # but never requires the file; ES-DE maps that path to <id>/profile.db. Only the database
         # is staged. (pkgs/nitropie-session/src/validate.rs, validate_layout.)
-        profile_spec = profile_spec_from_documents(metadata, [])
-        add_ui_settings_to_seed(profile_spec, supervised_seed)
-        seed_profile_database(os.path.join(base, "profile.db"), profile_spec)
+        if migrate:
+            # zp2.4c: stage the Phase 1 files and no database; the session's migration hook
+            # builds profile.db from them through the real CLI. A scenario may stage a corrupt
+            # primary with a .bak for one profile: the CLI refuses it and the hook must not
+            # retry from the backup.
+            if profile["id"] == corrupt_id:
+                with open(metadata_path, "w", encoding="utf-8") as handle:
+                    handle.write("not json\n")
+                with open(metadata_path + ".bak", "w", encoding="utf-8") as handle:
+                    handle.write("{}")
+            else:
+                shutil.copyfile(metadata_source, metadata_path)
+        else:
+            profile_spec = profile_spec_from_documents(metadata, [])
+            add_ui_settings_to_seed(profile_spec, supervised_seed)
+            seed_profile_database(os.path.join(base, "profile.db"), profile_spec)
         watch_profiles.append(metadata_path)
         watch_profile_settings.append(metadata_path)
         watch_profile_settings.append(settings_path)
@@ -2132,6 +2158,29 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
         with open(os.path.join(avatars_dir, name), "wb") as handle:
             handle.write(png)
 
+    if last_id is not None:
+        write_json(os.path.join(session_root, "last-profile.json"), {
+            "schema": "nitropie.profile-last",
+            "version": 1,
+            "profileId": last_id,
+            "committedAt": "2026-12-01T00:00:00Z",
+        })
+    if resume_id is not None:
+        # Stage the state a crashed session leaves behind in this boot, so the supervisor resumes
+        # the profile instead of a cold boot. The boot id is the one the session will read.
+        with open("/proc/sys/kernel/random/boot_id", encoding="utf-8") as handle:
+            boot_id = handle.read().strip()
+        write_json(os.path.join(session_root, "session-state.json"), {
+            "schema": "nitropie.profile-session-state",
+            "version": 1,
+            "phase": "running",
+            "active": resume_id,
+            "target": None,
+            "nonce": None,
+            "lastRequestId": None,
+            "bootId": boot_id,
+        })
+
     ledger_path = os.path.join(run_dir, "ledger.jsonl")
     counters_dir = os.path.join(run_dir, "counters")
     os.makedirs(counters_dir)
@@ -2148,6 +2197,15 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
     env["XDG_RUNTIME_DIR"] = runtime_dir
     env["MESA_SHADER_CACHE_DISABLE"] = "1"
 
+    migration_tool = os.path.join(os.path.dirname(os.path.abspath(binary)), "es-de-migration")
+    if not os.path.isfile(migration_tool):
+        migration_tool = os.path.join(os.path.dirname(os.path.abspath(binary)), "..",
+                                      "libexec", "es-de", "es-de-migration")
+    migration_tool = os.path.abspath(migration_tool)
+    if not os.path.isfile(migration_tool):
+        fail(f"the supervised session needs the migration tool for migratorExec: "
+             f"{migration_tool}")
+
     config = {
         "apiVersion": "nitropie.sh/v1alpha1",
         "kind": "ProfileConfig",
@@ -2161,6 +2219,9 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
             "avatarManifest": os.path.join(avatars_dir, "avatars.json"),
             "exec": [wrapper],
             "chooserExec": [wrapper],
+            # The per-profile Phase 1 migration tool next to the frontend binary: the dev-loop
+            # places it beside es-de, the packaged frontend in ../libexec/es-de.
+            "migratorExec": migration_tool,
             "mediaRoot": os.path.join(library_root, "media"),
             "romsRoot": os.path.join(library_root, "roms"),
             "settingsPolicy": supervised_policy,
@@ -2207,6 +2268,10 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
                          "profile": sorted(watch_profile_settings)},
         "chooserSettings": chooser_settings,
         "sessionBundlePath": session_bundle_path,
+        "migrate": migrate,
+        "corruptId": corrupt_id,
+        "expectedMetadata": {entry["id"]: {"displayName": entry["displayName"],
+                                           "avatar": entry["avatar"]} for entry in entries},
     }
 
 
@@ -2495,11 +2560,10 @@ def check_touch_proof(staging, starts):
             _tag, _stamp, event_path, mask, _name = line.split(" ", 4)
             observed.setdefault(event_path, []).append(int(mask, 16))
 
-        # The Architect's ruling (option A): profile.json is never touched; a profile-mode child
-        # reads its own es_settings.xml exactly once, through Settings::Settings(), opens it and
-        # accesses it once, and never modifies, closes for write or reattributes it. The chooser
-        # owns its own settings file, so its events are recorded rather than asserted, except for
-        # the same single constructor read.
+        # zp2.4c: profile.json is never created or touched, and a profile-mode child no longer
+        # reads es_settings.xml at startup (Settings::skipInitialLoad), so the monitor must see
+        # ZERO events on either file. The chooser owns its own settings file; its events are
+        # recorded, not asserted.
         mode = start.get("mode")
         own_settings = os.path.join(start.get("home", ""), "ES-DE", "settings",
                                     "es_settings.xml")
@@ -2509,15 +2573,12 @@ def check_touch_proof(staging, starts):
                 fail(f"the {mode} child {pid} touched {event_path}: "
                      f"{[hex(mask) for mask in masks]}")
             if mode == "chooser" and event_path == staging["chooserSettings"]:
-                # The chooser is a normal frontend instance and owns this file; its events are
-                # recorded in the summary, not asserted. The constructor read is visible here too.
                 continue
-            if event_path != own_settings:
-                fail(f"the {mode} child {pid} touched another profile's settings: "
-                     f"{event_path} {[hex(mask) for mask in masks]}")
-            if sorted(masks) != [0x1, 0x20]:
-                fail(f"the {mode} child {pid} touched {event_path} beyond the single "
-                     f"constructor read: {[hex(mask) for mask in masks]}")
+            if event_path == own_settings:
+                fail(f"the profile child {pid} read its es_settings.xml at startup: "
+                     f"{[hex(mask) for mask in masks]}")
+            fail(f"the {mode} child {pid} touched another profile's settings: "
+                 f"{event_path} {[hex(mask) for mask in masks]}")
 
         state = json.loads(post[-1][len("post-exit "):])
         for event_path in pre:
@@ -2716,6 +2777,27 @@ def check_final(staging, expect, before_manifest, after_manifest):
         prefix = os.path.join("P", profile["id"])
         own = sorted(os.path.relpath(path, prefix) for path in changes
                      if path == prefix or path.startswith(prefix + os.sep))
+        # The session keeps its own migration evidence beside the database; it is staged state,
+        # not a frontend change.
+        own = [path for path in own if not path.split(os.sep, 1)[0].startswith(".profile-db-")]
+        if staging.get("migrate") and profile["id"] != staging.get("corruptId"):
+            # The migrated database carries the Phase 1 metadata from the CLI's seed-only mode.
+            # Compare it with the harness-declared expectation, never with the session's bundle.
+            # A profile the scenario declares corrupt is refused by the CLI and has no database.
+            database_path = os.path.join(staging["runDir"], prefix, "profile.db")
+            if not os.path.isfile(database_path):
+                fail(f"{profile['key']} has no profile.db after migration")
+            connection = sqlite3.connect(f"file:{database_path}?mode=ro", uri=True)
+            try:
+                row = connection.execute(
+                    "SELECT display_name, avatar_id FROM profile_meta WHERE profile_id = ?",
+                    (profile["id"],)).fetchone()
+            finally:
+                connection.close()
+            expected = staging["expectedMetadata"][profile["id"]]
+            if row is None or row[0] != expected["displayName"] or row[1] != expected["avatar"]:
+                fail(f"{profile['key']}'s migrated profile_meta is {row}, expected "
+                     f"{(expected['displayName'], expected['avatar'])}")
         if "profile.json" in own:
             # The session's prepare::run_derived creates profile.json before the first spawn;
             # ES-DE must never touch it (the per-child monitor proves that separately). What is
@@ -2739,9 +2821,12 @@ def check_final(staging, expect, before_manifest, after_manifest):
                      f"{metadata}")
             own = [path for path in own if path != "profile.json"]
         # The SQLite database lives beside the catalog's profile.json path, so profile.db is the
-        # one expected change outside home/. A .tmp/.bak.tmp leftover is switch-blocking residue.
+        # one expected change outside home/. The session also keeps its own migration evidence
+        # there (.profile-db-failed-*); that is not a frontend write. A .tmp/.bak.tmp leftover is
+        # switch-blocking residue.
         outside = [path for path in own
-                   if not (path.startswith("home" + os.sep) or path == "profile.db")]
+                   if not (path.startswith("home" + os.sep) or path == "profile.db" or
+                           path.split(os.sep, 1)[0].startswith(".profile-db-"))]
         if outside:
             fail(f"{profile['key']}'s tree changed outside its home: {outside}")
         residue = profile_residue(os.path.join(staging["profilesRoot"], profile["id"]),

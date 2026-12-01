@@ -125,12 +125,9 @@
             "home/ES-DE/screensavers",
             "home/ES-DE/screensavers/custom_slideshow",
             "home/ES-DE/scripts",
-            "home/ES-DE/settings/es_settings.xml",
-            "home/ES-DE/themes"
+              "home/ES-DE/themes"
           ],
-          "second": [
-          "home/ES-DE/settings/es_settings.xml"
-        ]
+          "second": []
         }
       }
     ]

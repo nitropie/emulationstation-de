@@ -1,0 +1,12 @@
+# David's Phase 1 primary is corrupt and has a .bak: the CLI refuses, the hook never repairs from
+# the backup, and the section 3 fallback shows the chooser instead of the unresolved screen.
+# The refused profile is listed with the unresolved placeholder, not with its catalog name.
+wait-text "SELECT PROFILE" 300
+wait-text "chooser focus=0 entries=Unresolved profile|Second" 300
+capture refusal-chooser
+key right down
+key right up
+wait-text "chooser focus=1 entries=Unresolved profile|Second" 60
+key return down
+key return up
+expect-exit

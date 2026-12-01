@@ -115,11 +115,24 @@ namespace
     }
 } // namespace
 
+bool Settings::sSkipInitialLoad {false};
+
 Settings::Settings()
 {
     mWasChanged = false;
     setDefaults();
-    loadFile();
+    if (!sSkipInitialLoad)
+        loadFile();
+}
+
+void Settings::skipInitialLoad()
+{
+    sSkipInitialLoad = true;
+}
+
+bool Settings::initialLoadSkipped()
+{
+    return sSkipInitialLoad;
 }
 
 Settings* Settings::getInstance()

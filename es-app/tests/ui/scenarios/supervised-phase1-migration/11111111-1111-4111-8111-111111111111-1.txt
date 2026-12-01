@@ -1,0 +1,7 @@
+# David was migrated from his Phase 1 files by the session; ES-DE resolves him and shows the
+# shared collection.
+wait-text "Super Nintendo Entertainment System" 600
+assert-text "First fixture game."
+assert-text " 2   0"
+capture phase1-david
+quit

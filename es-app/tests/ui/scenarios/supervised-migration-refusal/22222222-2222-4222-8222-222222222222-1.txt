@@ -1,0 +1,5 @@
+# Second migrated normally; the corrupt David profile does not stop it.
+wait-text "Super Nintendo Entertainment System" 600
+assert-text "First fixture game."
+capture refusal-second
+quit

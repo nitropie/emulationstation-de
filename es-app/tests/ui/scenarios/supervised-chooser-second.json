@@ -18,23 +18,46 @@
     "expect": {
       "exit": 0,
       "events": [
-        {"event": "child-started", "mode": "chooser"},
-        {"event": "child-ready", "mode": "chooser"},
-        {"event": "switch-accepted", "source": "chooser", "target": "second"},
-        {"event": "child-started", "mode": "profile", "profileId": "second"},
-        {"event": "child-ready", "mode": "profile", "profileId": "second"}
+        {
+          "event": "child-started",
+          "mode": "chooser"
+        },
+        {
+          "event": "child-ready",
+          "mode": "chooser"
+        },
+        {
+          "event": "switch-accepted",
+          "source": "chooser",
+          "target": "second"
+        },
+        {
+          "event": "child-started",
+          "mode": "profile",
+          "profileId": "second"
+        },
+        {
+          "event": "child-ready",
+          "mode": "profile",
+          "profileId": "second"
+        }
       ],
       "starts": [
-        {"mode": "chooser", "profileId": null, "script": "chooser.txt"},
-        {"mode": "profile", "profileId": "second",
-         "script": "22222222-2222-4222-8222-222222222222-1.txt"}
+        {
+          "mode": "chooser",
+          "profileId": null,
+          "script": "chooser.txt"
+        },
+        {
+          "mode": "profile",
+          "profileId": "second",
+          "script": "22222222-2222-4222-8222-222222222222-1.txt"
+        }
       ],
       "lastProfile": "second",
       "phase": "stopped",
       "changedPaths": {
-        "david": [
-          "home/ES-DE/settings/es_settings.xml"
-        ],
+        "david": [],
         "second": [
           "home/ES-DE/collections",
           "home/ES-DE/controllers",
@@ -44,7 +67,6 @@
           "home/ES-DE/screensavers",
           "home/ES-DE/screensavers/custom_slideshow",
           "home/ES-DE/scripts",
-          "home/ES-DE/settings/es_settings.xml",
           "home/ES-DE/themes"
         ]
       }

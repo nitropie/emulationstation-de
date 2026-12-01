@@ -104,6 +104,11 @@ public:
     // never loaded from or persisted to the profile store.
     void setPolicyKeys(std::set<std::string> keys);
     void setEphemeralKeys(std::set<std::string> keys);
+    // While a settings menu saves, policy keys are read-only: a save lambda must not mutate an
+    // enforced value or mark the settings dirty, even when it writes unconditionally. The guard
+    // is scoped to the save loop and covers every setter.
+    void beginPolicyWriteGuard();
+    void endPolicyWriteGuard();
     void markEphemeral(const std::string& name);
     bool isPolicyKey(const std::string& name) const;
     bool isEphemeral(const std::string& name) const;
@@ -142,6 +147,8 @@ private:
     SaveHandler mProfileSaveHandler;
     std::set<std::string> mPolicyKeys;
     std::set<std::string> mEphemeralKeys;
+    // Depth counter for nested saves; policy writes are rejected while it is non-zero.
+    int mPolicyWriteGuard {0};
 
     // Pair of settings: default value, current value.
     std::map<std::string, std::pair<bool, bool>> mBoolMap;

@@ -93,6 +93,7 @@ GuiGameImporter::GuiGameImporter(std::string title, std::function<void()> update
     mStripSpecialChars = std::make_shared<SwitchComponent>();
     mStripSpecialChars->setState(Settings::getInstance()->getBool("ImporterStripSpecialChars"));
     mMenu.addWithLabel(_("STRIP SPECIAL CHARACTERS"), mStripSpecialChars);
+    GuiSettings::lockPolicyRow("ImporterStripSpecialChars", mStripSpecialChars.get());
     mMenu.addSaveFunc([this] {
         if (mStripSpecialChars->getState() !=
             Settings::getInstance()->getBool("ImporterStripSpecialChars")) {
@@ -132,6 +133,7 @@ GuiGameImporter::GuiGameImporter(std::string title, std::function<void()> update
     mImportMedia = std::make_shared<SwitchComponent>();
     mImportMedia->setState(Settings::getInstance()->getBool("ImporterImportMedia"));
     mMenu.addWithLabel(_("IMPORT MEDIA"), mImportMedia);
+    GuiSettings::lockPolicyRow("ImporterImportMedia", mImportMedia.get());
     mMenu.addSaveFunc([this] {
         if (mImportMedia->getState() != Settings::getInstance()->getBool("ImporterImportMedia")) {
             Settings::getInstance()->setBool("ImporterImportMedia", mImportMedia->getState());
@@ -143,6 +145,7 @@ GuiGameImporter::GuiGameImporter(std::string title, std::function<void()> update
     mImportMediaAdditional->setState(
         Settings::getInstance()->getBool("ImporterImportMediaAdditional"));
     mMenu.addWithLabel(_("IMPORT BANNERS OR LOGOS IF AVAILABLE"), mImportMediaAdditional);
+    GuiSettings::lockPolicyRow("ImporterImportMediaAdditional", mImportMediaAdditional.get());
     mMenu.addSaveFunc([this] {
         if (mImportMediaAdditional->getState() !=
             Settings::getInstance()->getBool("ImporterImportMediaAdditional")) {
@@ -197,6 +200,7 @@ GuiGameImporter::GuiGameImporter(std::string title, std::function<void()> update
     mImportMediaOverwrite->setState(
         Settings::getInstance()->getBool("ImporterImportMediaOverwrite"));
     mMenu.addWithLabel(_("OVERWRITE MEDIA FILES"), mImportMediaOverwrite);
+    GuiSettings::lockPolicyRow("ImporterImportMediaOverwrite", mImportMediaOverwrite.get());
     mMenu.addSaveFunc([this] {
         if (mImportMediaOverwrite->getState() !=
             Settings::getInstance()->getBool("ImporterImportMediaOverwrite")) {
@@ -212,6 +216,7 @@ GuiGameImporter::GuiGameImporter(std::string title, std::function<void()> update
     mGamesOnly = std::make_shared<SwitchComponent>();
     mGamesOnly->setState(Settings::getInstance()->getBool("ImporterGamesOnly"));
     mMenu.addWithLabel(_("ONLY INCLUDE APPS CATEGORIZED AS GAMES"), mGamesOnly);
+    GuiSettings::lockPolicyRow("ImporterGamesOnly", mGamesOnly.get());
     mMenu.addSaveFunc([this] {
         if (mGamesOnly->getState() != Settings::getInstance()->getBool("ImporterGamesOnly")) {
             Settings::getInstance()->setBool("ImporterGamesOnly", mGamesOnly->getState());

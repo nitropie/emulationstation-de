@@ -541,6 +541,7 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileStateSqliteStoreTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSeededFixtureTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSettingsTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/PolicyLockTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileHistoryTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/AvatarManifestTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileMetadataTests.cpp

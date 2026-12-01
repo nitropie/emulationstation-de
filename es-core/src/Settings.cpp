@@ -623,6 +623,17 @@ bool Settings::isPolicyKey(const std::string& name) const
     return mPolicyKeys.find(name) != mPolicyKeys.end();
 }
 
+void Settings::beginPolicyWriteGuard()
+{
+    ++mPolicyWriteGuard;
+}
+
+void Settings::endPolicyWriteGuard()
+{
+    if (mPolicyWriteGuard > 0)
+        --mPolicyWriteGuard;
+}
+
 bool Settings::isEphemeral(const std::string& name) const
 {
     return mEphemeralKeys.find(name) != mEphemeralKeys.end();
@@ -833,6 +844,8 @@ bool Settings::isSkippedKey(const std::string& name)
     }                                                                                              \
     bool Settings::setFunction(const std::string& name, type value)                                \
     {                                                                                              \
+        if (mPolicyWriteGuard > 0 && isPolicyKey(name))                                            \
+            return false;                                                                          \
         if (mapName.count(name) == 0 || mapName[name].second != value) {                           \
             mapName[name].second = value;                                                          \
                                                                                                    \

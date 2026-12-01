@@ -56,6 +56,7 @@ GuiCollectionSystemsOptions::GuiCollectionSystemsOptions(std::string title)
         mCollectionSystemsAuto->add(Utils::String::toUpper(_(it->second.decl.fullName.c_str())),
                                     it->second.decl.name, it->second.isEnabled);
     addWithLabel(_("AUTOMATIC GAME COLLECTIONS"), mCollectionSystemsAuto);
+    lockPolicyRow("CollectionSystemsAuto", mCollectionSystemsAuto.get());
     addSaveFunc([this, autoSystems] {
         std::string autoSystemsSelected {Utils::String::vectorToDelimitedString(
             mCollectionSystemsAuto->getSelectedObjects(), ",", true)};
@@ -107,6 +108,7 @@ GuiCollectionSystemsOptions::GuiCollectionSystemsOptions(std::string title)
                                       it->second.decl.name, it->second.isEnabled);
 
     addWithLabel(_("CUSTOM GAME COLLECTIONS"), mCollectionSystemsCustom);
+    lockPolicyRow("CollectionSystemsCustom", mCollectionSystemsCustom.get());
     addSaveFunc([this, customSystems] {
         if (!mDeletedCustomCollection) {
             std::string customSystemsSelected {Utils::String::vectorToDelimitedString(
@@ -329,6 +331,7 @@ GuiCollectionSystemsOptions::GuiCollectionSystemsOptions(std::string title)
     if (collectionCustomGrouping->getSelectedObjects().size() == 0)
         collectionCustomGrouping->selectEntry(0);
     addWithLabel(_("GROUP CUSTOM COLLECTIONS"), collectionCustomGrouping);
+    lockPolicyRow("CollectionCustomGrouping", collectionCustomGrouping.get());
     addSaveFunc([this, collectionCustomGrouping] {
         if (collectionCustomGrouping->getSelected() !=
             Settings::getInstance()->getString("CollectionCustomGrouping")) {
@@ -350,6 +353,7 @@ GuiCollectionSystemsOptions::GuiCollectionSystemsOptions(std::string title)
     auto fav_first_custom = std::make_shared<SwitchComponent>();
     fav_first_custom->setState(Settings::getInstance()->getBool("FavFirstCustom"));
     addWithLabel(_("SORT FAVORITES ON TOP FOR CUSTOM COLLECTIONS"), fav_first_custom);
+    lockPolicyRow("FavFirstCustom", fav_first_custom.get());
     addSaveFunc([this, fav_first_custom] {
         if (fav_first_custom->getState() != Settings::getInstance()->getBool("FavFirstCustom")) {
             Settings::getInstance()->setBool("FavFirstCustom", fav_first_custom->getState());
@@ -365,6 +369,7 @@ GuiCollectionSystemsOptions::GuiCollectionSystemsOptions(std::string title)
     auto fav_star_custom = std::make_shared<SwitchComponent>();
     fav_star_custom->setState(Settings::getInstance()->getBool("FavStarCustom"));
     addWithLabel(_("DISPLAY STAR MARKINGS FOR CUSTOM COLLECTIONS"), fav_star_custom);
+    lockPolicyRow("FavStarCustom", fav_star_custom.get());
     addSaveFunc([this, fav_star_custom] {
         if (fav_star_custom->getState() != Settings::getInstance()->getBool("FavStarCustom")) {
             Settings::getInstance()->setBool("FavStarCustom", fav_star_custom->getState());

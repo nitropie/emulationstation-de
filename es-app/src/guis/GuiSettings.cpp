@@ -59,8 +59,12 @@ void GuiSettings::save()
     if (!mSaveFuncs.size())
         return;
 
+    // A policy value is read-only for the whole save pass: even a lambda that writes
+    // unconditionally cannot change it or mark the settings dirty.
+    Settings::getInstance()->beginPolicyWriteGuard();
     for (auto it = mSaveFuncs.cbegin(); it != mSaveFuncs.cend(); ++it)
         (*it)();
+    Settings::getInstance()->endPolicyWriteGuard();
 
     if (mNeedsSaving)
         Settings::getInstance()->saveFile();
@@ -203,14 +207,52 @@ void GuiSettings::save()
     }
 }
 
+GuiSettings::PolicyLockState GuiSettings::policyLockState(const std::string& key)
+{
+    PolicyLockState state;
+    state.locked = Settings::getInstance()->isPolicyKey(key);
+    state.enabled = !state.locked;
+    state.opacity = state.locked ? DISABLED_OPACITY : 1.0f;
+    state.editSuppressed = state.locked;
+    return state;
+}
+
+bool GuiSettings::lockPolicyRow(const std::string& key,
+                                GuiComponent* control,
+                                GuiComponent* label,
+                                GuiComponent* bracket)
+{
+    const PolicyLockState state {policyLockState(key)};
+    if (!state.locked)
+        return false;
+
+    if (control != nullptr) {
+        control->setPolicyLocked(state.locked);
+        control->setEnabled(state.enabled);
+        control->setOpacity(state.opacity);
+    }
+    GuiComponent* rowLabel {label};
+    if (rowLabel == nullptr && control != nullptr && control->getParent() != nullptr &&
+        control->getChildIndex() > 0) {
+        rowLabel = control->getParent()->getChild(control->getChildIndex() - 1);
+    }
+    if (rowLabel != nullptr)
+        rowLabel->setOpacity(state.opacity);
+    if (bracket != nullptr)
+        bracket->setOpacity(state.opacity);
+    return true;
+}
+
 void GuiSettings::addEditableTextComponent(const std::string label,
                                            std::shared_ptr<GuiComponent> ed,
                                            std::string value,
                                            std::string defaultValue,
-                                           bool isPassword)
+                                           bool isPassword,
+                                           const std::string& policyKey)
 {
     ComponentListRow row;
     row.elements.clear();
+    const PolicyLockState lockState {policyLockState(policyKey)};
 
     auto lbl = std::make_shared<TextComponent>(Utils::String::toUpper(label),
                                                Font::get(FONT_SIZE_MEDIUM), mMenuColorPrimary,
@@ -252,32 +294,44 @@ void GuiSettings::addEditableTextComponent(const std::string label,
         }
     };
 
-    if (Settings::getInstance()->getBool("VirtualKeyboard")) {
-        row.makeAcceptInputHandler([this, label, ed, updateVal, isPassword] {
-            // Never display the value if it's a password, instead set it to blank.
-            if (isPassword)
-                mWindow->pushGui(new GuiTextEditKeyboardPopup(getMenu().getPosition().y, label, "",
-                                                              updateVal, false, _("SAVE"),
-                                                              _("SAVE CHANGES?")));
-            else
-                mWindow->pushGui(new GuiTextEditKeyboardPopup(getMenu().getPosition().y, label,
-                                                              ed->getValue(), updateVal, false,
-                                                              _("SAVE"), _("SAVE CHANGES?")));
-        });
-    }
-    else {
-        row.makeAcceptInputHandler([this, label, ed, updateVal, isPassword] {
-            if (isPassword)
-                mWindow->pushGui(new GuiTextEditPopup(label, "", updateVal, false, _("SAVE"),
-                                                      _("SAVE CHANGES?")));
-            else
-                mWindow->pushGui(new GuiTextEditPopup(label, ed->getValue(), updateVal, false,
-                                                      _("SAVE"), _("SAVE CHANGES?")));
-        });
+    if (!lockState.editSuppressed) {
+        if (Settings::getInstance()->getBool("VirtualKeyboard")) {
+            row.makeAcceptInputHandler([this, label, ed, updateVal, isPassword] {
+                // Never display the value if it's a password, instead set it to blank.
+                if (isPassword)
+                    mWindow->pushGui(new GuiTextEditKeyboardPopup(
+                        getMenu().getPosition().y, label, "", updateVal, false, _("SAVE"),
+                        _("SAVE CHANGES?")));
+                else
+                    mWindow->pushGui(new GuiTextEditKeyboardPopup(
+                        getMenu().getPosition().y, label, ed->getValue(), updateVal, false,
+                        _("SAVE"), _("SAVE CHANGES?")));
+            });
+        }
+        else {
+            row.makeAcceptInputHandler([this, label, ed, updateVal, isPassword] {
+                if (isPassword)
+                    mWindow->pushGui(
+                        new GuiTextEditPopup(label, "", updateVal, false, _("SAVE"),
+                                             _("SAVE CHANGES?")));
+                else
+                    mWindow->pushGui(
+                        new GuiTextEditPopup(label, ed->getValue(), updateVal, false, _("SAVE"),
+                                             _("SAVE CHANGES?")));
+            });
+        }
     }
 
     assert(ed);
     addRow(row);
+
+    if (lockState.locked) {
+        ed->setPolicyLocked(true);
+        ed->setEnabled(false);
+        ed->setOpacity(DISABLED_OPACITY);
+        lbl->setOpacity(DISABLED_OPACITY);
+        bracket->setOpacity(DISABLED_OPACITY);
+    }
 
     ed->setValue(value);
 }

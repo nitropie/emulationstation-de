@@ -27,6 +27,7 @@ GuiScreensaverOptions::GuiScreensaverOptions(const std::string& title)
     screensaverTimer->setValue(
         static_cast<float>(Settings::getInstance()->getInt("ScreensaverTimer") / (1000 * 60)));
     addWithLabel(_("START SCREENSAVER AFTER (MINUTES)"), screensaverTimer);
+    lockPolicyRow("ScreensaverTimer", screensaverTimer.get());
     addSaveFunc([screensaverTimer, this] {
         if (static_cast<int>(std::round(screensaverTimer->getValue()) * (1000 * 60)) !=
             Settings::getInstance()->getInt("ScreensaverTimer")) {
@@ -50,6 +51,7 @@ GuiScreensaverOptions::GuiScreensaverOptions(const std::string& title)
     if (screensaverType->getSelectedObjects().size() == 0)
         screensaverType->selectEntry(0);
     addWithLabel(_("SCREENSAVER TYPE"), screensaverType);
+    lockPolicyRow("ScreensaverType", screensaverType.get());
     addSaveFunc([screensaverType, this] {
         if (screensaverType->getSelected() !=
             Settings::getInstance()->getString("ScreensaverType")) {
@@ -62,6 +64,7 @@ GuiScreensaverOptions::GuiScreensaverOptions(const std::string& title)
     auto screensaverControls = std::make_shared<SwitchComponent>();
     screensaverControls->setState(Settings::getInstance()->getBool("ScreensaverControls"));
     addWithLabel(_("ENABLE SCREENSAVER CONTROLS"), screensaverControls);
+    lockPolicyRow("ScreensaverControls", screensaverControls.get());
     addSaveFunc([screensaverControls, this] {
         if (screensaverControls->getState() !=
             Settings::getInstance()->getBool("ScreensaverControls")) {
@@ -103,6 +106,7 @@ void GuiScreensaverOptions::openSlideshowScreensaverOptions()
     screensaverSwapImageTimeout->setValue(static_cast<float>(
         Settings::getInstance()->getInt("ScreensaverSwapImageTimeout") / (1000)));
     s->addWithLabel(_("SWAP IMAGES AFTER (SECONDS)"), screensaverSwapImageTimeout);
+    s->lockPolicyRow("ScreensaverSwapImageTimeout", screensaverSwapImageTimeout.get());
     s->addSaveFunc([screensaverSwapImageTimeout, s] {
         if (screensaverSwapImageTimeout->getValue() !=
             static_cast<float>(Settings::getInstance()->getInt("ScreensaverSwapImageTimeout") /
@@ -119,6 +123,7 @@ void GuiScreensaverOptions::openSlideshowScreensaverOptions()
     screensaverSlideshowOnlyFavorites->setState(
         Settings::getInstance()->getBool("ScreensaverSlideshowOnlyFavorites"));
     s->addWithLabel(_("ONLY INCLUDE FAVORITE GAMES"), screensaverSlideshowOnlyFavorites);
+    s->lockPolicyRow("ScreensaverSlideshowOnlyFavorites", screensaverSlideshowOnlyFavorites.get());
     s->addSaveFunc([screensaverSlideshowOnlyFavorites, s] {
         if (screensaverSlideshowOnlyFavorites->getState() !=
             Settings::getInstance()->getBool("ScreensaverSlideshowOnlyFavorites")) {
@@ -133,6 +138,7 @@ void GuiScreensaverOptions::openSlideshowScreensaverOptions()
     screensaverStretchImages->setState(
         Settings::getInstance()->getBool("ScreensaverStretchImages"));
     s->addWithLabel(_("STRETCH IMAGES TO SCREEN RESOLUTION"), screensaverStretchImages);
+    s->lockPolicyRow("ScreensaverStretchImages", screensaverStretchImages.get());
     s->addSaveFunc([screensaverStretchImages, s] {
         if (screensaverStretchImages->getState() !=
             Settings::getInstance()->getBool("ScreensaverStretchImages")) {
@@ -147,6 +153,7 @@ void GuiScreensaverOptions::openSlideshowScreensaverOptions()
     screensaverSlideshowGameInfo->setState(
         Settings::getInstance()->getBool("ScreensaverSlideshowGameInfo"));
     s->addWithLabel(_("DISPLAY GAME INFO OVERLAY"), screensaverSlideshowGameInfo);
+    s->lockPolicyRow("ScreensaverSlideshowGameInfo", screensaverSlideshowGameInfo.get());
     s->addSaveFunc([screensaverSlideshowGameInfo, s] {
         if (screensaverSlideshowGameInfo->getState() !=
             Settings::getInstance()->getBool("ScreensaverSlideshowGameInfo")) {
@@ -161,6 +168,7 @@ void GuiScreensaverOptions::openSlideshowScreensaverOptions()
     screensaverSlideshowScanlines->setState(
         Settings::getInstance()->getBool("ScreensaverSlideshowScanlines"));
     s->addWithLabel(_("RENDER SCANLINES"), screensaverSlideshowScanlines);
+    s->lockPolicyRow("ScreensaverSlideshowScanlines", screensaverSlideshowScanlines.get());
     s->addSaveFunc([screensaverSlideshowScanlines, s] {
         if (screensaverSlideshowScanlines->getState() !=
             Settings::getInstance()->getBool("ScreensaverSlideshowScanlines")) {
@@ -175,6 +183,7 @@ void GuiScreensaverOptions::openSlideshowScreensaverOptions()
     screensaverSlideshowCustomImages->setState(
         Settings::getInstance()->getBool("ScreensaverSlideshowCustomImages"));
     s->addWithLabel(_("USE CUSTOM IMAGES"), screensaverSlideshowCustomImages);
+    s->lockPolicyRow("ScreensaverSlideshowCustomImages", screensaverSlideshowCustomImages.get());
     s->addSaveFunc([screensaverSlideshowCustomImages, s] {
         if (screensaverSlideshowCustomImages->getState() !=
             Settings::getInstance()->getBool("ScreensaverSlideshowCustomImages")) {
@@ -189,6 +198,7 @@ void GuiScreensaverOptions::openSlideshowScreensaverOptions()
     screensaverSlideshowRecurse->setState(
         Settings::getInstance()->getBool("ScreensaverSlideshowRecurse"));
     s->addWithLabel(_("CUSTOM IMAGE DIRECTORY RECURSIVE SEARCH"), screensaverSlideshowRecurse);
+    s->lockPolicyRow("ScreensaverSlideshowRecurse", screensaverSlideshowRecurse.get());
     s->addSaveFunc([screensaverSlideshowRecurse, s] {
         if (screensaverSlideshowRecurse->getState() !=
             Settings::getInstance()->getBool("ScreensaverSlideshowRecurse")) {
@@ -252,6 +262,7 @@ void GuiScreensaverOptions::openVideoScreensaverOptions()
     screensaverSwapVideoTimeout->setValue(static_cast<float>(
         Settings::getInstance()->getInt("ScreensaverSwapVideoTimeout") / (1000)));
     s->addWithLabel(_("SWAP VIDEOS AFTER (SECONDS)"), screensaverSwapVideoTimeout);
+    s->lockPolicyRow("ScreensaverSwapVideoTimeout", screensaverSwapVideoTimeout.get());
     s->addSaveFunc([screensaverSwapVideoTimeout, s] {
         if (screensaverSwapVideoTimeout->getValue() !=
             static_cast<float>(Settings::getInstance()->getInt("ScreensaverSwapVideoTimeout") /
@@ -268,6 +279,7 @@ void GuiScreensaverOptions::openVideoScreensaverOptions()
     screensaverVideoOnlyFavorites->setState(
         Settings::getInstance()->getBool("ScreensaverVideoOnlyFavorites"));
     s->addWithLabel(_("ONLY INCLUDE FAVORITE GAMES"), screensaverVideoOnlyFavorites);
+    s->lockPolicyRow("ScreensaverVideoOnlyFavorites", screensaverVideoOnlyFavorites.get());
     s->addSaveFunc([screensaverVideoOnlyFavorites, s] {
         if (screensaverVideoOnlyFavorites->getState() !=
             Settings::getInstance()->getBool("ScreensaverVideoOnlyFavorites")) {
@@ -282,6 +294,7 @@ void GuiScreensaverOptions::openVideoScreensaverOptions()
     screensaverStretchVideos->setState(
         Settings::getInstance()->getBool("ScreensaverStretchVideos"));
     s->addWithLabel(_("STRETCH VIDEOS TO SCREEN RESOLUTION"), screensaverStretchVideos);
+    s->lockPolicyRow("ScreensaverStretchVideos", screensaverStretchVideos.get());
     s->addSaveFunc([screensaverStretchVideos, s] {
         if (screensaverStretchVideos->getState() !=
             Settings::getInstance()->getBool("ScreensaverStretchVideos")) {
@@ -296,6 +309,7 @@ void GuiScreensaverOptions::openVideoScreensaverOptions()
     screensaverVideoGameInfo->setState(
         Settings::getInstance()->getBool("ScreensaverVideoGameInfo"));
     s->addWithLabel(_("DISPLAY GAME INFO OVERLAY"), screensaverVideoGameInfo);
+    s->lockPolicyRow("ScreensaverVideoGameInfo", screensaverVideoGameInfo.get());
     s->addSaveFunc([screensaverVideoGameInfo, s] {
         if (screensaverVideoGameInfo->getState() !=
             Settings::getInstance()->getBool("ScreensaverVideoGameInfo")) {
@@ -310,6 +324,7 @@ void GuiScreensaverOptions::openVideoScreensaverOptions()
     screensaverVideoScanlines->setState(
         Settings::getInstance()->getBool("ScreensaverVideoScanlines"));
     s->addWithLabel(_("RENDER SCANLINES"), screensaverVideoScanlines);
+    s->lockPolicyRow("ScreensaverVideoScanlines", screensaverVideoScanlines.get());
     s->addSaveFunc([screensaverVideoScanlines, s] {
         if (screensaverVideoScanlines->getState() !=
             Settings::getInstance()->getBool("ScreensaverVideoScanlines")) {
@@ -323,6 +338,7 @@ void GuiScreensaverOptions::openVideoScreensaverOptions()
     auto screensaverVideoBlur = std::make_shared<SwitchComponent>();
     screensaverVideoBlur->setState(Settings::getInstance()->getBool("ScreensaverVideoBlur"));
     s->addWithLabel(_("RENDER BLUR"), screensaverVideoBlur);
+    s->lockPolicyRow("ScreensaverVideoBlur", screensaverVideoBlur.get());
     s->addSaveFunc([screensaverVideoBlur, s] {
         if (screensaverVideoBlur->getState() !=
             Settings::getInstance()->getBool("ScreensaverVideoBlur")) {

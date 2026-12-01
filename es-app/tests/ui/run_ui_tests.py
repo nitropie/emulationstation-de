@@ -845,6 +845,9 @@ POLICY_SETTING_NAMES = (
 # wrong, so a changed upstream default cannot silently desynchronize the seeder.
 SETTING_DEFAULTS = {
     "SaveGamelistsMode": ("string", "always"),
+    "Theme": ("string", "linear-es-de"),
+    "DisplayClock": ("bool", "false"),
+    "SystemStatusBluetooth": ("bool", "true"),
     "ShowHiddenGames": ("bool", "true"),
     "CollectionSystemsAuto": ("string", ""),
     "CollectionSystemsCustom": ("string", ""),
@@ -901,10 +904,11 @@ def split_settings_entries(entries, extra_seed=(), extra_policy=()):
     """Splits staged settings into the bundle's policy and settingsSeed."""
     policy = []
     seed = {}
+    policy_names = set(POLICY_SETTING_NAMES) | {entry["name"] for entry in extra_policy}
     for entry in list(entries) + list(extra_policy) + list(extra_seed):
         if entry["name"] in HARNESS_EPHEMERAL_SETTINGS:
             continue
-        if entry["name"] in POLICY_SETTING_NAMES:
+        if entry["name"] in policy_names:
             policy.append(entry)
         else:
             seed[entry["name"]] = entry
@@ -2053,7 +2057,16 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
     # profile gets the fixture's non-policy settings as its seed.
     supervised_settings = read_settings_xml(
         os.path.join(fixture_root, "settings", "es_settings.xml"))
-    supervised_policy, supervised_seed = split_settings_entries(supervised_settings)
+    # A scenario can enforce additional policy keys, exactly as the module's settings.policy does.
+    scenario_policy = supervised.get("policy", [])
+    if not isinstance(scenario_policy, list):
+        fail("supervised.policy must be a list of {name,type,value} entries")
+    for entry in scenario_policy:
+        if (not isinstance(entry, dict) or set(entry) != {"name", "type", "value"} or
+                not all(isinstance(entry[key], str) for key in entry)):
+            fail(f"supervised.policy entry {entry!r} needs name, type and value strings")
+    supervised_policy, supervised_seed = split_settings_entries(
+        supervised_settings, extra_policy=scenario_policy)
     # profile.json and es_settings.xml of every profile, plus the chooser's settings: the exact
     # files the session prepares before a spawn and the frontend must never touch.
     watch_profiles = []
@@ -2270,6 +2283,9 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
         "sessionBundlePath": session_bundle_path,
         "migrate": migrate,
         "corruptId": corrupt_id,
+        "policyNames": [entry["name"] for entry in scenario_policy],
+        "writes": supervised.get("writes", []),
+        "defaultKey": supervised.get("default"),
         "expectedMetadata": {entry["id"]: {"displayName": entry["displayName"],
                                            "avatar": entry["avatar"]} for entry in entries},
     }
@@ -2780,6 +2796,21 @@ def check_final(staging, expect, before_manifest, after_manifest):
         # The session keeps its own migration evidence beside the database; it is staged state,
         # not a frontend change.
         own = [path for path in own if not path.split(os.sep, 1)[0].startswith(".profile-db-")]
+        if staging.get("policyNames") and profile["key"] == staging.get("defaultKey"):
+            database_path = os.path.join(staging["runDir"], prefix, "profile.db")
+            connection = sqlite3.connect(f"file:{database_path}?mode=ro", uri=True)
+            try:
+                rows = dict(connection.execute("SELECT key, value_text FROM ui_settings"))
+            finally:
+                connection.close()
+            for name in staging["policyNames"]:
+                if name in rows:
+                    fail(f"{profile['key']}'s policy key {name} was written to ui_settings: "
+                         f"{rows[name]!r}")
+            for name in staging.get("writes", []):
+                if name not in rows:
+                    fail(f"{profile['key']}'s expected write {name} is missing from "
+                         f"ui_settings; rows={sorted(rows)}")
         if staging.get("migrate") and profile["id"] != staging.get("corruptId"):
             # The migrated database carries the Phase 1 metadata from the CLI's seed-only mode.
             # Compare it with the harness-declared expectation, never with the session's bundle.
@@ -3293,10 +3324,17 @@ def main():
                 print(f"[ui-runner] staged manifest unchanged ({len(manifest_before)} entries, "
                       f"sha256 {digest})")
             log_state = {} if staging is not None else check_log(appdata, expectations, name)
+            # A supervised journey keeps its expectations under supervised.expect (or the last
+            # supervised phase); the frame assertions must read the same level.
+            if staging is not None:
+                frame_expectations = phases[-1] if phases else {}
+            else:
+                frame_expectations = expectations
             for captures in launch_captures:
-                check_same_frames(captures, expectations.get("sameFrames", []), name)
-                check_different_frames(captures, expectations.get("differentFrames", []), name)
-                check_control_free(captures, expectations.get("sceneControlFree", []), name)
+                check_same_frames(captures, frame_expectations.get("sameFrames", []), name)
+                check_different_frames(captures, frame_expectations.get("differentFrames", []),
+                                       name)
+                check_control_free(captures, frame_expectations.get("sceneControlFree", []), name)
 
             wifi_state = {}
             if wifi_backend == "required":

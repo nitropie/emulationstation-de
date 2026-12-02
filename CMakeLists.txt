@@ -21,6 +21,9 @@ elseif(APPLE)
 endif()
 project(es-de)
 
+add_library(nsgif STATIC external/libnsgif/src/gif.c external/libnsgif/src/lzw.c)
+target_include_directories(nsgif PUBLIC ${PROJECT_SOURCE_DIR}/external/libnsgif/include)
+
 # Application version, update this when making a new release.
 set(ES_VERSION 4.0.0-alpha)
 
@@ -131,6 +134,11 @@ elseif(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
     find_package(CURL REQUIRED)
     find_package(FFmpeg REQUIRED)
     find_package(FreeImage REQUIRED)
+    find_package(PNG REQUIRED)
+    find_package(JPEG REQUIRED)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(WEBP REQUIRED IMPORTED_TARGET libwebp libwebpdemux)
+    pkg_check_modules(SWSCALE REQUIRED IMPORTED_TARGET libswscale)
     find_package(Freetype REQUIRED)
     find_package(HarfBuzz REQUIRED)
     find_package(ICU REQUIRED)
@@ -712,6 +720,7 @@ else()
                          ${PUGIXML_LIBRARIES}
                          ${SDL2_LIBRARY}
                          ${SQLITE3_LIBRARIES})
+    list(APPEND COMMON_LIBRARIES PNG::PNG JPEG::JPEG PkgConfig::WEBP PkgConfig::SWSCALE nsgif)
     if(Intl_LIBRARY)
         # On Unix systems where the gettext functions are not part of the C standard library
         # we need to explicitly link with the libintl library.

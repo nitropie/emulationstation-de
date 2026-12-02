@@ -10,11 +10,11 @@
 
 #include "AudioManager.h"
 #include "Settings.h"
-#include "UIModeController.h"
 #include "Window.h"
 #include "audio/AudioOutputManager.h"
 #include "bluetooth/BluetoothManager.h"
 #include "guis/GuiMsgBox.h"
+#include "profiles/ProfileRbac.h"
 #include "utils/LocalizationUtil.h"
 #include "utils/StringUtil.h"
 
@@ -34,9 +34,9 @@ void BluetoothAudioPrompt::update()
     if (mode == BluetoothAudioMode::off)
         return;
 
-    // The prompt belongs to the audio output selection, which only exists in strictly full UI mode.
-    UIModeController* uiMode {UIModeController::getInstance()};
-    if (!uiMode->isUIModeFull() || uiMode->isUIModeKid())
+    // The prompt offers an audio-output setting, so it follows the same capability
+    // as the rest of the session's own settings (kiosk and Guest never get it).
+    if (!ProfileRbac::canManageOwnSettings(ProfileRbac::current()))
         return;
 
     // Nothing is offered while a game is being launched, and not while one is running in the

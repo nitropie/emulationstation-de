@@ -2728,6 +2728,12 @@ void GuiMenu::openQuitMenu()
             window->pushGui(new GuiMsgBox(
                 _("REALLY REBOOT?"), _("YES"),
                 [] {
+                    // Re-check at the confirmation boundary: the dialog may outlive
+                    // a session change (for example entering kiosk).
+                    if (!ProfileRbac::canPowerAction(ProfileRbac::current())) {
+                        LOG(LogWarning) << "Power actions are not available in this session";
+                        return;
+                    }
                     if (Utils::Platform::quitES(Utils::Platform::QuitMode::REBOOT) != 0) {
                         LOG(LogWarning) << "Couldn't reboot system";
                     }
@@ -2749,6 +2755,10 @@ void GuiMenu::openQuitMenu()
             window->pushGui(new GuiMsgBox(
                 _("REALLY POWER OFF?"), _("YES"),
                 [] {
+                    if (!ProfileRbac::canPowerAction(ProfileRbac::current())) {
+                        LOG(LogWarning) << "Power actions are not available in this session";
+                        return;
+                    }
                     if (Utils::Platform::quitES(Utils::Platform::QuitMode::POWEROFF) != 0) {
                         LOG(LogWarning) << "Couldn't power off system";
                     }
@@ -2771,6 +2781,10 @@ void GuiMenu::openQuitMenu()
             window->pushGui(new GuiMsgBox(
                 _("REALLY SUSPEND?"), _("YES"),
                 [this] {
+                    if (!ProfileRbac::canPowerAction(ProfileRbac::current())) {
+                        LOG(LogWarning) << "Power actions are not available in this session";
+                        return;
+                    }
                     LOG(LogInfo) << "Suspending system";
                     Scripting::fireEvent("suspend");
                     if (Utils::Platform::runSuspendCommand() != 0) {

@@ -1,6 +1,10 @@
 # The Guest session keeps browsing, favourites and volume; it gets no profile
 # surface, no network settings, no kiosk entry and no power menu.
 wait-text "Super Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 60
 key escape down
 key escape up
 wait-text "MAIN MENU" 120
@@ -16,4 +20,16 @@ assert-absent "UTILITIES"
 assert-absent "ENTER KIOSK MODE"
 assert-absent "QUIT"
 capture rbac-guest-menu
+
+# Select in a Guest session must not open the gamelist options: the menu is a
+# settings surface (sorting, filters, metadata and collection editing).
+key backspace down
+key backspace up
+wait-frames 30
+controller back down
+controller back up
+wait-frames 30
+assert-absent "EDIT THIS GAME'S METADATA"
+assert-absent "GAMELIST OPTIONS"
+capture guest-select-denied
 quit

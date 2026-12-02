@@ -5,6 +5,9 @@
 !CImg/*
 !glm
 !glm/*
+!libnsgif
+!libnsgif/*
+!libnsgif/**
 !lunasvg
 !lunasvg/*
 lunasvg/*.cmake

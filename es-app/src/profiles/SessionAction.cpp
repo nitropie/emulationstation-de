@@ -13,8 +13,10 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cmath>
 #include <filesystem>
 #include <random>
+#include <string>
 #include <system_error>
 #include <vector>
 
@@ -73,6 +75,87 @@ namespace
         }
         return value[14] == '4' &&
                (value[19] == '8' || value[19] == '9' || value[19] == 'a' || value[19] == 'b');
+    }
+
+    bool isScope(const std::string& scope)
+    {
+        return scope == "global_unprivileged" || scope == "global_privileged" ||
+               scope == "seed_defaults";
+    }
+
+    bool isSummary(const std::string& summary)
+    {
+        if (summary.empty() || summary.size() > 120)
+            return false;
+        for (const unsigned char character : summary) {
+            if (character < 0x20 || character == 0x7f)
+                return false;
+        }
+        return true;
+    }
+
+    bool isKey(const std::string& key)
+    {
+        if (key.empty() || key.size() > 128)
+            return false;
+        for (const unsigned char character : key) {
+            if (character < 0x20 || character == 0x7f)
+                return false;
+        }
+        return true;
+    }
+
+    bool isValue(const std::string& type, const std::string& value)
+    {
+        if (type == "bool")
+            return value == "true" || value == "false";
+        if (type == "int") {
+            std::size_t consumed {0};
+            try {
+                (void)std::stoll(value, &consumed);
+            }
+            catch (...) {
+                return false;
+            }
+            return consumed == value.size();
+        }
+        if (type == "float") {
+            std::size_t consumed {0};
+            try {
+                const double parsed {std::stod(value, &consumed)};
+                return consumed == value.size() && std::isfinite(parsed);
+            }
+            catch (...) {
+                return false;
+            }
+        }
+        if (type == "string") {
+            for (const unsigned char character : value) {
+                if (character < 0x20 || character == 0x7f)
+                    return false;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    bool isImmutableKey(const std::string& key)
+    {
+        return key == "ROMDirectory" || key == "MediaDirectory" ||
+               key == "SplashScreenProgressBarColor" || key == "ShowQuitMenu";
+    }
+
+    bool isPrivilegedKey(const std::string& key)
+    {
+        return key == "AllowGuestProfile" || key == "GuestRequirePasscode" ||
+               key == "GuestPasscodeHash" || key == "AllowSelfSignup" ||
+               key == "ShowChooserPowerMenu";
+    }
+
+    bool isPrivilegedBooleanKey(const std::string& key)
+    {
+        return key == "AllowGuestProfile" || key == "GuestRequirePasscode" ||
+               key == "AllowSelfSignup" || key == "ShowChooserPowerMenu";
     }
 
     std::string randomHex(const std::size_t bytes)
@@ -212,6 +295,10 @@ namespace SessionAction
                 return "set-passcode";
             case Kind::UpdateProfile:
                 return "update-profile";
+            case Kind::UpdateDeviceSettings:
+                return "update-device-settings";
+            case Kind::RollbackDeviceSettings:
+                return "rollback-device-settings";
             case Kind::DeleteUser:
                 return "delete-user";
             case Kind::Logout:
@@ -260,6 +347,10 @@ namespace SessionAction
             out += ",\"displayName\":";
             appendJsonString(out, request.displayName);
         }
+        if (!request.guestPasscode.empty()) {
+            out += ",\"guestPasscode\":";
+            appendJsonString(out, request.guestPasscode);
+        }
         if (request.hasClearPasscode) {
             out += ",\"clearPasscode\":";
             out += request.clearPasscode ? "true" : "false";
@@ -284,13 +375,48 @@ namespace SessionAction
         }
         out += ",\"schema\":";
         appendJsonString(out, sActionSchema);
+        if (!request.scope.empty()) {
+            out += ",\"scope\":";
+            appendJsonString(out, request.scope);
+        }
         out += ",\"sessionNonce\":";
         appendJsonString(out, nonce);
+        if (!request.settings.empty()) {
+            out += ",\"settings\":[";
+            for (std::size_t index {0}; index < request.settings.size(); ++index) {
+                if (index != 0)
+                    out += ",";
+                out += "{\"name\":";
+                appendJsonString(out, request.settings[index].name);
+                out += ",\"type\":";
+                appendJsonString(out, request.settings[index].type);
+                out += ",\"value\":";
+                appendJsonString(out, request.settings[index].value);
+                out += "}";
+            }
+            out += "]";
+        }
         out += ",\"sourceProfileId\":";
         appendJsonString(out, sourceId);
+        if (!request.summary.empty()) {
+            out += ",\"summary\":";
+            appendJsonString(out, request.summary);
+        }
         if (!request.targetUserId.empty()) {
             out += ",\"targetUserId\":";
             appendJsonString(out, request.targetUserId);
+        }
+        if (request.hasTargetRevision) {
+            out += ",\"targetRevisionId\":" + std::to_string(request.targetRevisionId);
+        }
+        if (!request.unsetKeys.empty()) {
+            out += ",\"unsetKeys\":[";
+            for (std::size_t index {0}; index < request.unsetKeys.size(); ++index) {
+                if (index != 0)
+                    out += ",";
+                appendJsonString(out, request.unsetKeys[index]);
+            }
+            out += "]";
         }
         out += ",\"version\":" + std::to_string(sActionVersion);
         out += "}\n";
@@ -308,6 +434,11 @@ namespace SessionAction
             }
             return true;
         };
+        const auto failField = [&error](const char* field) {
+            error = std::string {"the session request field "} + field +
+                    " is not valid for this action";
+            return false;
+        };
         const auto requireValue = [&error](const std::string& value, const char* field) {
             if (value.empty()) {
                 error = std::string {"the session request field "} + field + " is required";
@@ -315,6 +446,22 @@ namespace SessionAction
             }
             return true;
         };
+
+        if (request.kind != Kind::UpdateDeviceSettings &&
+            request.kind != Kind::RollbackDeviceSettings) {
+            if (!request.scope.empty())
+                return failField("scope");
+            if (!request.summary.empty())
+                return failField("summary");
+            if (!request.settings.empty())
+                return failField("settings");
+            if (!request.unsetKeys.empty())
+                return failField("unsetKeys");
+            if (!request.guestPasscode.empty())
+                return failField("guestPasscode");
+            if (request.hasTargetRevision)
+                return failField("targetRevisionId");
+        }
 
         switch (request.kind) {
             case Kind::SelectProfile:
@@ -393,6 +540,114 @@ namespace SessionAction
                     return false;
                 }
                 return requireEmpty(request.targetUserId, "targetUserId") &&
+                       requireEmpty(request.passcode, "passcode") &&
+                       requireEmpty(request.powerAction, "powerAction");
+            case Kind::UpdateDeviceSettings: {
+                if (!isScope(request.scope)) {
+                    error = "the session request scope is not a device settings scope";
+                    return false;
+                }
+                if (!isSummary(request.summary)) {
+                    error = "the session request summary must be 1..=120 characters";
+                    return false;
+                }
+                const bool hasSettings {!request.settings.empty()};
+                const bool hasUnset {!request.unsetKeys.empty()};
+                const bool hasGuest {!request.guestPasscode.empty()};
+                if (!hasSettings && !hasUnset && !hasGuest) {
+                    error = "the session request needs settings, unsetKeys or guestPasscode";
+                    return false;
+                }
+                if (hasGuest && request.scope != "global_privileged") {
+                    error = "the session request guestPasscode is only valid for "
+                            "global_privileged";
+                    return false;
+                }
+                if (!request.guestPasscode.empty() &&
+                    !PasscodeHash::isValidPasscode(request.guestPasscode)) {
+                    error = "the session request guestPasscode must be 6..=64 ASCII digits";
+                    return false;
+                }
+                for (const Request::Setting& setting : request.settings) {
+                    if (!isKey(setting.name) || !isValue(setting.type, setting.value)) {
+                        error = "the session request has an invalid setting";
+                        return false;
+                    }
+                    if (setting.name == "GuestPasscodeHash") {
+                        error = "the session request cannot carry GuestPasscodeHash; use "
+                                "guestPasscode";
+                        return false;
+                    }
+                    if (request.scope == "global_privileged") {
+                        if (!isPrivilegedBooleanKey(setting.name) || setting.type != "bool") {
+                            error = "the session request setting is not a writable privileged "
+                                    "key";
+                            return false;
+                        }
+                    }
+                    else if (isImmutableKey(setting.name)) {
+                        error = "the session request setting is an appliance invariant";
+                        return false;
+                    }
+                    else if (request.scope == "global_unprivileged" &&
+                             isPrivilegedKey(setting.name)) {
+                        error = "the session request setting is not valid for "
+                                "global_unprivileged";
+                        return false;
+                    }
+                }
+                for (const std::string& key : request.unsetKeys) {
+                    if (!isKey(key)) {
+                        error = "the session request has an invalid unsetKeys entry";
+                        return false;
+                    }
+                    if (request.scope == "global_privileged" && isPrivilegedKey(key)) {
+                        error = "the session request cannot unset a required privileged key";
+                        return false;
+                    }
+                    if (request.scope != "global_privileged" && isImmutableKey(key)) {
+                        error = "the session request cannot unset an appliance invariant";
+                        return false;
+                    }
+                    if (request.scope == "global_unprivileged" && isPrivilegedKey(key)) {
+                        error = "the session request cannot unset a privileged key from "
+                                "global_unprivileged";
+                        return false;
+                    }
+                    for (const Request::Setting& setting : request.settings) {
+                        if (setting.name == key) {
+                            error = "the session request both sets and unsets a setting";
+                            return false;
+                        }
+                    }
+                }
+                return requireEmpty(request.targetUserId, "targetUserId") &&
+                       requireEmpty(request.displayName, "displayName") &&
+                       requireEmpty(request.avatar, "avatar") &&
+                       requireEmpty(request.passcode, "passcode") &&
+                       requireEmpty(request.powerAction, "powerAction");
+            }
+            case Kind::RollbackDeviceSettings:
+                if (!isScope(request.scope)) {
+                    error = "the session request scope is not a device settings scope";
+                    return false;
+                }
+                if (!request.hasTargetRevision || request.targetRevisionId <= 0) {
+                    error = "the session request needs a positive targetRevisionId";
+                    return false;
+                }
+                if (!request.summary.empty() && !isSummary(request.summary)) {
+                    error = "the session request summary must be 1..=120 characters";
+                    return false;
+                }
+                if (!request.settings.empty() || !request.unsetKeys.empty() ||
+                    !request.guestPasscode.empty()) {
+                    error = "a rollback request carries no settings payload";
+                    return false;
+                }
+                return requireEmpty(request.targetUserId, "targetUserId") &&
+                       requireEmpty(request.displayName, "displayName") &&
+                       requireEmpty(request.avatar, "avatar") &&
                        requireEmpty(request.passcode, "passcode") &&
                        requireEmpty(request.powerAction, "powerAction");
             case Kind::DeleteUser:

@@ -1,0 +1,2 @@
+wait-text "First fixture game." 600
+quit

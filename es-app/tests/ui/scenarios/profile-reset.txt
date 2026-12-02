@@ -41,10 +41,10 @@ key down up
 wait-text "RESET PROFILE SETTINGS" 120
 key return down
 key return up
-wait-text "RESET EVERY UI SETTING TO THE NIX DEFAULTS?" 300
+wait-text "RESET EVERY UI SETTING TO THE DEVICE DEFAULTS?" 300
 key return down
 key return up
-wait-text "RESET TO NIX DEFAULTS" 300
+wait-text "RESET TO DEVICE DEFAULTS" 300
 capture profile-reset
 
 # Dismiss the result, return to NAME AND AVATAR and prove the metadata survived.

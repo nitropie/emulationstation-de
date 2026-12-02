@@ -887,6 +887,7 @@ SETTING_DEFAULTS = {
     "ThemeColorScheme": ("string", ""),
     "ThemeFontSize": ("string", ""),
     "ThemeVariant": ("string", ""),
+    "SeedProbe": ("string", ""),
 }
 
 # The command line keys the UI harness sets. They are ephemeral in profile mode, so they never
@@ -2267,7 +2268,7 @@ DEVICE_ADMIN_PASSCODE_HASH = (
 
 
 def seed_device_database(path, entries, seed_defaults, admin_id, guest_require_passcode=True,
-                         guest_passcode_hash=DEVICE_GUEST_PASSCODE_HASH):
+                         guest_passcode_hash=DEVICE_GUEST_PASSCODE_HASH, unprivileged=()):
     """Writes R/device.db with schema v1, the fixture users and the seeded scopes.
 
     The default profile is an admin (login required, passcode already set) and every other
@@ -2284,7 +2285,7 @@ def seed_device_database(path, entries, seed_defaults, admin_id, guest_require_p
         connection.execute("PRAGMA user_version = 1")
         connection.execute("BEGIN IMMEDIATE")
         scopes = {
-            "global_unprivileged": [],
+            "global_unprivileged": list(unprivileged),
             "global_privileged": [
                 {"name": "AllowGuestProfile", "type": "bool", "value": "true"},
                 {"name": "AllowSelfSignup", "type": "bool", "value": "true"},
@@ -2446,8 +2447,15 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
         if (not isinstance(entry, dict) or set(entry) != {"name", "type", "value"} or
                 not all(isinstance(entry[key], str) for key in entry)):
             fail(f"supervised.policy entry {entry!r} needs name, type and value strings")
+    scenario_seed = supervised.get("seed", [])
+    if not isinstance(scenario_seed, list):
+        fail("supervised.seed must be a list of {name,type,value} entries")
+    for entry in scenario_seed:
+        if (not isinstance(entry, dict) or set(entry) != {"name", "type", "value"} or
+                not all(isinstance(entry[key], str) for key in entry)):
+            fail(f"supervised.seed entry {entry!r} needs name, type and value strings")
     supervised_policy, supervised_seed = split_settings_entries(
-        supervised_settings, extra_policy=scenario_policy)
+        supervised_settings, extra_seed=scenario_seed, extra_policy=scenario_policy)
     # profile.json and es_settings.xml of every profile, plus the chooser's settings: the exact
     # files the session prepares before a spawn and the frontend must never touch.
     watch_profiles = []
@@ -2636,9 +2644,18 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
     guest_require = supervised.get("guestRequirePasscode", True)
     if not isinstance(guest_require, bool):
         fail("supervised.guestRequirePasscode must be a boolean")
+    unprivileged = supervised.get("globalUnprivileged", [])
+    if not isinstance(unprivileged, list):
+        fail("supervised.globalUnprivileged must be a list of settings")
+    for entry in unprivileged:
+        if (not isinstance(entry, dict) or set(entry) != {"name", "type", "value"} or
+                not all(isinstance(entry[field], str) and entry[field]
+                        for field in ("name", "type", "value"))):
+            fail("supervised.globalUnprivileged entries need name, type and value strings")
     seed_device_database(os.path.join(session_root, "device.db"), entries,
                          supervised_seed, default_id,
-                         guest_require_passcode=guest_require)
+                         guest_require_passcode=guest_require,
+                         unprivileged=unprivileged)
 
     command = [
         supervisor,
@@ -3296,6 +3313,141 @@ def check_profile_meta(staging, expected):
     return result
 
 
+def check_device_settings(staging, expect):
+    """Checks the supervisor-written device scopes, revisions and Guest hash."""
+    database = os.path.join(staging["sessionRoot"], "device.db")
+    result = {}
+    wanted = expect.get("deviceSettings", {})
+    if not isinstance(wanted, dict):
+        fail("supervised.expect.deviceSettings must be an object")
+    revisions = expect.get("deviceRevisions", {})
+    if not isinstance(revisions, dict):
+        fail("supervised.expect.deviceRevisions must be an object")
+    guest_digits = expect.get("guestPasscode")
+    if guest_digits is not None and not isinstance(guest_digits, str):
+        fail("supervised.expect.guestPasscode must be a digits string")
+    if wanted or revisions or guest_digits is not None:
+        connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
+        try:
+            for scope, entries in wanted.items():
+                if not isinstance(entries, dict):
+                    fail(f"deviceSettings[{scope!r}] must be an object")
+                for key, value in entries.items():
+                    row = connection.execute(
+                        "SELECT value_type, value_text FROM global_settings "
+                        "WHERE scope = ? AND key = ?", (scope, key)).fetchone()
+                    if row is None:
+                        fail(f"deviceSettings[{scope!r}][{key!r}] is missing")
+                    if isinstance(value, dict):
+                        if set(value) != {"type", "value"}:
+                            fail(f"deviceSettings[{scope!r}][{key!r}] needs type and value")
+                        actual = {"type": row[0], "value": row[1]}
+                        if actual != value:
+                            fail(f"deviceSettings[{scope!r}][{key!r}] is {actual}, "
+                                 f"expected {value}")
+                    elif value == "stored":
+                        if not row[1]:
+                            fail(f"deviceSettings[{scope!r}][{key!r}] is empty")
+                    elif row[1] != value:
+                        fail(f"deviceSettings[{scope!r}][{key!r}] is {row[1]!r}, "
+                             f"expected {value!r}")
+                result[scope] = entries
+            for scope, want in revisions.items():
+                if not isinstance(want, dict) or set(want) - {"count", "headSummary"}:
+                    fail(f"deviceRevisions[{scope!r}] needs count/headSummary")
+                count = connection.execute(
+                    "SELECT COUNT(*) FROM revisions WHERE scope = ?", (scope,)).fetchone()[0]
+                if "count" in want and count != want["count"]:
+                    fail(f"deviceRevisions[{scope!r}] count is {count}, expected {want['count']}")
+                if "headSummary" in want:
+                    row = connection.execute(
+                        "SELECT r.summary FROM scope_heads h JOIN revisions r "
+                        "ON r.id = h.revision_id WHERE h.scope = ?", (scope,)).fetchone()
+                    if row is None or row[0] != want["headSummary"]:
+                        fail(f"deviceRevisions[{scope!r}] head is {row}, expected "
+                             f"{want['headSummary']!r}")
+                result.setdefault("revisions", {})[scope] = count
+            if guest_digits is not None:
+                row = connection.execute(
+                    "SELECT value_text FROM global_settings "
+                    "WHERE scope = 'global_privileged' AND key = 'GuestPasscodeHash'").fetchone()
+                if row is None:
+                    fail("the Guest passcode hash is missing")
+                parts = row[0].split("$")
+                if len(parts) != 4:
+                    fail("the Guest passcode hash is malformed")
+                salt = base64.b64decode(parts[2], validate=True)
+                expected = base64.b64encode(
+                    hashlib.pbkdf2_hmac("sha256", guest_digits.encode("utf-8"), salt, 100000)).decode()
+                if parts[3] != expected:
+                    fail("the Guest passcode hash does not match the configured digits")
+                result["guestPasscode"] = "verified"
+        finally:
+            connection.close()
+    return result
+
+
+def check_profile_settings(staging, expected):
+    """Checks ui_settings rows in a permanent profile or the active Guest tree."""
+    if not expected:
+        return {}
+    if not isinstance(expected, dict):
+        fail("supervised.expect.profileSettings must be an object")
+    result = {}
+    for key, values in expected.items():
+        if not isinstance(values, dict):
+            fail(f"profileSettings[{key!r}] must be an object")
+        if key == "$guest":
+            path = os.path.join(staging["sessionRoot"], "guest", GUEST_PROFILE_ID,
+                               "profile.db")
+        else:
+            if key == "$signup":
+                profile_id = created_signup_id(staging)
+                if profile_id is None:
+                    fail("profileSettings names $signup but no signup profile exists")
+            else:
+                profile_id = staging["keys"].get(key)
+                if profile_id is None:
+                    fail(f"profileSettings names an undeclared profile {key!r}")
+            path = os.path.join(staging["profilesRoot"], profile_id, "profile.db")
+        if not os.path.isfile(path):
+            fail(f"profileSettings[{key!r}] has no profile.db at {path}")
+        connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            for name, want in values.items():
+                row = connection.execute(
+                    "SELECT value_type, value_text FROM ui_settings WHERE key = ?",
+                    (name,)).fetchone()
+                if isinstance(want, dict):
+                    if set(want) != {"type", "value"}:
+                        fail(f"profileSettings[{key!r}][{name!r}] needs type and value")
+                    if row is None or {"type": row[0], "value": row[1]} != want:
+                        fail(f"profileSettings[{key!r}][{name!r}] is {row}, expected {want}")
+                elif row is None or row[1] != want:
+                    fail(f"profileSettings[{key!r}][{name!r}] is {row}, expected {want!r}")
+        finally:
+            connection.close()
+        result[key] = values
+    return result
+
+
+def check_bundle_seed(staging, expected):
+    """Checks that every bundle profile carries the live seed default."""
+    if not expected:
+        return {}
+    if not isinstance(expected, dict):
+        fail("supervised.expect.bundleSeed must be an object")
+    path = staging.get("sessionBundlePath")
+    document = read_json_file(path, "profile-settings.json")
+    for entry in document.get("profiles", []):
+        seed = {row.get("name"): row.get("value") for row in entry.get("settingsSeed", [])}
+        for name, value in expected.items():
+            if seed.get(name) != value:
+                fail(f"bundle profile {entry.get('id')} seed {name!r} is "
+                     f"{seed.get(name)!r}, expected {value!r}")
+    return dict(expected)
+
+
 def check_profile_meta_revisions(staging, expected):
     """Asserts the committed profile_meta revision count per profile key."""
     if not expected:
@@ -3353,6 +3505,9 @@ def check_final(staging, expect, before_manifest, after_manifest):
     profile_meta = check_profile_meta(staging, expect.get("profileMeta", {}))
     profile_meta_revisions = check_profile_meta_revisions(
         staging, expect.get("profileMetaRevisions", {}))
+    device_settings = check_device_settings(staging, expect)
+    profile_settings = check_profile_settings(staging, expect.get("profileSettings", {}))
+    bundle_seed = check_bundle_seed(staging, expect.get("bundleSeed", {}))
 
     changes = manifest_changes(before_manifest, after_manifest)
     library_changes = [path for path in changes if path == "L" or path.startswith("L/")]
@@ -3471,6 +3626,9 @@ def check_final(staging, expect, before_manifest, after_manifest):
         "usersAbsent": users_absent,
         "profileMeta": profile_meta,
         "profileMetaRevisions": profile_meta_revisions,
+        "deviceSettings": device_settings,
+        "profileSettings": profile_settings,
+        "bundleSeed": bundle_seed,
         "changedByProfile": changed_by_profile,
         "libraryChanges": library_changes,
         "phase": state.get("phase"),

@@ -1,0 +1,28 @@
+wait-text "First fixture game." 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+key down down
+key down up
+key return down
+key return up
+wait-text "GLOBAL SETTINGS" 200
+key return down
+key return up
+wait-text "DisplayBrightness   60" 200
+capture device-updated
+key down down
+key down up
+key return down
+key return up
+wait-text "Change DisplayBrightness" 200
+wait-frames 10
+capture device-history
+key down down
+key down up
+key return down
+key return up
+wait-text "ROLL BACK THIS REVISION?" 200
+key return down
+key return up
+expect-exit

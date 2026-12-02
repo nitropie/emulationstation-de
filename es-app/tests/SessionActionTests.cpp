@@ -254,6 +254,88 @@ TEST_CASE(sessionActionValidatesThePerActionFields)
     EXPECT(!SessionAction::validate(request, error));
 }
 
+TEST_CASE(sessionActionBuildsDeviceSettingsRequests)
+{
+    SessionAction::Request update;
+    update.kind = SessionAction::Kind::UpdateDeviceSettings;
+    update.scope = "global_unprivileged";
+    update.summary = "Set brightness";
+    update.settings.push_back(
+        SessionAction::Request::Setting {"DisplayBrightness", "int", "50"});
+    EXPECT(SessionAction::buildRequest(update, sRequestId, sNonce, sUserA) ==
+           "{\"action\":\"update-device-settings\","
+           "\"requestId\":\"00112233445566778899aabbccddeeff\","
+           "\"schema\":\"nitropie.session-request\","
+           "\"scope\":\"global_unprivileged\","
+           "\"sessionNonce\":\"aaaabbbbccccddddeeeeffff00001111\","
+           "\"settings\":[{\"name\":\"DisplayBrightness\",\"type\":\"int\","
+           "\"value\":\"50\"}],"
+           "\"sourceProfileId\":\"11111111-1111-4111-8111-111111111111\","
+           "\"summary\":\"Set brightness\",\"version\":1}\n");
+
+    SessionAction::Request rollback;
+    rollback.kind = SessionAction::Kind::RollbackDeviceSettings;
+    rollback.scope = "global_privileged";
+    rollback.targetRevisionId = 7;
+    rollback.hasTargetRevision = true;
+    EXPECT(SessionAction::buildRequest(rollback, sRequestId, sNonce, sUserA) ==
+           "{\"action\":\"rollback-device-settings\","
+           "\"requestId\":\"00112233445566778899aabbccddeeff\","
+           "\"schema\":\"nitropie.session-request\","
+           "\"scope\":\"global_privileged\","
+           "\"sessionNonce\":\"aaaabbbbccccddddeeeeffff00001111\","
+           "\"sourceProfileId\":\"11111111-1111-4111-8111-111111111111\","
+           "\"targetRevisionId\":7,\"version\":1}\n");
+}
+
+TEST_CASE(sessionActionValidatesDeviceSettingsRequests)
+{
+    std::string error;
+    SessionAction::Request update;
+    update.kind = SessionAction::Kind::UpdateDeviceSettings;
+    EXPECT(!SessionAction::validate(update, error));
+    update.scope = "global_unprivileged";
+    update.summary = "Set";
+    EXPECT(!SessionAction::validate(update, error));
+    update.settings.push_back(
+        SessionAction::Request::Setting {"DisplayBrightness", "int", "50"});
+    EXPECT(SessionAction::validate(update, error));
+    update.settings[0].value = "not-an-int";
+    EXPECT(!SessionAction::validate(update, error));
+    update.settings[0].value = "50";
+    update.settings[0].name = "GuestPasscodeHash";
+    EXPECT(!SessionAction::validate(update, error));
+    update.settings[0].name = "ROMDirectory";
+    EXPECT(!SessionAction::validate(update, error));
+
+    update.settings.clear();
+    update.scope = "global_privileged";
+    update.guestPasscode = "654321";
+    EXPECT(SessionAction::validate(update, error));
+    update.guestPasscode = "12345";
+    EXPECT(!SessionAction::validate(update, error));
+    update.guestPasscode.clear();
+    update.scope = "seed_defaults";
+    update.guestPasscode = "654321";
+    EXPECT(!SessionAction::validate(update, error));
+
+    SessionAction::Request rollback;
+    rollback.kind = SessionAction::Kind::RollbackDeviceSettings;
+    rollback.scope = "global_privileged";
+    EXPECT(!SessionAction::validate(rollback, error));
+    rollback.targetRevisionId = 4;
+    rollback.hasTargetRevision = true;
+    EXPECT(SessionAction::validate(rollback, error));
+    rollback.settings.push_back(
+        SessionAction::Request::Setting {"AllowGuestProfile", "bool", "false"});
+    EXPECT(!SessionAction::validate(rollback, error));
+
+    SessionAction::Request logout = SessionAction::Request {};
+    logout.kind = SessionAction::Kind::Logout;
+    logout.scope = "global_unprivileged";
+    EXPECT(!SessionAction::validate(logout, error));
+}
+
 TEST_CASE(sessionActionBuildsTheFirstLoginAndLogoutRequests)
 {
     SessionAction::Request setPasscode;

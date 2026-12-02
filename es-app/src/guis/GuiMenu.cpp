@@ -13,7 +13,9 @@
 
 #include "guis/GuiHistory.h"
 
+#include "guis/GuiDeviceSettings.h"
 #include "guis/GuiProfileMenu.h"
+#include "profiles/DeviceSettingsStore.h"
 #include "profiles/ProfileMode.h"
 #include "profiles/ProfileSwitch.h"
 #include "profiles/ProfileSwitchUi.h"
@@ -166,6 +168,10 @@ GuiMenu::GuiMenu()
         addEntry(_("PROFILE"), mMenuColorPrimary, true,
                  [this] { mWindow->pushGui(new GuiProfileMenu()); });
     }
+
+    if (DeviceSettings::active() && ProfileRbac::canManageGlobalUnprivileged(rbac))
+        addEntry(_("DEVICE SETTINGS"), mMenuColorPrimary, true,
+                 [this] { mWindow->pushGui(new GuiDeviceSettings()); });
 
     if (ProfileRbac::canManageOwnSettings(rbac) && !ProfileMode::isMode())
         addEntry(_("SCRAPER"), mMenuColorPrimary, true, [this] { openScraperOptions(); });

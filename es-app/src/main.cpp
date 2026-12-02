@@ -41,6 +41,7 @@
 #include "views/ViewController.h"
 
 #include "profiles/ProfileChooserModel.h"
+#include "profiles/DeviceSettingsStore.h"
 #include "profiles/GuestExit.h"
 #include "profiles/KioskExit.h"
 #include "profiles/ProfileMode.h"
@@ -639,6 +640,7 @@ int main(int argc, char* argv[])
     // can inherit it.
     GuestExit::initialize();
     KioskExit::initialize();
+    DeviceSettings::initialize();
 
     // zp2.4c: a profile-mode child is fed by the runtime settings bundle and profile store, so
     // the startup read of <appdata>/settings/es_settings.xml is skipped. The chooser has no

@@ -92,7 +92,7 @@ void GuiProfileMenu::enterKiosk()
 void GuiProfileMenu::resetToSeed()
 {
     mWindow->pushGui(new GuiMsgBox(
-        _("RESET EVERY UI SETTING TO THE NIX DEFAULTS? SAVES AND PROFILE DETAILS ARE KEPT"),
+        _("RESET EVERY UI SETTING TO THE DEVICE DEFAULTS? SAVES AND PROFILE DETAILS ARE KEPT"),
         _("YES"), [this] { resetToSeedConfirmed(); }, _("NO"), nullptr));
 }
 
@@ -132,7 +132,7 @@ void GuiProfileMenu::resetToSeedConfirmed()
     refresh.invalidateBackground = []() { Window::getInstance()->invalidateCachedBackground(); };
     ProfileHistory::applyDirectEffects(refresh, effects);
 
-    mWindow->pushGui(new GuiMsgBox(_("RESET TO NIX DEFAULTS")));
+    mWindow->pushGui(new GuiMsgBox(_("RESET TO DEVICE DEFAULTS")));
 }
 
 void GuiProfileMenu::requestDelete()

@@ -1,0 +1,3 @@
+wait-text "First fixture game." 600
+capture seeded-guest
+quit

@@ -17,6 +17,7 @@
 
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace SessionAction
 {
@@ -30,6 +31,8 @@ namespace SessionAction
         // the frontend only names the action.
         SetPasscode,
         UpdateProfile,
+        UpdateDeviceSettings,
+        RollbackDeviceSettings,
         DeleteUser,
         Logout,
         Power
@@ -54,6 +57,19 @@ namespace SessionAction
         bool hasRequireForLogin {false};
         bool requireForKiosk {false};
         bool hasRequireForKiosk {false};
+        // update-device-settings / rollback-device-settings
+        std::string scope;
+        std::string summary;
+        struct Setting {
+            std::string name;
+            std::string type;
+            std::string value;
+        };
+        std::vector<Setting> settings;
+        std::vector<std::string> unsetKeys;
+        std::string guestPasscode;
+        long long targetRevisionId {0};
+        bool hasTargetRevision {false};
         // power: reboot, poweroff or suspend
         std::string powerAction;
     };

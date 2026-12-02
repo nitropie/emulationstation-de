@@ -1,0 +1,4 @@
+# After the verified Guest logout the chooser is back; the Guest tree is gone.
+wait-text "SELECT PROFILE" 300
+capture chooser-after-logout
+quit

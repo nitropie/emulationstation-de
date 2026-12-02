@@ -1,0 +1,64 @@
+# Guest Start menu: volume and LOGOUT only. LOGOUT verifies the configured
+# Konami passcode, rejects a wrong entry, warns, and only the confirmed warning
+# submits the logout.
+wait-text "First fixture game." 600
+key escape down
+key escape up
+wait-text "SYSTEM VOLUME" 200
+assert-text "LOGOUT"
+assert-absent "UI SETTINGS"
+assert-absent "WI-FI"
+assert-absent "BLUETOOTH"
+assert-absent "QUIT"
+capture guest-menu
+
+# Open LOGOUT and reject a wrong passcode in place.
+key down down
+key down up
+key return down
+key return up
+wait-text "ENTER PASSCODE" 200
+capture guest-prompt
+text "000000"
+wait-frames 3
+key return down
+key return up
+wait-text "WRONG PASSCODE" 200
+assert-text "ENTER PASSCODE"
+capture guest-wrong
+
+# The factory Konami passcode opens the wipe warning.
+text "1122343465"
+wait-frames 3
+key return down
+key return up
+wait-text "ALL GUEST PROGRESS AND SAVES WILL BE WIPED" 300
+capture guest-warning
+
+# Cancel preserves the session: the Guest menu is still open below the dialog.
+key backspace down
+key backspace up
+wait-frames 30
+key backspace down
+key backspace up
+wait-frames 30
+wait-text "First fixture game." 300
+capture guest-after-cancel
+
+# Confirm this time: LOGOUT, Konami, warning, CONTINUE.
+key escape down
+key escape up
+wait-text "SYSTEM VOLUME" 200
+key down down
+key down up
+key return down
+key return up
+wait-text "ENTER PASSCODE" 200
+text "1122343465"
+wait-frames 3
+key return down
+key return up
+wait-text "ALL GUEST PROGRESS AND SAVES WILL BE WIPED" 300
+key return down
+key return up
+expect-exit

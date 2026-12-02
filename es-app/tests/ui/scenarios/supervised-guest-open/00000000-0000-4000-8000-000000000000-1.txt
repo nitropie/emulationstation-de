@@ -1,0 +1,32 @@
+# With GuestRequirePasscode disabled, LOGOUT goes straight to the wipe warning.
+wait-text "First fixture game." 600
+key escape down
+key escape up
+wait-text "SYSTEM VOLUME" 200
+key down down
+key down up
+key return down
+key return up
+wait-text "ALL GUEST PROGRESS AND SAVES WILL BE WIPED" 300
+assert-absent "ENTER PASSCODE"
+capture guest-open-warning
+key backspace down
+key backspace up
+wait-frames 30
+key backspace down
+key backspace up
+wait-frames 30
+wait-text "First fixture game." 300
+capture guest-open-after-cancel
+
+key escape down
+key escape up
+wait-text "SYSTEM VOLUME" 200
+key down down
+key down up
+key return down
+key return up
+wait-text "ALL GUEST PROGRESS AND SAVES WILL BE WIPED" 300
+key return down
+key return up
+expect-exit

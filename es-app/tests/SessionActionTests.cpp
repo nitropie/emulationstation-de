@@ -180,10 +180,15 @@ TEST_CASE(sessionActionValidatesThePerActionFields)
     request.targetUserId = sUserA;
     EXPECT(!SessionAction::validate(request, error));
 
-    // logout carries no fields.
+    // logout carries no fields, except the Guest exit passcode.
     request = SessionAction::Request {};
     request.kind = SessionAction::Kind::Logout;
     EXPECT(SessionAction::validate(request, error));
+    request.passcode = "12345";
+    EXPECT(!SessionAction::validate(request, error));
+    request.passcode = "1122343465";
+    EXPECT(SessionAction::validate(request, error));
+    request.passcode.clear();
     request.displayName = "extra";
     EXPECT(!SessionAction::validate(request, error));
 }

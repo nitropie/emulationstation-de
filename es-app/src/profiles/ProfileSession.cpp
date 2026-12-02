@@ -12,6 +12,8 @@
 
 #include "rapidjson/document.h"
 
+#include <filesystem>
+
 #include <cstdlib>
 #include <set>
 
@@ -283,5 +285,40 @@ ProfileSession::Context ProfileSession::fromEnvironment(ProfileState::FileOperat
         return context;
     }
 
-    return fromCatalog(bytes, profileId);
+    Context resolved {fromCatalog(bytes, profileId)};
+    if (resolved.active()
+        || std::string {profileId} != ProfileSession::GUEST_PROFILE_ID) {
+        return resolved;
+    }
+
+    // Guest is not a catalog entry, so the catalog lookup above cannot resolve
+    // it. The launcher exported the Guest tree and its XDG roots; the metadata
+    // file follows the catalog convention (<profile root>/profile.json), and
+    // HOME is <profile root>/home.
+    const auto env = [](const char* name) -> std::string {
+        const char* value {std::getenv(name)};
+        return value != nullptr ? value : "";
+    };
+    const std::string home {env("HOME")};
+    const std::string appdata {env("ESDE_APPDATA_DIR")};
+    if (home.empty() || appdata.empty()) {
+        resolved.mError = "the Guest session has no HOME or appdata directory";
+        return resolved;
+    }
+
+    CatalogEntry entry;
+    entry.id = ProfileSession::GUEST_PROFILE_ID;
+    entry.home = home;
+    entry.appdata = appdata;
+    entry.metadata = (std::filesystem::path(home).parent_path() / "profile.json").string();
+    entry.saves = (std::filesystem::path(home) / "saves").string();
+    entry.xdgConfigHome = env("XDG_CONFIG_HOME");
+    entry.xdgDataHome = env("XDG_DATA_HOME");
+    entry.xdgStateHome = env("XDG_STATE_HOME");
+    entry.xdgCacheHome = env("XDG_CACHE_HOME");
+    entry.role = "guest";
+    resolved.mEntry = entry;
+    resolved.mActive = true;
+    resolved.mError.clear();
+    return resolved;
 }

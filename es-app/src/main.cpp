@@ -41,6 +41,7 @@
 #include "views/ViewController.h"
 
 #include "profiles/ProfileChooserModel.h"
+#include "profiles/GuestExit.h"
 #include "profiles/ProfileMode.h"
 #include "profiles/ProfileSwitch.h"
 #include "profiles/SessionAction.h"
@@ -633,6 +634,9 @@ int main(int argc, char* argv[])
     // Read the switch environment and set FD_CLOEXEC on the readiness pipe before anything can
     // spawn a process, so an emulator never inherits it.
     ProfileSwitch::initialize();
+    // Read the Guest exit gate once and drop the hash before any child process
+    // can inherit it.
+    GuestExit::initialize();
 
     // zp2.4c: a profile-mode child is fed by the runtime settings bundle and profile store, so
     // the startup read of <appdata>/settings/es_settings.xml is skipped. The chooser has no

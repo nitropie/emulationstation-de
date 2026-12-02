@@ -356,10 +356,16 @@ namespace SessionAction
                        requireEmpty(request.avatar, "avatar") &&
                        requireEmpty(request.powerAction, "powerAction");
             case Kind::Logout:
+                // Only the Guest exit carries a passcode; the supervisor
+                // decides whether it is required and verifies it.
+                if (!request.passcode.empty() &&
+                    !PasscodeHash::isValidPasscode(request.passcode)) {
+                    error = "the session request passcode must be 6..=64 ASCII digits";
+                    return false;
+                }
                 return requireEmpty(request.targetUserId, "targetUserId") &&
                        requireEmpty(request.displayName, "displayName") &&
                        requireEmpty(request.avatar, "avatar") &&
-                       requireEmpty(request.passcode, "passcode") &&
                        requireEmpty(request.powerAction, "powerAction");
             case Kind::Power:
                 if (request.powerAction != "reboot" && request.powerAction != "poweroff" &&

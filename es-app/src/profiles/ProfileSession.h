@@ -20,6 +20,11 @@
 
 namespace ProfileSession
 {
+    // The ephemeral Guest profile. It is never a catalog entry (the chooser
+    // renders it from allowGuestProfile), so the Guest child resolves it from
+    // the launcher environment instead.
+    constexpr const char* GUEST_PROFILE_ID {"00000000-0000-4000-8000-000000000000"};
+
     struct CatalogEntry {
         std::string id;
         std::string metadata;

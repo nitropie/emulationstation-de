@@ -34,6 +34,7 @@
 #include "guis/GuiApplicationUpdater.h"
 #include "guis/GuiGameImporter.h"
 #include "guis/GuiLaunchPresets.h"
+#include "guis/GuiGuestMenu.h"
 #include "guis/GuiKioskMenu.h"
 #include "guis/GuiMenu.h"
 #include "guis/GuiTextEditKeyboardPopup.h"
@@ -1438,6 +1439,8 @@ bool ViewController::input(InputConfig* config, Input input)
 
         if (ProfileRbac::isKiosk())
             mWindow->pushGui(new GuiKioskMenu());
+        else if (ProfileRbac::current().role == ProfileRbac::Role::Guest)
+            mWindow->pushGui(new GuiGuestMenu());
         else
             mWindow->pushGui(new GuiMenu());
         return true;

@@ -38,8 +38,11 @@ namespace
     public:
         EnvironmentGuard()
         {
-            remember("NITROPIE_PROFILE_CATALOG");
-            remember("NITROPIE_PROFILE_ID");
+            for (const char* name : {"NITROPIE_PROFILE_CATALOG", "NITROPIE_PROFILE_ID",
+                                     "HOME", "ESDE_APPDATA_DIR", "XDG_CONFIG_HOME",
+                                     "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"}) {
+                remember(name);
+            }
         }
 
         ~EnvironmentGuard()
@@ -165,6 +168,43 @@ TEST_CASE(partialEnvironmentIsReported)
         ProfileSession::fromEnvironment(ProfileState::systemFileOperations())};
     EXPECT(!context.active());
     EXPECT(context.error().find("incomplete") != std::string::npos);
+}
+
+TEST_CASE(guestSessionResolvesFromTheLauncherEnvironment)
+{
+    EnvironmentGuard guard;
+    const fs::path root {fs::temp_directory_path() / "es-de-guest-session-test"};
+    fs::remove_all(root);
+    fs::create_directories(root / "home" / "ES-DE");
+    const fs::path catalog {root / "catalog.json"};
+    {
+        std::ofstream file {catalog};
+        file << testData("catalog.json");
+    }
+
+    guard.set("NITROPIE_PROFILE_CATALOG", catalog.string());
+    guard.set("NITROPIE_PROFILE_ID", ProfileSession::GUEST_PROFILE_ID);
+    guard.set("HOME", (root / "home").string());
+    guard.set("ESDE_APPDATA_DIR", (root / "home" / "ES-DE").string());
+    guard.set("XDG_CONFIG_HOME", (root / "home" / ".config").string());
+    guard.set("XDG_DATA_HOME", (root / "home" / ".local" / "share").string());
+    guard.set("XDG_STATE_HOME", (root / "home" / ".local" / "state").string());
+    guard.set("XDG_CACHE_HOME", (root / "home" / ".cache").string());
+
+    const ProfileSession::Context context {
+        ProfileSession::fromEnvironment(ProfileState::systemFileOperations())};
+    EXPECT(context.active());
+    EXPECT(context.error().empty());
+    EXPECT(context.profileId() == ProfileSession::GUEST_PROFILE_ID);
+    EXPECT(context.metadataPath() == (root / "profile.json").string());
+    EXPECT(context.entry().home == (root / "home").string());
+    EXPECT(context.entry().appdata == (root / "home" / "ES-DE").string());
+    EXPECT(context.entry().saves == (root / "home" / "saves").string());
+    EXPECT(context.entry().role == "guest");
+    // The catalog's shared library and avatar manifest still apply.
+    EXPECT(context.catalog().profiles.size() == 2);
+    EXPECT(!context.avatarManifestPath().empty());
+    fs::remove_all(root);
 }
 
 TEST_CASE(environmentResolvesTheProfile)

@@ -1,0 +1,6 @@
+# Fresh Guest session after the wipe: no stale prompt or warning state.
+wait-text "First fixture game." 600
+assert-absent "ENTER PASSCODE"
+assert-absent "ALL GUEST PROGRESS AND SAVES WILL BE WIPED"
+capture guest-reentry
+quit

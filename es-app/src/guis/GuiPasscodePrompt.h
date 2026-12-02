@@ -41,12 +41,22 @@ public:
         // One entry, no verification: the chooser's login passcode.
         Collect,
         // Set and confirm, no hashing: the first-login passcode.
-        CollectNew
+        CollectNew,
+        // Verify against a stored hash and hand the verified digits to the
+        // caller (the Guest exit needs them for the warning's confirm step).
+        VerifyDigits
     };
 
     // Verifies the entry against an existing stored hash.
     GuiPasscodePrompt(std::string storedHash,
                       std::function<void()> onVerified,
+                      std::function<void()> onCancelled,
+                      bool cancelAllowed = true);
+
+    // Verifies the entry against an existing stored hash and then hands the
+    // verified digits to the caller.
+    GuiPasscodePrompt(std::string storedHash,
+                      CollectedCallback onVerifiedDigits,
                       std::function<void()> onCancelled,
                       bool cancelAllowed = true);
 

@@ -70,6 +70,9 @@ namespace ProfileSwitch
     // atomically and asks the platform layer to quit with the switch exit code; the supervisor
     // routes the "chooser" target back to the chooser.
     bool requestLogout(std::string& error);
+    // Guest exit: the verified digits ride on the logout action so the
+    // supervisor can verify them against the live database before the wipe.
+    bool requestLogout(const std::string& passcode, std::string& error);
     // Chooser mode: source "chooser", idle true, every flush group nothingToDo, no flush calls.
     bool requestSelection(const std::string& targetId, std::string& error);
 

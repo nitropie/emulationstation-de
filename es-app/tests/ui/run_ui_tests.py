@@ -69,6 +69,7 @@ CHOOSER_PROFILES = (
     ("broken", "33333333-3333-4333-8333-333333333333"),
 )
 CHOOSER_IDS = dict(CHOOSER_PROFILES)
+GUEST_PROFILE_ID = "00000000-0000-4000-8000-000000000000"
 CHOOSER_NOTICE_KINDS = ("start-failed", "switch-aborted", "switch-interrupted",
                         "session-recovered", "last-profile-unknown")
 REQUEST_ID_RE = re.compile(r'"requestId":"[0-9a-f]{32}"')
@@ -1929,6 +1930,8 @@ def resolve_profile_value(value, keys, what, staging=None):
         if admin_id is None:
             fail(f"{what}: the scenario expects a created admin but device.db has none")
         return admin_id
+    if value == "$guest":
+        return GUEST_PROFILE_ID
     if value == "$signup" and staging is not None:
         signup_id = created_signup_id(staging)
         if signup_id is None:
@@ -1980,7 +1983,10 @@ def expects_token(expect, token):
             return True
     if expect.get("lastProfile") == token:
         return True
-    return token in (expect.get("users") or {})
+    if token in (expect.get("users") or {}):
+        return True
+    guest = expect.get("guest")
+    return token == "$guest" and isinstance(guest, dict)
 
 
 MONITOR_SOURCE = '# zp2.14 proof: a per-child inotify monitor. No product code; the harness writes this file\n# into the run directory and starts one copy for every ES-DE child the session spawns.\nimport ctypes\nimport hashlib\nimport json\nimport os\nimport select\nimport struct\nimport sys\nimport time\n\nIN_ACCESS = 0x00000001\nIN_MODIFY = 0x00000002\nIN_ATTRIB = 0x00000004\nIN_CLOSE_WRITE = 0x00000008\nIN_OPEN = 0x00000020\nIN_MOVED_FROM = 0x00000040\nIN_MOVED_TO = 0x00000080\nIN_CREATE = 0x00000100\nIN_DELETE = 0x00000200\nIN_DELETE_SELF = 0x00000400\nIN_MOVE_SELF = 0x00000800\nIN_Q_OVERFLOW = 0x00004000\n\nFILE_MASK = (IN_ACCESS | IN_MODIFY | IN_ATTRIB | IN_CLOSE_WRITE | IN_OPEN |\n             IN_DELETE_SELF | IN_MOVE_SELF)\nDIR_MASK = IN_CREATE | IN_MOVED_TO | IN_MOVED_FROM | IN_DELETE | IN_DELETE_SELF\n\n\ndef snapshot(paths):\n    document = {}\n    for path in paths:\n        try:\n            info = os.stat(path)\n            with open(path, "rb") as handle:\n                digest = hashlib.sha256(handle.read()).hexdigest()\n            document[path] = {"exists": True, "sha256": digest, "inode": info.st_ino,\n                              "mtimeNs": info.st_mtime_ns, "size": info.st_size}\n        except FileNotFoundError:\n            document[path] = {"exists": False}\n    return document\n\n\ndef events(log, buffer, watched):\n    while len(buffer) >= 16:\n        wd, mask, _cookie, length = struct.unpack_from("iIII", buffer, 0)\n        name = buffer[16:16 + length].split(b"\\0")[0].decode("utf-8", "replace")\n        buffer = buffer[16 + length:]\n        if mask & IN_Q_OVERFLOW:\n            log.write("overflow %d\\n" % time.monotonic_ns())\n            continue\n        entry = watched.get(wd)\n        if entry is None:\n            continue\n        path, basename = entry\n        if name and name != basename:\n            continue\n        log.write("event %d %s 0x%x %s\\n" % (time.monotonic_ns(), path, mask, name))\n    return buffer\n\n\ndef main():\n    pid = int(sys.argv[1])\n    log_path = sys.argv[2]\n    pre_path = sys.argv[3]\n    write_fd = int(sys.argv[4])\n    with open(pre_path, encoding="utf-8") as handle:\n        pre = json.load(handle)\n\n    libc = ctypes.CDLL("libc.so.6", use_errno=True)\n    descriptor = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)\n    if descriptor < 0:\n        os.write(write_fd, b"-")\n        raise SystemExit(66)\n\n    watched = {}\n    for path in pre:\n        basename = os.path.basename(path)\n        watched[libc.inotify_add_watch(descriptor, os.fsencode(os.path.dirname(path)),\n                                       DIR_MASK)] = (path, basename)\n        if os.path.exists(path):\n            watched[libc.inotify_add_watch(descriptor, os.fsencode(path), FILE_MASK)] = (\n                path, basename)\n\n    # The child\'s exit is the boundary: pidfd_open wakes exactly when the process dies, so\n    # there is no poll interval in which the session\'s next prepare could be attributed to it.\n    pidfd = os.pidfd_open(pid)\n\n    log = open(log_path, "w", encoding="utf-8", buffering=1)\n    log.write("armed %d n=%d pid=%d\\n" % (time.monotonic_ns(), len(pre), pid))\n    for path in sorted(pre):\n        log.write("watch %s exists=%s\\n" % (path, pre[path].get("exists")))\n    os.write(write_fd, b"a")\n    os.close(write_fd)\n\n    poller = select.poll()\n    poller.register(descriptor, select.POLLIN)\n    poller.register(pidfd, select.POLLIN)\n    exited = False\n    while not exited:\n        for ready, _mask in poller.poll(1000):\n            if ready == descriptor:\n                try:\n                    buffer = os.read(descriptor, 65536)\n                except BlockingIOError:\n                    continue\n                events(log, buffer, watched)\n            elif ready == pidfd:\n                exited = True\n\n    # Drain what the kernel queued before the exit was reported.\n    while True:\n        try:\n            buffer = os.read(descriptor, 65536)\n        except BlockingIOError:\n            break\n        if not buffer:\n            break\n        events(log, buffer, watched)\n\n    log.write("exit %d\\n" % time.monotonic_ns())\n    log.write("post-exit %s\\n" % json.dumps(snapshot(pre.keys()), sort_keys=True))\n    log.write("done %d\\n" % time.monotonic_ns())\n    log.close()\n\n\nif __name__ == "__main__":\n    main()\n'
@@ -2260,7 +2266,8 @@ DEVICE_ADMIN_PASSCODE_HASH = (
 )
 
 
-def seed_device_database(path, entries, seed_defaults, admin_id):
+def seed_device_database(path, entries, seed_defaults, admin_id, guest_require_passcode=True,
+                         guest_passcode_hash=DEVICE_GUEST_PASSCODE_HASH):
     """Writes R/device.db with schema v1, the fixture users and the seeded scopes.
 
     The default profile is an admin (login required, passcode already set) and every other
@@ -2282,8 +2289,9 @@ def seed_device_database(path, entries, seed_defaults, admin_id):
                 {"name": "AllowGuestProfile", "type": "bool", "value": "true"},
                 {"name": "AllowSelfSignup", "type": "bool", "value": "true"},
                 {"name": "GuestPasscodeHash", "type": "string",
-                 "value": DEVICE_GUEST_PASSCODE_HASH},
-                {"name": "GuestRequirePasscode", "type": "bool", "value": "true"},
+                 "value": guest_passcode_hash},
+                {"name": "GuestRequirePasscode", "type": "bool",
+                 "value": "true" if guest_require_passcode else "false"},
                 {"name": "ShowChooserPowerMenu", "type": "bool", "value": "true"},
             ],
             "seed_defaults": seed_defaults,
@@ -2625,8 +2633,12 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
     }
     config_path = os.path.join(run_dir, "profile-config.json")
     write_canonical(config_path, config)
+    guest_require = supervised.get("guestRequirePasscode", True)
+    if not isinstance(guest_require, bool):
+        fail("supervised.guestRequirePasscode must be a boolean")
     seed_device_database(os.path.join(session_root, "device.db"), entries,
-                         supervised_seed, default_id)
+                         supervised_seed, default_id,
+                         guest_require_passcode=guest_require)
 
     command = [
         supervisor,
@@ -2988,6 +3000,23 @@ def check_touch_proof(staging, starts):
     return summary
 
 
+def check_guest_tree(staging, expected):
+    """Checks the ephemeral Guest tree after one supervisor phase."""
+    if expected is None:
+        return None
+    if not isinstance(expected, dict) or set(expected) - {"present", "profileDb"}:
+        fail("supervised.expect.guest may only carry present and profileDb")
+    root = os.path.join(staging["sessionRoot"], "guest", GUEST_PROFILE_ID)
+    present = os.path.isdir(root)
+    if "present" in expected and present != expected["present"]:
+        fail(f"the Guest tree presence is {present}, expected {expected['present']}")
+    database = os.path.isfile(os.path.join(root, "profile.db"))
+    if "profileDb" in expected and database != expected["profileDb"]:
+        fail(f"the Guest profile database presence is {database}, "
+             f"expected {expected['profileDb']}")
+    return {"present": present, "profileDb": database}
+
+
 def check_phase(staging, expect, result, ledger, seen_nonces):
     """Checks one supervisor invocation against its phase expectation.
 
@@ -3072,8 +3101,14 @@ def check_phase(staging, expect, result, ledger, seen_nonces):
         if wanted.get("fault") is not None and start.get("fault") != wanted.get("fault"):
             fail(f"the wrapper start {start} did not carry the injected "
                  f"{wanted.get('fault')!r} fault")
-        if start.get("home") != (staging["chooserHome"] if wanted.get("mode") == "chooser"
-                                 else os.path.join(staging["profilesRoot"], wanted_id, "home")):
+        if wanted.get("mode") == "chooser":
+            expected_home = staging["chooserHome"]
+        elif wanted_id == GUEST_PROFILE_ID:
+            expected_home = os.path.join(staging["sessionRoot"], "guest", GUEST_PROFILE_ID,
+                                         "home")
+        else:
+            expected_home = os.path.join(staging["profilesRoot"], wanted_id, "home")
+        if start.get("home") != expected_home:
             fail(f"the {wanted.get('mode')} start got HOME {start.get('home')!r}")
         if start.get("xdgRuntimeDir") != staging["runtimeDir"]:
             fail(f"the {wanted.get('mode')} start got XDG_RUNTIME_DIR "
@@ -3115,6 +3150,7 @@ def check_phase(staging, expect, result, ledger, seen_nonces):
                  f"{start.get('profileSettings')!r}, expected the session bundle "
                  f"{staging['sessionBundlePath']!r}")
     touch = check_touch_proof(staging, ledger)
+    guest = check_guest_tree(staging, expect.get("guest"))
 
     seen_nonces.extend(nonces)
     return {
@@ -3124,11 +3160,12 @@ def check_phase(staging, expect, result, ledger, seen_nonces):
         # must not see it as a difference, so the $admin token is kept.
         "starts": [{"mode": start["mode"],
                     "profileId": (wanted.get("profileId")
-                                  if wanted.get("profileId") in ("$admin", "$signup")
+                                  if wanted.get("profileId") in ("$admin", "$signup", "$guest")
                                   else start["profileId"]),
                     "script": start["script"], "fault": start.get("fault")}
                    for start, wanted in zip(ledger, starts)],
         "lockHeld": result["lockHeld"],
+        "guest": guest,
     }
 
 
@@ -3217,14 +3254,18 @@ def check_final(staging, expect, before_manifest, after_manifest):
     if state.get("phase") != expect.get("phase"):
         fail(f"session-state.json ended in phase {state.get('phase')!r}, expected "
              f"{expect.get('phase')!r}")
-    last = read_json_file(os.path.join(staging["sessionRoot"], "last-profile.json"),
-                          "last-profile.json")
-    if last.get("schema") != SUPERVISED_LAST_SCHEMA or last.get("version") != 1:
-        fail("last-profile.json has the wrong schema or version")
-    last_id = resolve_profile_value(expect.get("lastProfile"), keys, "expect.lastProfile",
-                                    staging)
-    if last.get("profileId") != last_id:
-        fail(f"last-profile.json committed {last.get('profileId')!r}, expected {last_id!r}")
+    last_path = os.path.join(staging["sessionRoot"], "last-profile.json")
+    if expect.get("lastProfile") is None and not os.path.exists(last_path):
+        last_profile_id = None
+    else:
+        last = read_json_file(last_path, "last-profile.json")
+        if last.get("schema") != SUPERVISED_LAST_SCHEMA or last.get("version") != 1:
+            fail("last-profile.json has the wrong schema or version")
+        last_id = resolve_profile_value(expect.get("lastProfile"), keys, "expect.lastProfile",
+                                        staging)
+        if last.get("profileId") != last_id:
+            fail(f"last-profile.json committed {last.get('profileId')!r}, expected {last_id!r}")
+        last_profile_id = last.get("profileId")
 
     profile_state = check_profile_state(staging, expect.get("profileState", {}))
     device_users = check_device_users(staging, expect.get("users", {}))
@@ -3334,8 +3375,8 @@ def check_final(staging, expect, before_manifest, after_manifest):
         "libraryChanges": library_changes,
         "phase": state.get("phase"),
         "lastProfile": (expect.get("lastProfile")
-                        if expect.get("lastProfile") in ("$admin", "$signup")
-                        else last.get("profileId")),
+                        if expect.get("lastProfile") in ("$admin", "$signup", "$guest")
+                        else last_profile_id),
         "requestAbsent": bool(expect.get("requestAbsent")),
     }
 

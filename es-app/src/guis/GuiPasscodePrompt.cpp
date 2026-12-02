@@ -72,6 +72,21 @@ GuiPasscodePrompt::GuiPasscodePrompt(SavedCallback onSaved,
     buildUi(_("SET PASSCODE"));
 }
 
+GuiPasscodePrompt::GuiPasscodePrompt(std::string storedHash,
+                                     CollectedCallback onVerifiedDigits,
+                                     std::function<void()> onCancelled,
+                                     const bool cancelAllowed)
+    : mRenderer {Renderer::getInstance()}
+    , mMode {Mode::VerifyDigits}
+    , mStoredHash {std::move(storedHash)}
+    , mOnCollected {std::move(onVerifiedDigits)}
+    , mOnCancelled {std::move(onCancelled)}
+    , mCancelAllowed {cancelAllowed}
+    , mEntry {false}
+{
+    buildUi(_("ENTER PASSCODE"));
+}
+
 GuiPasscodePrompt::GuiPasscodePrompt(Mode mode,
                                      CollectedCallback onCollected,
                                      std::function<void()> onCancelled,
@@ -148,7 +163,7 @@ void GuiPasscodePrompt::layoutRows()
 
 void GuiPasscodePrompt::refresh()
 {
-    if (mMode == Mode::Verify || mMode == Mode::Collect)
+    if (mMode == Mode::Verify || mMode == Mode::Collect || mMode == Mode::VerifyDigits)
         mTitle->setText(_("ENTER PASSCODE"));
     else if (mEntry.phase() == PasscodeEntry::Phase::Confirm)
         mTitle->setText(_("CONFIRM PASSCODE"));
@@ -187,6 +202,22 @@ void GuiPasscodePrompt::submit()
     if (mMode == Mode::Collect || mMode == Mode::CollectNew) {
         // The authority owns both checks: it verifies a login and hashes a
         // first-login passcode. The modal only hands over the digits.
+        CollectedCallback callback {mOnCollected};
+        const std::string digits {mEntry.digits()};
+        finish([callback, digits] {
+            if (callback)
+                callback(digits);
+        });
+        return;
+    }
+
+    if (mMode == Mode::VerifyDigits) {
+        if (!PasscodeHash::verify(mStoredHash, mEntry.digits())) {
+            mEntry.clearEntry();
+            mEntry.setStatus(PasscodeEntry::Status::Wrong);
+            refresh();
+            return;
+        }
         CollectedCallback callback {mOnCollected};
         const std::string digits {mEntry.digits()};
         finish([callback, digits] {

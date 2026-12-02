@@ -503,6 +503,11 @@ namespace ProfileSwitch
 
     bool requestLogout(std::string& error)
     {
+        return requestLogout(std::string(), error);
+    }
+
+    bool requestLogout(const std::string& passcode, std::string& error)
+    {
         if (!isEnabled()) {
             error = disabledReason();
             return false;
@@ -551,6 +556,7 @@ namespace ProfileSwitch
         // the request may be written at all; the supervisor owns the route.
         SessionAction::Request logout;
         logout.kind = SessionAction::Kind::Logout;
+        logout.passcode = passcode;
         const std::string requestId {sRequestIdOverride.empty() ? randomHex(16) :
                                                                     sRequestIdOverride};
         const std::string bytes {

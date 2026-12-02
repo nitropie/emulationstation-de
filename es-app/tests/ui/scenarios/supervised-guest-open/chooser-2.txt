@@ -1,0 +1,3 @@
+wait-text "SELECT PROFILE" 300
+capture chooser-after-logout
+quit

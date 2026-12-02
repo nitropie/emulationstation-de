@@ -857,6 +857,28 @@ def remove_tree(path):
     shutil.rmtree(path)
 
 
+def preserve_failure_tree(work_dir, name):
+    """Moves a failed worker's run tree aside before any later invocation can delete it.
+
+    A monitor log that lost the post-exit race is the primary evidence of the failure; keeping the
+    whole tree also preserves supervisor stderr, ledgers and scene captures. Nothing is retried or
+    resubmitted here.
+    """
+    source = os.path.join(work_dir, "parallel", name)
+    if not os.path.exists(source):
+        return
+    root = os.path.join(work_dir, "failures")
+    os.makedirs(root, exist_ok=True)
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    target = os.path.join(root, f"{stamp}-{name}")
+    suffix = 1
+    while os.path.exists(target):
+        target = os.path.join(root, f"{stamp}-{name}-{suffix}")
+        suffix += 1
+    shutil.move(source, target)
+    print(f"[ui-runner] kept failed scenario tree {target}")
+
+
 # The nine names modules/home/es-de/default.nix keeps out of the settings seed.
 POLICY_SETTING_NAMES = (
     "ROMDirectory",
@@ -1990,6 +2012,11 @@ def expects_token(expect, token):
     return token == "$guest" and isinstance(guest, dict)
 
 
+# The touch monitor is detached from the runner: the SIGKILLed wrapper leaves it reparented, so
+# its exit/post-exit lines land asynchronously after the supervisor returns. Wait for its terminal
+# marker before asserting the log, but never longer than this.
+MONITOR_COMPLETION_TIMEOUT = 10.0
+
 MONITOR_SOURCE = '# zp2.14 proof: a per-child inotify monitor. No product code; the harness writes this file\n# into the run directory and starts one copy for every ES-DE child the session spawns.\nimport ctypes\nimport hashlib\nimport json\nimport os\nimport select\nimport struct\nimport sys\nimport time\n\nIN_ACCESS = 0x00000001\nIN_MODIFY = 0x00000002\nIN_ATTRIB = 0x00000004\nIN_CLOSE_WRITE = 0x00000008\nIN_OPEN = 0x00000020\nIN_MOVED_FROM = 0x00000040\nIN_MOVED_TO = 0x00000080\nIN_CREATE = 0x00000100\nIN_DELETE = 0x00000200\nIN_DELETE_SELF = 0x00000400\nIN_MOVE_SELF = 0x00000800\nIN_Q_OVERFLOW = 0x00004000\n\nFILE_MASK = (IN_ACCESS | IN_MODIFY | IN_ATTRIB | IN_CLOSE_WRITE | IN_OPEN |\n             IN_DELETE_SELF | IN_MOVE_SELF)\nDIR_MASK = IN_CREATE | IN_MOVED_TO | IN_MOVED_FROM | IN_DELETE | IN_DELETE_SELF\n\n\ndef snapshot(paths):\n    document = {}\n    for path in paths:\n        try:\n            info = os.stat(path)\n            with open(path, "rb") as handle:\n                digest = hashlib.sha256(handle.read()).hexdigest()\n            document[path] = {"exists": True, "sha256": digest, "inode": info.st_ino,\n                              "mtimeNs": info.st_mtime_ns, "size": info.st_size}\n        except FileNotFoundError:\n            document[path] = {"exists": False}\n    return document\n\n\ndef events(log, buffer, watched):\n    while len(buffer) >= 16:\n        wd, mask, _cookie, length = struct.unpack_from("iIII", buffer, 0)\n        name = buffer[16:16 + length].split(b"\\0")[0].decode("utf-8", "replace")\n        buffer = buffer[16 + length:]\n        if mask & IN_Q_OVERFLOW:\n            log.write("overflow %d\\n" % time.monotonic_ns())\n            continue\n        entry = watched.get(wd)\n        if entry is None:\n            continue\n        path, basename = entry\n        if name and name != basename:\n            continue\n        log.write("event %d %s 0x%x %s\\n" % (time.monotonic_ns(), path, mask, name))\n    return buffer\n\n\ndef main():\n    pid = int(sys.argv[1])\n    log_path = sys.argv[2]\n    pre_path = sys.argv[3]\n    write_fd = int(sys.argv[4])\n    with open(pre_path, encoding="utf-8") as handle:\n        pre = json.load(handle)\n\n    libc = ctypes.CDLL("libc.so.6", use_errno=True)\n    descriptor = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)\n    if descriptor < 0:\n        os.write(write_fd, b"-")\n        raise SystemExit(66)\n\n    watched = {}\n    for path in pre:\n        basename = os.path.basename(path)\n        watched[libc.inotify_add_watch(descriptor, os.fsencode(os.path.dirname(path)),\n                                       DIR_MASK)] = (path, basename)\n        if os.path.exists(path):\n            watched[libc.inotify_add_watch(descriptor, os.fsencode(path), FILE_MASK)] = (\n                path, basename)\n\n    # The child\'s exit is the boundary: pidfd_open wakes exactly when the process dies, so\n    # there is no poll interval in which the session\'s next prepare could be attributed to it.\n    pidfd = os.pidfd_open(pid)\n\n    log = open(log_path, "w", encoding="utf-8", buffering=1)\n    log.write("armed %d n=%d pid=%d\\n" % (time.monotonic_ns(), len(pre), pid))\n    for path in sorted(pre):\n        log.write("watch %s exists=%s\\n" % (path, pre[path].get("exists")))\n    os.write(write_fd, b"a")\n    os.close(write_fd)\n\n    poller = select.poll()\n    poller.register(descriptor, select.POLLIN)\n    poller.register(pidfd, select.POLLIN)\n    exited = False\n    while not exited:\n        for ready, _mask in poller.poll(1000):\n            if ready == descriptor:\n                try:\n                    buffer = os.read(descriptor, 65536)\n                except BlockingIOError:\n                    continue\n                events(log, buffer, watched)\n            elif ready == pidfd:\n                exited = True\n\n    # Drain what the kernel queued before the exit was reported.\n    while True:\n        try:\n            buffer = os.read(descriptor, 65536)\n        except BlockingIOError:\n            break\n        if not buffer:\n            break\n        events(log, buffer, watched)\n\n    log.write("exit %d\\n" % time.monotonic_ns())\n    log.write("post-exit %s\\n" % json.dumps(snapshot(pre.keys()), sort_keys=True))\n    log.write("done %d\\n" % time.monotonic_ns())\n    log.close()\n\n\nif __name__ == "__main__":\n    main()\n'
 
 
@@ -2937,6 +2964,31 @@ def supervised_phases(supervised):
     return phases
 
 
+def monitor_finished(log_path):
+    try:
+        with open(log_path, encoding="utf-8", errors="replace") as handle:
+            return any(line.startswith("done ") for line in handle)
+    except FileNotFoundError:
+        return False
+
+
+def wait_for_monitor(log_path, mode, pid):
+    """Waits until the detached touch monitor has written its final marker.
+
+    The wrapper that arms the monitor dies by SIGKILL in a crash phase, so the monitor is
+    reparented and the runner never reaps it. Reading the log as soon as the supervisor returns is
+    the post-exit race that made supervised-crash-resume flap under parallel load: the file was
+    read after `armed` but before `exit`/`post-exit`.
+    """
+    deadline = time.time() + MONITOR_COMPLETION_TIMEOUT
+    while time.time() < deadline:
+        if monitor_finished(log_path):
+            return
+        time.sleep(0.02)
+    fail(f"the {mode} child {pid} monitor did not write its done marker; "
+         f"kept {log_path}")
+
+
 def check_touch_proof(staging, starts):
     """Asserts the per-child read/write proof of one phase and returns a summary.
 
@@ -2958,6 +3010,7 @@ def check_touch_proof(staging, starts):
             fail(f"the {start.get('mode')} child {pid} has no touch monitor log")
         if not os.path.isfile(pre_path):
             fail(f"the {start.get('mode')} child {pid} has no pre-spawn snapshot")
+        wait_for_monitor(log_path, start.get("mode"), pid)
         with open(pre_path, encoding="utf-8") as handle:
             pre = json.load(handle)
         if sorted(pre) != expected:
@@ -3893,6 +3946,8 @@ def run_worker(args, name):
     if args.supervisor:
         command += ["--supervisor", args.supervisor]
     completed = subprocess.run(command, capture_output=True, text=True)
+    if completed.returncode != 0:
+        preserve_failure_tree(args.work_dir, name)
     if completed.stdout:
         sys.stdout.write(completed.stdout)
     if completed.stderr:
@@ -3900,12 +3955,56 @@ def run_worker(args, name):
     return completed.returncode, completed.stdout
 
 
+# Measured supervised-scenario durations from the parallel suite (worker seconds, .8 tree).
+# Starting the longest first stops a 40 s journey from becoming the single-worker tail; unknown
+# supervised scenarios follow the known ones, and everything else keeps its name order.
+SUPERVISED_DURATION_ORDER = (
+    "supervised-device-settings-privileged",
+    "supervised-profile-security",
+    "supervised-device-settings-admin",
+    "supervised-device-settings-guest-passcode",
+    "supervised-profile-login-toggle",
+    "supervised-switch-roundtrip",
+    "supervised-profile-metadata",
+    "supervised-guest-exit",
+    "supervised-crash-resume",
+    "supervised-start-failure",
+    "supervised-profile-last-admin",
+    "supervised-kiosk-passcode",
+    "supervised-login-refused-retry",
+    "supervised-profile-admin-lock",
+    "supervised-guest-open",
+    "supervised-device-settings-user",
+    "supervised-policy-lock",
+    "supervised-first-login",
+    "supervised-profile-delete",
+    "supervised-signup-passcode",
+    "supervised-onboarding",
+    "supervised-phase1-migration",
+    "supervised-chooser-second",
+    "supervised-first-login-cancel",
+    "supervised-signup",
+    "supervised-migration-refusal",
+)
+
+
+def parallel_order(names):
+    """Orders the workers longest-supervised-first, then by name."""
+    rank = {name: index for index, name in enumerate(SUPERVISED_DURATION_ORDER)}
+    return sorted(names, key=lambda name: (
+        (0, rank[name]) if name in rank else
+        (1, name) if name.startswith("supervised-") else
+        (2, name)))
+
+
 def run_parallel(args, scenarios):
     """Runs chooser-boot first, wifi-* sequentially, and the rest on bounded workers."""
     ordered = ([name for name in scenarios if name == "chooser-boot"] +
                [name for name in scenarios if name != "chooser-boot"])
     sequential = [name for name in ordered if name.startswith("wifi-")]
-    parallel = [name for name in ordered if not name.startswith("wifi-")]
+    # chooser-boot already ran once as the baseline; it must not be submitted a second time.
+    parallel = parallel_order([name for name in ordered
+                               if not name.startswith("wifi-") and name != "chooser-boot"])
     results = {}
     failures = []
 

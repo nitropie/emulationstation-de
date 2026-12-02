@@ -3482,6 +3482,24 @@ def run_launch(binary, script, env, run_dir, timeout, expected_exit=0, ready_exp
     return captures, shutdown_commands
 
 
+def apply_scene_text_masks(captures, masks, label):
+    """Masks volatile scene text (for example a wall-clock revision time) before the
+    run-to-run comparison. The declared rules must match, so a mask cannot silently
+    become a no-op and hide a real difference."""
+    if not masks:
+        return
+    if not isinstance(masks, dict):
+        fail("sceneTextMasks must be an object of capture name -> mask list")
+    for scene, rules in sorted(masks.items()):
+        if scene not in captures:
+            fail(f"sceneTextMasks names an uncaptured scene {scene!r}")
+        if not isinstance(rules, list):
+            fail(f"sceneTextMasks[{scene!r}] must be a list")
+        text = "\n".join(captures[scene]["text"])
+        captures[scene]["text"] = apply_masks(
+            text, rules, f"{label} scene {scene}").split("\n")
+
+
 def apply_masks(text, masks, what):
     """Applies the masking rules of one declared file to a text.
 
@@ -3873,6 +3891,9 @@ def main():
                         captures, shutdown_commands = run_launch(
                             args.binary, script, env, run_dir, args.timeout, expected_exit,
                             ready_expected, nonce)
+                        apply_scene_text_masks(captures,
+                                               expectations.get("sceneTextMasks", {}),
+                                               name)
                         launch_captures.append(captures)
                         if expected_shutdown == "none":
                             if shutdown_commands:

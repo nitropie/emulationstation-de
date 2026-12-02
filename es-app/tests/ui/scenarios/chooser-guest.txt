@@ -1,0 +1,19 @@
+# AllowGuestProfile exposes the ephemeral Guest tile; AllowSelfSignup stays off,
+# so neither the signup wizard nor a catalog Guest entry may appear.
+wait-text "SELECT PROFILE" 300
+assert-text "chooser focus=0 entries=David|Dolly|Unresolved profile|GUEST"
+assert-absent "NEW PROFILE"
+capture chooser-guest
+
+# The Guest tile is the fourth entry; select it with real keyboard input.
+key right down
+key right up
+key right down
+key right up
+key right down
+key right up
+wait-text "chooser focus=3" 60
+capture chooser-guest-focus
+key return down
+key return up
+expect-exit

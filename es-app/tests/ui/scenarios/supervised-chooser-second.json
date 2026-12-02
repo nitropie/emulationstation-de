@@ -27,9 +27,9 @@
           "mode": "chooser"
         },
         {
-          "event": "switch-accepted",
+          "event": "action-accepted",
           "source": "chooser",
-          "target": "second"
+          "action": "select-profile"
         },
         {
           "event": "child-started",

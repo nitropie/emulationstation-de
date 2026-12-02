@@ -1,0 +1,156 @@
+# First boot driven entirely by a USB gamepad. The on-screen keyboard is the
+# real GuiTextEditKeyboardPopup: the popup opens with the name field focused,
+# the first Down enters the unshifted US grid at "1", and A types the focused
+# key. The path types "david", accepts with the OK key, picks the second
+# avatar, and enters the passcode with the ten-button digit mapping.
+wait-text "WELCOME" 300
+assert-text "onboarding purpose=onboarding step=welcome"
+# ShowChooserPowerMenu is off for this run: the wizard must not offer the
+# power bar that the keyboard scenario asserts when it is on.
+assert-absent "SHUTDOWN SYSTEM"
+assert-absent "REBOOT SYSTEM"
+assert-text "power=false"
+
+# A starts; A opens the on-screen keyboard.
+controller a down
+controller a up
+wait-text "onboarding step=name" 120
+controller a down
+controller a up
+wait-frames 5
+
+# Down enters the keyboard grid at "1"; navigate to "d" (row 2, column 2).
+controller down down
+controller down up
+controller down down
+controller down up
+controller down down
+controller down up
+controller right down
+controller right up
+controller right down
+controller right up
+controller a down
+controller a up
+# "a": left twice (d is column 2, a is column 0; a third left would
+# leave the grid and hand the focus back to the text field).
+controller left down
+controller left up
+controller left down
+controller left up
+controller a down
+controller a up
+# "v": down to the bottom row, right four times.
+controller down down
+controller down up
+controller right down
+controller right up
+controller right down
+controller right up
+controller right down
+controller right up
+controller right down
+controller right up
+controller a down
+controller a up
+# "i": up to the q row (through the a row), right three times.
+controller up down
+controller up up
+controller up down
+controller up up
+controller right down
+controller right up
+controller right down
+controller right up
+controller right down
+controller right up
+controller a down
+controller a up
+# "d": down to the a row, left five times.
+controller down down
+controller down up
+controller left down
+controller left up
+controller left down
+controller left up
+controller left down
+controller left up
+controller left down
+controller left up
+controller left down
+controller left up
+controller a down
+controller a up
+wait-frames 3
+
+# Accept: up to the q row, then right to the OK key.
+controller up down
+controller up up
+controller right down
+controller right up
+controller right down
+controller right up
+controller right down
+controller right up
+controller right down
+controller right up
+controller right down
+controller right up
+controller right down
+controller right up
+controller right down
+controller right up
+controller right down
+controller right up
+controller right down
+controller right up
+controller right down
+controller right up
+controller a down
+controller a up
+wait-text "onboarding step=avatar" 120
+assert-text "name=david avatar=dog"
+capture onboarding-name
+
+# Pick the second avatar (cat) and advance to the passcode.
+controller right down
+controller right up
+wait-text "avatarFocus=1" 120
+controller a down
+controller a up
+wait-text "onboarding step=passcode" 120
+capture onboarding-passcode
+
+# 1 2 3 4 5 6 = Up, Down, Left, Right, A, B.
+controller up down
+controller up up
+controller down down
+controller down up
+controller left down
+controller left up
+controller right down
+controller right up
+controller a down
+controller a up
+controller b down
+controller b up
+wait-frames 3
+controller start down
+controller start up
+wait-text "CONFIRM PASSCODE" 120
+controller up down
+controller up up
+controller down down
+controller down up
+controller left down
+controller left up
+controller right down
+controller right up
+controller a down
+controller a up
+controller b down
+controller b up
+wait-frames 3
+controller start down
+controller start up
+expect-exit

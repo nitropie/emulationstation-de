@@ -634,7 +634,8 @@ TEST_CASE(logoutRequestWritesForTheLastDeclaredProfile)
     const std::string request {readFile(fixture.root / "switch-request.json")};
     EXPECT(request.find("\"sourceProfileId\":\"" + std::string {sProfileA} + "\"") !=
            std::string::npos);
-    EXPECT(request.find("\"targetProfileId\":\"chooser\"") != std::string::npos);
+    EXPECT(request.find("\"action\":\"logout\"") != std::string::npos);
+    EXPECT(request.find("\"schema\":\"nitropie.session-request\"") != std::string::npos);
 
     clearSwitchEnvironment();
 }
@@ -714,7 +715,7 @@ TEST_CASE(logoutRequestRefusesAFailedFlushGroup)
     clearSwitchEnvironment();
 }
 
-TEST_CASE(logoutRequestWritesTheFlushReport)
+TEST_CASE(logoutRequestWritesTheActionAfterASuccessfulFlush)
 {
     ProfileFixture fixture {"success"};
     fixture.enter();
@@ -738,15 +739,14 @@ TEST_CASE(logoutRequestWritesTheFlushReport)
     EXPECT(error.empty());
     EXPECT(quits == 1);
 
-    const std::string expected {"{\"flush\":{\"collections\":\"nothingToDo\","
-                                "\"metadata\":\"nothingToDo\",\"overlays\":\"ok\","
-                                "\"settings\":\"ok\"},\"idle\":true,\"requestId\":\"" +
+    // The flush is still enforced before the request is written, but the wire
+    // form is the session action the supervisor consumes.
+    const std::string expected {"{\"action\":\"logout\",\"requestId\":\"" +
                                 std::string {sRequestId} +
-                                "\",\"schema\":\"nitropie.profile-switch-request\","
+                                "\",\"schema\":\"nitropie.session-request\","
                                 "\"sessionNonce\":\"" +
                                 std::string {sNonce} + "\",\"sourceProfileId\":\"" +
-                                std::string {sProfileA} +
-                                "\",\"targetProfileId\":\"chooser\",\"version\":1}\n"};
+                                std::string {sProfileA} + "\",\"version\":1}\n"};
     EXPECT(readFile(request) == expected);
 
     clearSwitchEnvironment();

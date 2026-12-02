@@ -1,0 +1,23 @@
+# The same login gate driven by a USB gamepad: the ten-button mapping types the
+# passcode (0 is L1) and Start submits the request.
+wait-text "SELECT PROFILE" 300
+capture chooser-login-entry
+controller a down
+controller a up
+wait-text "ENTER PASSCODE" 120
+controller leftshoulder down
+controller leftshoulder up
+controller leftshoulder down
+controller leftshoulder up
+controller leftshoulder down
+controller leftshoulder up
+controller leftshoulder down
+controller leftshoulder up
+controller leftshoulder down
+controller leftshoulder up
+controller leftshoulder down
+controller leftshoulder up
+wait-frames 3
+controller start down
+controller start up
+expect-exit

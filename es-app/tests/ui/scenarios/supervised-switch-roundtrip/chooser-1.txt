@@ -6,4 +6,10 @@ wait-text "chooser focus=0 entries=David|Second" 300
 capture chooser
 key return down
 key return up
+# The default profile is an admin: its login is gated at the chooser.
+wait-text "ENTER PASSCODE" 120
+text "000000"
+wait-frames 3
+key return down
+key return up
 expect-exit

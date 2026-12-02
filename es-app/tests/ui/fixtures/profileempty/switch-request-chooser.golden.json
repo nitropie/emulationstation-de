@@ -1,1 +1,1 @@
-{"flush":{"collections":"nothingToDo","metadata":"nothingToDo","overlays":"ok","settings":"ok"},"idle":true,"requestId":"<requestId>","schema":"nitropie.profile-switch-request","sessionNonce":"<nonce>","sourceProfileId":"bbb35f7a-a579-4721-8510-2f777c27225a","targetProfileId":"chooser","version":1}
+{"action":"logout","requestId":"<requestId>","schema":"nitropie.session-request","sessionNonce":"<nonce>","sourceProfileId":"bbb35f7a-a579-4721-8510-2f777c27225a","version":1}

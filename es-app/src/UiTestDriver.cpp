@@ -13,6 +13,7 @@
 #include "UiTestScript.h"
 #include "Window.h"
 #include "guis/GuiPasscodePrompt.h"
+#include "guis/GuiOnboarding.h"
 #include "guis/GuiProfile.h"
 #include "guis/GuiProfileChooser.h"
 #include "profiles/PasscodeHash.h"
@@ -113,6 +114,8 @@ namespace
             // the scenario assertions. Only the UI test driver reads it.
             if (auto* chooser = dynamic_cast<GuiProfileChooser*>(top))
                 sSceneText.push_back(chooser->sceneState());
+            if (auto* onboarding = dynamic_cast<GuiOnboarding*>(top))
+                sSceneText.push_back(onboarding->sceneState());
             // The PROFILE screen has the same need: a capture cannot assert that the history
             // row is below the avatar grid, and a screenshot hash would not say why.
             if (auto* profile = dynamic_cast<GuiProfile*>(top))

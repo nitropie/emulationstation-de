@@ -30,6 +30,9 @@
 #include "SystemStatus.h"
 #include "guis/GuiDetectDevice.h"
 #include "guis/GuiLaunchScreen.h"
+#include "guis/GuiMsgBox.h"
+#include "guis/GuiOnboarding.h"
+#include "guis/GuiPasscodePrompt.h"
 #include "guis/GuiProfileChooser.h"
 #include "utils/FileSystemUtil.h"
 #include "utils/LocalizationUtil.h"
@@ -40,6 +43,7 @@
 #include "profiles/ProfileChooserModel.h"
 #include "profiles/ProfileMode.h"
 #include "profiles/ProfileSwitch.h"
+#include "profiles/SessionAction.h"
 
 #include "UiTestDriver.h"
 
@@ -1163,11 +1167,19 @@ int main(int argc, char* argv[])
                 Settings::getInstance()->setBool("ShowChooserPowerMenu", true);
         }
 
-        ProfileChooser::Model chooser {ProfileChooser::Model::fromEnvironment()};
-        if (!chooser.isUsable()) {
-            LOG(LogError) << "The profile chooser is not usable: " << chooser.error();
+        const char* onboarding {std::getenv("NITROPIE_ONBOARDING")};
+        if (onboarding != nullptr && std::string {onboarding} == "1") {
+            // A device with no profile: the wizard has no catalog and gets the
+            // avatar manifest directly from the supervisor.
+            window->pushGui(new GuiOnboarding(GuiOnboarding::Purpose::Onboarding));
         }
-        window->pushGui(new GuiProfileChooser(std::move(chooser)));
+        else {
+            ProfileChooser::Model chooser {ProfileChooser::Model::fromEnvironment()};
+            if (!chooser.isUsable()) {
+                LOG(LogError) << "The profile chooser is not usable: " << chooser.error();
+            }
+            window->pushGui(new GuiProfileChooser(std::move(chooser)));
+        }
 
         // The normal application loop also sends the readiness acknowledgement after the first
         // completed frame, which is exactly the chooser contract.
@@ -1247,6 +1259,32 @@ int main(int argc, char* argv[])
 #endif
 
     window->pushGui(ViewController::getInstance());
+
+    // A profile that must set its passcode at first login gets the mandatory
+    // modal as soon as the profile starts, before the library is usable. The
+    // commit is the supervisor's self-only `set-passcode` action; cancel is a
+    // plain logout back to the chooser. Neither is decided locally.
+    const char* mustSetPassword {std::getenv("NITROPIE_MUST_SET_PASSWORD")};
+    if (mustSetPassword != nullptr && std::string {mustSetPassword} == "1") {
+        window->pushGui(new GuiPasscodePrompt(
+            GuiPasscodePrompt::Mode::CollectNew,
+            [](const std::string& passcode) {
+                SessionAction::Request request;
+                request.kind = SessionAction::Kind::SetPasscode;
+                request.passcode = passcode;
+                std::string error;
+                if (!SessionAction::publish(request, error))
+                    Window::getInstance()->pushGui(new GuiMsgBox(error));
+            },
+            [] {
+                SessionAction::Request request;
+                request.kind = SessionAction::Kind::Logout;
+                std::string error;
+                if (!SessionAction::publish(request, error))
+                    Window::getInstance()->pushGui(new GuiMsgBox(error));
+            },
+            true));
+    }
 
     if (Settings::getInstance()->getBool("SplashScreen"))
         window->renderSplashScreen(Window::SplashScreenState::SCANNING, 0.0f);

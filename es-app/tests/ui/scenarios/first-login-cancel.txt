@@ -1,0 +1,7 @@
+# Cancelling the mandatory first-login modal is a plain logout: the supervisor
+# routes back to the chooser and no passcode is written.
+wait-text "SET PASSCODE" 600
+capture first-login-prompt
+key escape down
+key escape up
+expect-exit

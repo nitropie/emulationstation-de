@@ -36,9 +36,9 @@
           "mode": "chooser"
         },
         {
-          "event": "switch-accepted",
+          "event": "action-accepted",
           "source": "chooser",
-          "target": "david"
+          "action": "select-profile"
         },
         {
           "event": "child-started",
@@ -51,9 +51,9 @@
           "profileId": "david"
         },
         {
-          "event": "switch-accepted",
+          "event": "action-accepted",
           "source": "david",
-          "target": "chooser"
+          "action": "logout"
         },
         {
           "event": "child-started",
@@ -64,9 +64,9 @@
           "mode": "chooser"
         },
         {
-          "event": "switch-accepted",
+          "event": "action-accepted",
           "source": "chooser",
-          "target": "second"
+          "action": "select-profile"
         },
         {
           "event": "child-started",
@@ -90,9 +90,9 @@
           "mode": "chooser"
         },
         {
-          "event": "switch-accepted",
+          "event": "action-accepted",
           "source": "chooser",
-          "target": "david"
+          "action": "select-profile"
         },
         {
           "event": "child-started",

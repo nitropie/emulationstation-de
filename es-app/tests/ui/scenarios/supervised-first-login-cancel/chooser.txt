@@ -1,0 +1,5 @@
+wait-text "SELECT PROFILE" 300
+assert-text "chooser focus=0 entries=David|Second|GUEST|NEW PROFILE"
+key return down
+key return up
+expect-exit

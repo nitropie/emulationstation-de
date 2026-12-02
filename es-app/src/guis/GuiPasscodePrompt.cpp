@@ -56,35 +56,7 @@ GuiPasscodePrompt::GuiPasscodePrompt(std::string storedHash,
     , mCancelAllowed {cancelAllowed}
     , mEntry {false}
 {
-    mTitle = std::make_shared<TextComponent>(_("ENTER PASSCODE"), Font::get(FONT_SIZE_LARGE),
-                                             mMenuColorPrimary, ALIGN_CENTER, ALIGN_CENTER);
-    mMask = std::make_shared<TextComponent>("", Font::get(FONT_SIZE_LARGE), mMenuColorPrimary,
-                                            ALIGN_CENTER, ALIGN_CENTER);
-    mStatus = std::make_shared<TextComponent>("", Font::get(FONT_SIZE_SMALL), sErrorColor,
-                                              ALIGN_CENTER, ALIGN_CENTER);
-    mLegendFirst = std::make_shared<TextComponent>(PasscodeInput::legendLine(0),
-                                                   Font::get(FONT_SIZE_SMALL), sMutedColor,
-                                                   ALIGN_CENTER, ALIGN_CENTER);
-    mLegendSecond = std::make_shared<TextComponent>(PasscodeInput::legendLine(1),
-                                                    Font::get(FONT_SIZE_SMALL), sMutedColor,
-                                                    ALIGN_CENTER, ALIGN_CENTER);
-    mHint = std::make_shared<TextComponent>(
-        mCancelAllowed ? _("START/ENTER SUBMIT   SELECT/BACKSPACE DELETE   L2/ESCAPE CANCEL") :
-                         _("START/ENTER SUBMIT   SELECT/BACKSPACE DELETE"),
-        Font::get(FONT_SIZE_SMALL), sHintColor, ALIGN_CENTER, ALIGN_CENTER);
-
-    addChild(&mBackground);
-    addChild(mTitle.get());
-    addChild(mMask.get());
-    addChild(mStatus.get());
-    addChild(mLegendFirst.get());
-    addChild(mLegendSecond.get());
-    addChild(mHint.get());
-
-    calculateSize();
-    setPosition((mRenderer->getScreenWidth() - mSize.x) / 2.0f,
-                (mRenderer->getScreenHeight() - mSize.y) / 2.0f);
-    refresh();
+    buildUi(_("ENTER PASSCODE"));
 }
 
 GuiPasscodePrompt::GuiPasscodePrompt(SavedCallback onSaved,
@@ -97,7 +69,26 @@ GuiPasscodePrompt::GuiPasscodePrompt(SavedCallback onSaved,
     , mCancelAllowed {cancelAllowed}
     , mEntry {true}
 {
-    mTitle = std::make_shared<TextComponent>(_("SET PASSCODE"), Font::get(FONT_SIZE_LARGE),
+    buildUi(_("SET PASSCODE"));
+}
+
+GuiPasscodePrompt::GuiPasscodePrompt(Mode mode,
+                                     CollectedCallback onCollected,
+                                     std::function<void()> onCancelled,
+                                     const bool cancelAllowed)
+    : mRenderer {Renderer::getInstance()}
+    , mMode {mode}
+    , mOnCollected {std::move(onCollected)}
+    , mOnCancelled {std::move(onCancelled)}
+    , mCancelAllowed {cancelAllowed}
+    , mEntry {mode == Mode::CollectNew}
+{
+    buildUi(mode == Mode::CollectNew ? _("SET PASSCODE") : _("ENTER PASSCODE"));
+}
+
+void GuiPasscodePrompt::buildUi(const std::string& title)
+{
+    mTitle = std::make_shared<TextComponent>(title, Font::get(FONT_SIZE_LARGE),
                                              mMenuColorPrimary, ALIGN_CENTER, ALIGN_CENTER);
     mMask = std::make_shared<TextComponent>("", Font::get(FONT_SIZE_LARGE), mMenuColorPrimary,
                                             ALIGN_CENTER, ALIGN_CENTER);
@@ -157,7 +148,7 @@ void GuiPasscodePrompt::layoutRows()
 
 void GuiPasscodePrompt::refresh()
 {
-    if (mMode == Mode::Verify)
+    if (mMode == Mode::Verify || mMode == Mode::Collect)
         mTitle->setText(_("ENTER PASSCODE"));
     else if (mEntry.phase() == PasscodeEntry::Phase::Confirm)
         mTitle->setText(_("CONFIRM PASSCODE"));
@@ -191,6 +182,18 @@ void GuiPasscodePrompt::submit()
             return;
         case PasscodeEntry::Submit::Complete:
             break;
+    }
+
+    if (mMode == Mode::Collect || mMode == Mode::CollectNew) {
+        // The authority owns both checks: it verifies a login and hashes a
+        // first-login passcode. The modal only hands over the digits.
+        CollectedCallback callback {mOnCollected};
+        const std::string digits {mEntry.digits()};
+        finish([callback, digits] {
+            if (callback)
+                callback(digits);
+        });
+        return;
     }
 
     if (mMode == Mode::Verify) {

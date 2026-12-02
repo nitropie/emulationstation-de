@@ -42,9 +42,9 @@
             "mode": "chooser"
           },
           {
-            "event": "switch-accepted",
+            "event": "action-accepted",
             "source": "chooser",
-            "target": "david"
+            "action": "select-profile"
           },
           {
             "event": "child-started",
@@ -117,7 +117,7 @@
           "david": [
             "home/ES-DE/collections",
             "home/ES-DE/controllers",
-                "home/ES-DE/gamelists",
+            "home/ES-DE/gamelists",
             "home/ES-DE/logs",
             "home/ES-DE/logs/es_log.txt",
             "home/ES-DE/logs/es_log.txt.bak",
@@ -125,7 +125,7 @@
             "home/ES-DE/screensavers",
             "home/ES-DE/screensavers/custom_slideshow",
             "home/ES-DE/scripts",
-              "home/ES-DE/themes"
+            "home/ES-DE/themes"
           ],
           "second": []
         }

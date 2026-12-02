@@ -23,7 +23,17 @@ namespace ProfileChooser
     // Shown for a profile whose metadata file is missing, corrupt, too new or names another id.
     constexpr const char* PLACEHOLDER_NAME {"Unresolved profile"};
 
+    // A permanent user, the ephemeral Guest session, or the self-signup wizard.
+    // Guest and New Profile are rendered from the catalog's feature toggles and
+    // submitted as select-guest / create-user; they are never catalog entries.
+    enum class Kind {
+        Profile,
+        Guest,
+        NewProfile
+    };
+
     struct Entry {
+        Kind kind {Kind::Profile};
         std::string id;
         // Read-only from M; the placeholder above when the file is unresolved.
         std::string displayName;
@@ -37,6 +47,10 @@ namespace ProfileChooser
         std::string problem;
         bool isDefault {false};
         bool isLast {false};
+        // The supervisor's authoritative login facts, from the catalog.
+        std::string role {"user"};
+        bool passcodeRequired {false};
+        bool mustSetPassword {false};
     };
 
     struct Notice {

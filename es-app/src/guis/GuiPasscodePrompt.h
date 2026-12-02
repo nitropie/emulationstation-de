@@ -5,9 +5,12 @@
 //
 //  The unified ten-button passcode modal. Verify mode checks a passcode
 //  against a stored hash; set mode asks for the passcode twice and hands the
-//  formatted hash to the caller. The display is masked, the legend shows the
-//  ten gamepad buttons, Start/Enter submits, Select/Backspace deletes and
-//  L2/Escape cancels where the caller allows it.
+//  formatted hash to the caller. The two collection modes never verify or hash
+//  locally: the login entry (Collect) hands the digits to the supervisor's
+//  login authority, and the first-login entry (CollectNew) sets and confirms
+//  them so the supervisor can commit them. The display is masked, the legend
+//  shows the ten gamepad buttons, Start/Enter submits, Select/Backspace deletes
+//  and L2/Escape cancels where the caller allows it.
 //
 
 #ifndef ES_APP_GUIS_GUI_PASSCODE_PROMPT_H
@@ -28,6 +31,18 @@ class GuiPasscodePrompt : public GuiComponent
 {
 public:
     using SavedCallback = std::function<void(const std::string& storedHash)>;
+    // Collection modes hand the plain digits to the authority. The supervisor
+    // owns verification and hashing; nothing is compared locally.
+    using CollectedCallback = std::function<void(const std::string& passcode)>;
+
+    enum class Mode {
+        Verify,
+        Set,
+        // One entry, no verification: the chooser's login passcode.
+        Collect,
+        // Set and confirm, no hashing: the first-login passcode.
+        CollectNew
+    };
 
     // Verifies the entry against an existing stored hash.
     GuiPasscodePrompt(std::string storedHash,
@@ -40,16 +55,19 @@ public:
                       std::function<void()> onCancelled,
                       bool cancelAllowed = true);
 
+    // Collect and hand the plain digits to the caller. The mode has to be named
+    // explicitly because both callbacks share one signature.
+    GuiPasscodePrompt(Mode mode,
+                      CollectedCallback onCollected,
+                      std::function<void()> onCancelled,
+                      bool cancelAllowed = true);
+
     bool input(InputConfig* config, Input input) override;
     void textInput(const std::string& text, bool pasting = false) override;
     void onSizeChanged() override;
 
 private:
-    enum class Mode {
-        Verify,
-        Set
-    };
-
+    void buildUi(const std::string& title);
     void calculateSize();
     void layoutRows();
     void refresh();
@@ -63,6 +81,7 @@ private:
     Mode mMode {Mode::Verify};
     std::string mStoredHash;
     std::function<void()> mOnVerified;
+    CollectedCallback mOnCollected;
     SavedCallback mOnSaved;
     std::function<void()> mOnCancelled;
     bool mCancelAllowed {true};

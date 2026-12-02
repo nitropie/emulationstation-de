@@ -349,3 +349,87 @@ TEST_CASE(chooserNeverWritesAndSurvivesAFifo)
     EXPECT(survived.highlight() == 0);
     EXPECT(logs.size() == 1);
 }
+
+namespace
+{
+    std::string withLoginFacts(const std::string& entry,
+                               const std::string& role,
+                               const bool passcodeRequired,
+                               const bool mustSetPassword)
+    {
+        return entry.substr(0, entry.size() - 1) + ",\"role\":\"" + role +
+               "\",\"passcodeRequired\":" + (passcodeRequired ? "true" : "false") +
+               ",\"mustSetPassword\":" + (mustSetPassword ? "true" : "false") + "}";
+    }
+} // namespace
+
+TEST_CASE(chooserRendersGuestAndSignupFromTheCatalogToggles)
+{
+    Fixture fixture {"toggles"};
+    const std::string catalog {
+        "{\"version\":1,\"allowGuestProfile\":true,\"allowSelfSignup\":true,\"default\":\"" +
+        std::string {sA} + "\",\"libraryRoot\":\"" + fixture.root.string() +
+        "/library\",\"avatarManifest\":\"" + (fixture.root / "avatars.json").string() +
+        "\",\"profiles\":[" + withLoginFacts(fixture.entry(sA, "a.json"), "admin", false, true) +
+        "," + withLoginFacts(fixture.entry(sB, "b.json"), "user", true, false) + "]}\n"};
+    writeFile(fixture.root / "catalog-flags.json", catalog);
+    std::string bytes;
+    ProfileState::systemFileOperations().readFile((fixture.root / "catalog-flags.json").string(),
+                                                  bytes);
+    ProfileSession::Catalog parsed;
+    std::string error;
+    EXPECT(ProfileSession::readCatalog(bytes, parsed, error));
+    EXPECT(error.empty());
+    EXPECT(parsed.allowGuestProfile && parsed.allowSelfSignup);
+    EXPECT(parsed.profiles[0].role == "admin");
+    EXPECT(!parsed.profiles[0].passcodeRequired);
+    EXPECT(parsed.profiles[0].mustSetPassword);
+    EXPECT(parsed.profiles[1].passcodeRequired);
+
+    ProfileChooser::Model model {ProfileChooser::Model::load(
+        parsed, fixture.session().string(), "", ProfileState::systemFileOperations())};
+    EXPECT(model.isUsable());
+    EXPECT(model.entries().size() == 4);
+    EXPECT(model.entries()[0].kind == ProfileChooser::Kind::Profile);
+    EXPECT(model.entries()[0].mustSetPassword);
+    EXPECT(model.entries()[1].kind == ProfileChooser::Kind::Profile);
+    EXPECT(model.entries()[1].passcodeRequired);
+
+    const ProfileChooser::Entry& guest {model.entries()[2]};
+    EXPECT(guest.kind == ProfileChooser::Kind::Guest);
+    EXPECT(guest.displayName == "GUEST");
+    EXPECT(guest.resolved && guest.id.empty());
+
+    const ProfileChooser::Entry& signup {model.entries()[3]};
+    EXPECT(signup.kind == ProfileChooser::Kind::NewProfile);
+    EXPECT(signup.displayName == "NEW PROFILE");
+    EXPECT(signup.resolved && signup.id.empty());
+}
+
+TEST_CASE(chooserCatalogRejectsInvalidLoginFacts)
+{
+    Fixture fixture {"invalid-facts"};
+    const std::string profile {fixture.entry(sA, "a.json")};
+    const auto catalog = [&](const std::string& facts, const std::string& flags) {
+        return "{\"version\":1," + flags + "\"default\":\"" + std::string {sA} +
+               "\",\"libraryRoot\":\"" + fixture.root.string() +
+               "/library\",\"avatarManifest\":\"" + (fixture.root / "avatars.json").string() +
+               "\",\"profiles\":[" + facts + "]}\n";
+    };
+    const auto rejects = [&](const std::string& facts, const std::string& flags) {
+        std::string bytes {catalog(facts, flags)};
+        ProfileSession::Catalog parsed;
+        std::string error;
+        return !ProfileSession::readCatalog(bytes, parsed, error) && !error.empty();
+    };
+
+    // A first-login profile is launched, not gated; both facts at once is a
+    // contradiction the chooser refuses to guess about.
+    EXPECT(rejects(withLoginFacts(profile, "user", true, true), ""));
+    // Guest is never a catalog entry.
+    EXPECT(rejects(withLoginFacts(profile, "guest", false, false), ""));
+    // A malformed field is an error, never a silent default.
+    EXPECT(rejects(profile + "", "\"allowSelfSignup\":\"yes\","));
+    EXPECT(rejects(withLoginFacts(profile, "user", false, false) + "",
+                   "\"allowGuestProfile\":1,"));
+}

@@ -1,0 +1,15 @@
+# First login: the mandatory modal is on top. The self-only set-passcode action
+# is committed by the supervisor; the frontend never hashes or stores it.
+wait-text "SET PASSCODE" 600
+assert-absent "First fixture game."
+capture first-login-set
+text "1122343465"
+wait-frames 3
+key return down
+key return up
+wait-text "CONFIRM PASSCODE" 120
+text "1122343465"
+wait-frames 3
+key return down
+key return up
+expect-exit

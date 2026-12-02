@@ -1,0 +1,52 @@
+{
+  "runs": 2,
+  "supervised": {
+    "fixture": "supervisedroundtrip",
+    "onboarding": true,
+    "default": null,
+    "profiles": [],
+    "expect": {
+      "exit": 0,
+      "events": [
+        {
+          "event": "child-started",
+          "mode": "onboarding"
+        },
+        {
+          "event": "child-ready",
+          "mode": "onboarding"
+        },
+        {
+          "event": "action-accepted",
+          "action": "create-admin",
+          "source": "onboarding"
+        },
+        {
+          "event": "child-started",
+          "mode": "profile",
+          "profileId": "$admin"
+        },
+        {
+          "event": "child-ready",
+          "mode": "profile",
+          "profileId": "$admin"
+        }
+      ],
+      "starts": [
+        {
+          "mode": "chooser",
+          "profileId": null,
+          "script": "chooser.txt"
+        },
+        {
+          "mode": "profile",
+          "profileId": "$admin",
+          "script": "profile-1.txt"
+        }
+      ],
+      "lastProfile": "$admin",
+      "phase": "stopped",
+      "changedPaths": {}
+    }
+  }
+}

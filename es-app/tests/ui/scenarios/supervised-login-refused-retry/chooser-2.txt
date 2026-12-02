@@ -1,0 +1,14 @@
+# The supervisor refused the passcode and relaunched the chooser with
+# R/session-notice.json. The notice names the refusal; the correct passcode
+# then enters the profile.
+wait-text "THE SELECTION WAS REFUSED" 300
+assert-text "wrong passcode"
+capture refused
+key return down
+key return up
+wait-text "ENTER PASSCODE" 120
+text "000000"
+wait-frames 3
+key return down
+key return up
+expect-exit

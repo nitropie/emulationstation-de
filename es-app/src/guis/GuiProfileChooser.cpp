@@ -11,7 +11,8 @@
 #include "Settings.h"
 #include "Window.h"
 #include "guis/GuiMsgBox.h"
-#include "profiles/ProfileSwitch.h"
+#include "guis/GuiOnboarding.h"
+#include "guis/GuiPasscodePrompt.h"
 #include "renderers/Renderer.h"
 #include "utils/LocalizationUtil.h"
 #include "utils/PlatformUtil.h"
@@ -179,6 +180,8 @@ std::string GuiProfileChooser::noticeHeadline() const
         return _("THE LAST PROFILE IS NO LONGER AVAILABLE");
     if (notice.kind == "session-recovered")
         return _("THE SESSION WAS RESTARTED");
+    if (notice.kind == "action-refused")
+        return _("THE SELECTION WAS REFUSED");
     return _("THE PROFILE COULD NOT BE STARTED");
 }
 
@@ -286,16 +289,59 @@ void GuiProfileChooser::select(const int index)
     if (mSelectionSent || index < 0 || index >= static_cast<int>(mModel.entries().size()))
         return;
 
+    const ProfileChooser::Entry entry {mModel.entries()[index]};
+    switch (entry.kind) {
+        case ProfileChooser::Kind::NewProfile: {
+            // The supervisor owns AllowSelfSignup: a refused create-user comes
+            // back as a notice, never as a local decision.
+            mWindow->pushGui(new GuiOnboarding(GuiOnboarding::Purpose::Signup));
+            mController.releaseAfterFailure();
+            return;
+        }
+        case ProfileChooser::Kind::Guest: {
+            SessionAction::Request request;
+            request.kind = SessionAction::Kind::SelectGuest;
+            publish(request);
+            return;
+        }
+        case ProfileChooser::Kind::Profile:
+            if (entry.passcodeRequired) {
+                // Collect only: the supervisor verifies the digits. The chooser
+                // has no hash and never decides a login locally.
+                mWindow->pushGui(new GuiPasscodePrompt(
+                    GuiPasscodePrompt::Mode::Collect,
+                    [this, id = entry.id](const std::string& passcode) {
+                        selectProfile(id, passcode);
+                    },
+                    [this] { mController.releaseAfterFailure(); }, true));
+                return;
+            }
+            selectProfile(entry.id, "");
+            return;
+    }
+}
+
+void GuiProfileChooser::selectProfile(const std::string& targetId,
+                                      const std::string& passcode)
+{
+    SessionAction::Request request;
+    request.kind = SessionAction::Kind::SelectProfile;
+    request.targetUserId = targetId;
+    request.passcode = passcode;
+    publish(request);
+}
+
+void GuiProfileChooser::publish(const SessionAction::Request& request)
+{
     std::string error;
-    if (ProfileSwitch::requestSelection(mModel.entries()[index].id, error)) {
+    if (SessionAction::publish(request, error)) {
         // The quit event is already queued; ignore everything until the loop ends.
         mSelectionSent = true;
         mHint->setText(_("STARTING PROFILE"));
         return;
     }
 
-    // The selection was refused (unusable environment, unknown target, unwritable request).
-    // Stay on the chooser and let the user pick again.
+    // Nothing was written: stay on the chooser and let the user pick again.
     mController.releaseAfterFailure();
     mWindow->pushGui(new GuiMsgBox(error));
 }

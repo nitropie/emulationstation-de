@@ -21,7 +21,7 @@ namespace
     const char* sNoticeSchema {"nitropie.profile-session-notice"};
     const std::set<std::string> sNoticeKinds {
         "start-failed", "switch-aborted", "switch-interrupted", "session-recovered",
-        "last-profile-unknown"};
+        "last-profile-unknown", "action-refused"};
 
     std::function<void(const std::string&)>& logSink(std::function<void(const std::string&)>& sink)
     {
@@ -195,7 +195,11 @@ namespace ProfileChooser
         // Entries in catalog order. M is only ever read: no setter and no flush is called.
         for (const ProfileSession::CatalogEntry& entry : catalog.profiles) {
             Entry item;
+            item.kind = Kind::Profile;
             item.id = entry.id;
+            item.role = entry.role;
+            item.passcodeRequired = entry.passcodeRequired;
+            item.mustSetPassword = entry.mustSetPassword;
             item.isDefault = entry.id == catalog.defaultProfile;
 
             ProfileMetadata metadata {entry.metadata, entry.id, files};
@@ -222,6 +226,32 @@ namespace ProfileChooser
                 item.displayedAvatarId = item.avatarId;
             }
             model.mEntries.emplace_back(std::move(item));
+        }
+
+        // The ephemeral Guest and the self-signup wizard are chooser entries only
+        // when the supervisor's device settings allow them. They carry no
+        // metadata file and no profile id.
+        if (catalog.allowGuestProfile) {
+            Entry guest;
+            guest.kind = Kind::Guest;
+            guest.resolved = true;
+            guest.displayName = "GUEST";
+            guest.displayedAvatarId = manifestDefault;
+            guest.avatarImagePath =
+                manifest.has_value() ? manifest->pathFor(manifest->displayFor(manifestDefault))
+                                     : "";
+            model.mEntries.emplace_back(std::move(guest));
+        }
+        if (catalog.allowSelfSignup) {
+            Entry signup;
+            signup.kind = Kind::NewProfile;
+            signup.resolved = true;
+            signup.displayName = "NEW PROFILE";
+            signup.displayedAvatarId = manifestDefault;
+            signup.avatarImagePath =
+                manifest.has_value() ? manifest->pathFor(manifest->displayFor(manifestDefault))
+                                     : "";
+            model.mEntries.emplace_back(std::move(signup));
         }
 
         // Duplicate display names among the resolved entries are allowed but reported once.

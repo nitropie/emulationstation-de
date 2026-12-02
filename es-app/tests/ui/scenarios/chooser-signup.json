@@ -1,0 +1,22 @@
+{
+  "runs": 2,
+  "chooser": {
+    "fixture": "chooser-boot",
+    "toggles": {
+      "allowSelfSignup": true
+    },
+    "powerMenu": false,
+    "settings": {
+      "VirtualKeyboard": false
+    }
+  },
+  "launch": [
+    "chooser-signup.txt"
+  ],
+  "exitStatus": 42,
+  "request": {
+    "expect": "bytes",
+    "golden": "session-request-create-user.golden.json"
+  },
+  "unchanged": true
+}

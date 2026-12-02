@@ -32,6 +32,24 @@ namespace
         return true;
     }
 
+    // Reads an optional boolean member. Absent means the default is kept; a
+    // present non-boolean is an error, never a silent fallback.
+    bool readOptionalBool(const rapidjson::Value& object,
+                          const char* key,
+                          bool& value,
+                          std::string& error)
+    {
+        const rapidjson::Value::ConstMemberIterator member {object.FindMember(key)};
+        if (member == object.MemberEnd())
+            return true;
+        if (!member->value.IsBool()) {
+            error = std::string {"the profile catalog field "} + key + " is not a boolean";
+            return false;
+        }
+        value = member->value.GetBool();
+        return true;
+    }
+
     bool readEntry(const rapidjson::Value& value,
                    ProfileSession::CatalogEntry& entry,
                    std::string& error)
@@ -62,6 +80,29 @@ namespace
         readString(value, "xdgDataHome", entry.xdgDataHome);
         readString(value, "xdgStateHome", entry.xdgStateHome);
         readString(value, "xdgCacheHome", entry.xdgCacheHome);
+
+        // Optional in the catalog: absent means a plain user with no login gate,
+        // so an older catalog still parses. The supervisor always writes them.
+        std::string role;
+        if (value.HasMember("role")) {
+            if (!readString(value, "role", role) || (role != "admin" && role != "user")) {
+                error = "a catalog profile has an invalid role";
+                return false;
+            }
+            entry.role = role;
+        }
+        std::string fieldError;
+        if (!readOptionalBool(value, "passcodeRequired", entry.passcodeRequired, fieldError) ||
+            !readOptionalBool(value, "mustSetPassword", entry.mustSetPassword, fieldError)) {
+            error = fieldError;
+            return false;
+        }
+        // A first-login profile is never gated at the chooser: the wizard runs
+        // after the launch. Contradictory facts are a catalog error, not a guess.
+        if (entry.passcodeRequired && entry.mustSetPassword) {
+            error = "a catalog profile cannot require a login passcode and must-set-password at once";
+            return false;
+        }
 
         return true;
     }
@@ -145,6 +186,14 @@ ProfileSession::Context ProfileSession::fromCatalog(const std::string& catalogBy
     if (!readString(document, "avatarManifest", context.mCatalog.avatarManifest) ||
         context.mCatalog.avatarManifest.empty()) {
         context.mError = "the profile catalog has no avatar manifest";
+        return context;
+    }
+
+    if (!readOptionalBool(document, "allowGuestProfile", context.mCatalog.allowGuestProfile,
+                          error) ||
+        !readOptionalBool(document, "allowSelfSignup", context.mCatalog.allowSelfSignup,
+                          error)) {
+        context.mError = "the profile catalog is not usable: " + error;
         return context;
     }
 

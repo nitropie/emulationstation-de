@@ -3,11 +3,7 @@
 //  ES-DE Frontend
 //  GuiProfileChooser.h
 //
-//  The boot chooser (design section 9): one tile per declared profile, in catalog order, with the
-//  avatar and display name read from that profile's metadata. The last successful profile is
-//  highlighted, but a selection is always required: there is no timeout, no auto-pick and no way
-//  out, because the supervisor treats a chooser exit without a selection as a startup failure.
-//  Two confirmed power buttons sit below the grid when ShowChooserPowerMenu is enabled.
+//  The boot chooser screen.
 //
 
 #ifndef ES_APP_GUIS_GUI_PROFILE_CHOOSER_H
@@ -18,6 +14,7 @@
 #include "components/TextComponent.h"
 #include "profiles/ProfileChooserController.h"
 #include "profiles/ProfileChooserModel.h"
+#include "profiles/SessionAction.h"
 
 #include <memory>
 #include <string>
@@ -32,17 +29,18 @@ public:
     bool input(InputConfig* config, Input input) override;
     std::vector<HelpPrompt> getHelpPrompts() override;
 
-    // The focus and entry names as one line, for the native UI test driver. Rendering does not
-    // use it; it is only read while a UI scenario is active.
+    // The focus and entry state as one line, for the native UI test driver.
     std::string sceneState() const;
 
 private:
-    void buildTiles();
     void buildPowerButtons();
+    void buildTiles();
     void refreshFocus();
     void showNotice();
     std::string noticeHeadline() const;
-    void select(const int index);
+    void select(int index);
+    void selectProfile(const std::string& targetId, const std::string& passcode);
+    void publish(const SessionAction::Request& request);
     void confirmPower(ProfileChooser::Controller::PowerAction action);
     void executePowerAction(bool shutdown);
     float scale() const;
@@ -56,18 +54,19 @@ private:
 
     ProfileChooser::Model mModel;
     ProfileChooser::Controller mController;
-    std::vector<std::shared_ptr<ImageComponent>> mTiles;
-    std::vector<std::shared_ptr<TextComponent>> mNames;
-    std::shared_ptr<TextComponent> mTitle;
-    std::shared_ptr<TextComponent> mHint;
-    std::shared_ptr<TextComponent> mMessage;
-    std::shared_ptr<TextComponent> mNoticeDetail;
-    std::shared_ptr<TextComponent> mShutdownButton;
-    std::shared_ptr<TextComponent> mRebootButton;
     bool mPowerActionsEnabled {false};
     bool mSelectionSent {false};
     float mWidth {1280.0f};
     float mHeight {720.0f};
+
+    std::shared_ptr<TextComponent> mTitle;
+    std::shared_ptr<TextComponent> mMessage;
+    std::shared_ptr<TextComponent> mNoticeDetail;
+    std::shared_ptr<TextComponent> mHint;
+    std::shared_ptr<TextComponent> mShutdownButton;
+    std::shared_ptr<TextComponent> mRebootButton;
+    std::vector<std::shared_ptr<ImageComponent>> mTiles;
+    std::vector<std::shared_ptr<TextComponent>> mNames;
 };
 
 #endif // ES_APP_GUIS_GUI_PROFILE_CHOOSER_H

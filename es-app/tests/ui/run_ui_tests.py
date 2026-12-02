@@ -1250,21 +1250,84 @@ def tiny_png():
             chunk(b"IDAT", zlib.compress(pixel)) + chunk(b"IEND", b""))
 
 
-def stage_chooser(fixture_root, run_dir, chooser, nonce):
-    """Stages the chooser contract instead of a normal fixture.
+def stage_avatar_manifest(fixture_root, profiles_root):
+    """Copies the fixture avatar manifest and its image files under P/avatars."""
+    os.makedirs(profiles_root, exist_ok=True)
+    avatars_dir = os.path.join(profiles_root, "avatars")
+    os.makedirs(avatars_dir, exist_ok=True)
+    manifest_path = os.path.join(fixture_root, "avatars.json")
+    with open(manifest_path, encoding="utf-8") as handle:
+        manifest = json.load(handle)
+    shutil.copyfile(manifest_path, os.path.join(avatars_dir, "avatars.json"))
+    png = tiny_png()
+    for avatar in manifest.get("avatars", []):
+        name = avatar.get("file")
+        if not isinstance(name, str) or not name or os.path.basename(name) != name:
+            fail(f"{manifest_path}: an avatar file must be a bare file name")
+        with open(os.path.join(avatars_dir, name), "wb") as handle:
+            handle.write(png)
+    return os.path.join(avatars_dir, "avatars.json")
 
-    HOME is R/chooser-home and the catalog lives under P. The three catalog entries point into
-    the P tree; only their metadata files and the avatar manifest are read by the chooser. R
-    holds the committed last profile and, when declared, a session notice. The runner owns the
-    readiness pipe; its write end is handed to each launch as NITROPIE_READY_FD.
+
+def chooser_power_menu_env(chooser):
+    """The appliance-wide power-button policy the supervisor forwards as an environment value."""
+    if "powerMenu" not in chooser:
+        return None
+    value = chooser["powerMenu"]
+    if not isinstance(value, bool):
+        fail("chooser.powerMenu must be a boolean")
+    return "true" if value else "false"
+
+
+def chooser_login_facts(chooser, ids):
+    """The per-profile login facts an O1-lite catalog carries, keyed by profile id."""
+    facts = chooser.get("loginFacts", {})
+    if not isinstance(facts, dict):
+        fail("chooser.loginFacts must be an object of slug -> facts")
+    resolved = {}
+    for slug, entry in facts.items():
+        if slug not in ids:
+            fail(f"chooser.loginFacts names an unknown profile {slug!r}")
+        if not isinstance(entry, dict):
+            fail(f"chooser.loginFacts[{slug!r}] must be an object")
+        unknown = set(entry) - {"role", "passcodeRequired", "mustSetPassword"}
+        if unknown:
+            fail(f"chooser.loginFacts[{slug!r}] has unknown keys {sorted(unknown)}")
+        role = entry.get("role", "user")
+        if role not in ("admin", "user"):
+            fail(f"chooser.loginFacts[{slug!r}].role must be admin or user")
+        for name in ("passcodeRequired", "mustSetPassword"):
+            if name in entry and not isinstance(entry[name], bool):
+                fail(f"chooser.loginFacts[{slug!r}].{name} must be a boolean")
+        resolved[ids[slug]] = {
+            "role": role,
+            "passcodeRequired": bool(entry.get("passcodeRequired", False)),
+            "mustSetPassword": bool(entry.get("mustSetPassword", False)),
+        }
+    return resolved
+
+
+def stage_chooser(fixture_root, run_dir, chooser, nonce):
+    """Stages the chooser or onboarding contract instead of a normal fixture.
+
+    HOME is R/chooser-home and the catalog lives under P. The catalog entries point into the P
+    tree; only their metadata files and the avatar manifest are read by the chooser. R holds the
+    committed last profile and, when declared, a session notice. The runner owns the readiness
+    pipe; its write end is handed to each launch as NITROPIE_READY_FD. With `onboarding` true the
+    launch is the first-boot wizard: no catalog, no last profile, only the avatar manifest.
     """
     session_root = os.path.join(run_dir, "R")
     profiles_root = os.path.join(run_dir, "P")
     home = os.path.join(session_root, "chooser-home")
     os.makedirs(home)
 
+    onboarding = chooser.get("onboarding", False)
+    if not isinstance(onboarding, bool):
+        fail("chooser.onboarding must be a boolean")
+
     # A scenario may stage a minimal es_settings.xml under the chooser HOME. The controller
-    # scenarios disable the input-device notification popup so the scene stays deterministic.
+    # scenarios disable the input-device notification popup so the scene stays deterministic;
+    # the onboarding scenarios select the physical keyboard or the virtual one the same way.
     settings = chooser.get("settings", {})
     if settings:
         if not isinstance(settings, dict):
@@ -1280,6 +1343,25 @@ def stage_chooser(fixture_root, run_dir, chooser, nonce):
                     fail(f"chooser.settings[{name!r}] must be a boolean")
                 handle.write(f'    <bool name="{name}" value="{str(value).lower()}" />\n')
             handle.write("</settings>\n")
+
+    manifest_path = stage_avatar_manifest(fixture_root, profiles_root)
+    appdata = os.path.join(home, "ES-DE")
+
+    if onboarding:
+        # The supervisor starts the wizard without a catalog: the device has no profile. The
+        # avatar manifest comes from NITROPIE_AVATAR_MANIFEST instead.
+        env = {
+            "NITROPIE_SESSION_MODE": "chooser",
+            "NITROPIE_SESSION_NONCE": nonce,
+            "NITROPIE_SESSION_ROOT": session_root,
+            "NITROPIE_SWITCH_REQUEST": os.path.join(session_root, "switch-request.json"),
+            "NITROPIE_ONBOARDING": "1",
+            "NITROPIE_AVATAR_MANIFEST": manifest_path,
+        }
+        power_menu = chooser_power_menu_env(chooser)
+        if power_menu is not None:
+            env["NITROPIE_CHOOSER_POWER_MENU"] = power_menu
+        return home, appdata, env
 
     # A scenario may add profiles by display name, so the six-entry row variant reuses this
     # fixture instead of copying it. The generated ids are canonical lowercase UUIDv4 values.
@@ -1331,39 +1413,38 @@ def stage_chooser(fixture_root, run_dir, chooser, nonce):
         seed_profile_database(database_path, profile_spec_from_documents(metadata, []))
 
     os.makedirs(os.path.join(profiles_root, "library"), exist_ok=True)
-    avatars_dir = os.path.join(profiles_root, "avatars")
-    os.makedirs(avatars_dir)
-    manifest_path = os.path.join(fixture_root, "avatars.json")
-    with open(manifest_path, encoding="utf-8") as handle:
-        manifest = json.load(handle)
-    shutil.copyfile(manifest_path, os.path.join(avatars_dir, "avatars.json"))
-    png = tiny_png()
-    for avatar in manifest.get("avatars", []):
-        name = avatar.get("file")
-        if not isinstance(name, str) or not name or os.path.basename(name) != name:
-            fail(f"{manifest_path}: an avatar file must be a bare file name")
-        with open(os.path.join(avatars_dir, name), "wb") as handle:
-            handle.write(png)
 
     with open(os.path.join(fixture_root, "catalog.json.in"), encoding="utf-8") as handle:
         catalog_text = handle.read().replace("@RUN@", run_dir)
-    if extra:
-        catalog = json.loads(catalog_text)
-        for index, name in enumerate(extra, start=1):
-            slug = f"extra{index}"
-            profile_home = os.path.join(profiles_root, slug, "home")
-            catalog["profiles"].append({
-                "id": ids[slug],
-                "metadata": os.path.join(profiles_root, slug, "profile.json"),
-                "home": profile_home,
-                "appdata": os.path.join(profile_home, "ES-DE"),
-                "saves": os.path.join(profile_home, "saves"),
-                "xdgConfigHome": os.path.join(profile_home, ".config"),
-                "xdgDataHome": os.path.join(profile_home, ".local", "share"),
-                "xdgStateHome": os.path.join(profile_home, ".local", "state"),
-                "xdgCacheHome": os.path.join(profile_home, ".cache"),
-            })
-        catalog_text = json.dumps(catalog, indent=2, sort_keys=True) + "\n"
+    catalog = json.loads(catalog_text)
+    for index, name in enumerate(extra, start=1):
+        slug = f"extra{index}"
+        profile_home = os.path.join(profiles_root, slug, "home")
+        catalog["profiles"].append({
+            "id": ids[slug],
+            "metadata": os.path.join(profiles_root, slug, "profile.json"),
+            "home": profile_home,
+            "appdata": os.path.join(profile_home, "ES-DE"),
+            "saves": os.path.join(profile_home, "saves"),
+            "xdgConfigHome": os.path.join(profile_home, ".config"),
+            "xdgDataHome": os.path.join(profile_home, ".local", "share"),
+            "xdgStateHome": os.path.join(profile_home, ".local", "state"),
+            "xdgCacheHome": os.path.join(profile_home, ".cache"),
+        })
+
+    # O1-lite: the feature toggles are top-level and the login facts are per profile. A fixture
+    # that declares neither keeps the older shape, so the existing scenarios are unchanged.
+    toggles = chooser.get("toggles", {})
+    if not isinstance(toggles, dict) or set(toggles) - {"allowGuestProfile", "allowSelfSignup"}:
+        fail("chooser.toggles may only carry allowGuestProfile and allowSelfSignup")
+    for name, value in toggles.items():
+        if not isinstance(value, bool):
+            fail(f"chooser.toggles[{name!r}] must be a boolean")
+        catalog[name] = value
+    facts = chooser_login_facts(chooser, ids)
+    for entry in catalog["profiles"]:
+        entry.update(facts.get(entry["id"], {}))
+    catalog_text = json.dumps(catalog, indent=2, sort_keys=True) + "\n"
     catalog_path = os.path.join(profiles_root, "catalog.json")
     with open(catalog_path, "w", encoding="utf-8") as handle:
         handle.write(catalog_text)
@@ -1384,7 +1465,11 @@ def stage_chooser(fixture_root, run_dir, chooser, nonce):
         "NITROPIE_SESSION_ROOT": session_root,
         "NITROPIE_SWITCH_REQUEST": os.path.join(session_root, "switch-request.json"),
         "NITROPIE_PROFILE_CATALOG": catalog_path,
+        "NITROPIE_AVATAR_MANIFEST": manifest_path,
     }
+    power_menu = chooser_power_menu_env(chooser)
+    if power_menu is not None:
+        env["NITROPIE_CHOOSER_POWER_MENU"] = power_menu
 
     notice = chooser.get("notice")
     invalid_notice = chooser.get("invalidNotice")
@@ -1428,7 +1513,6 @@ def stage_chooser(fixture_root, run_dir, chooser, nonce):
         })
         env["NITROPIE_SESSION_NOTICE"] = notice_path
 
-    appdata = os.path.join(home, "ES-DE")
     return home, appdata, env
 
 
@@ -1718,11 +1802,16 @@ def stage_switch(fixture_root, run_dir, profile, switch):
     session_root = os.path.join(run_dir, "R")
     os.makedirs(session_root, exist_ok=True)
     nonce = os.urandom(16).hex()
+    must_set = switch.get("mustSetPassword", False)
+    if not isinstance(must_set, bool):
+        fail("switch.mustSetPassword must be a boolean")
     env.update({
         "NITROPIE_SESSION_MODE": "profile",
         "NITROPIE_SESSION_NONCE": nonce,
         "NITROPIE_SESSION_ROOT": session_root,
         "NITROPIE_SWITCH_REQUEST": os.path.join(session_root, "switch-request.json"),
+        # The supervisor exports the first-login flag to every profile child.
+        "NITROPIE_MUST_SET_PASSWORD": "1" if must_set else "0",
     })
     return home, appdata, env, nonce
 
@@ -1731,9 +1820,10 @@ def stage_switch(fixture_root, run_dir, profile, switch):
 
 # The session events that describe the child lifecycle. Every other event is either a startup
 # failure, a refusal or a diagnostic, and a supervised scenario forbids all of those.
-SUPERVISED_EVENT_KEYS = ("event", "mode", "profileId", "source", "target", "kind")
-SUPERVISED_LIFECYCLE = ("child-started", "child-ready", "switch-accepted", "notice",
-                        "notice-cleared", "child-crashed", "migration-failed",
+SUPERVISED_EVENT_KEYS = ("event", "mode", "profileId", "source", "target", "kind",
+                         "action")
+SUPERVISED_LIFECYCLE = ("child-started", "child-ready", "switch-accepted", "action-accepted",
+                        "notice", "notice-cleared", "child-crashed", "migration-failed",
                         "migration-fallback-chooser")
 SUPERVISED_FORBIDDEN = ("notice", "ready-rejected", "ready-timeout", "switch-rejected",
                         "child-crashed", "residue", "stragglers")
@@ -1753,14 +1843,31 @@ def write_canonical(path, document):
 
 
 def supervised_profiles(supervised):
-    """Validates the declared profiles of a supervised scenario and returns them in order."""
+    """Validates the declared profiles of a supervised scenario and returns them in order.
+
+    A first-boot journey declares no profiles at all: the device starts empty and the wizard
+    creates its admin. Every other journey needs at least two, so a switch has a destination.
+    A profile may carry its authoritative row values (role and the three login flags, or the
+    stored passcode hash) instead of the imported-admin/plain-user defaults.
+    """
     profiles = supervised.get("profiles")
-    if not isinstance(profiles, list) or len(profiles) < 2:
+    onboarding = supervised.get("onboarding", False)
+    if not isinstance(onboarding, bool):
+        fail("supervised.onboarding must be a boolean")
+    if not isinstance(profiles, list):
+        fail("supervised.profiles must be a list")
+    if onboarding and profiles:
+        fail("a supervised first-boot journey starts without profiles")
+    if not onboarding and len(profiles) < 2:
         fail("supervised.profiles must declare at least two profiles")
+    optional = {"role", "requireForLogin", "requireForKiosk", "mustSetPassword",
+                "passcodeHash"}
     declared = []
     for entry in profiles:
-        if not isinstance(entry, dict) or set(entry) != {"key", "id", "metadata"}:
-            fail("every supervised profile needs exactly key, id and metadata")
+        if (not isinstance(entry, dict) or not {"key", "id", "metadata"} <= set(entry) or
+                set(entry) - optional - {"key", "id", "metadata"}):
+            fail("every supervised profile needs key, id and metadata, plus optional "
+                 "role/requireForLogin/requireForKiosk/mustSetPassword/passcodeHash")
         for field in ("key", "id", "metadata"):
             if not isinstance(entry[field], str) or not entry[field]:
                 fail(f"supervised.profiles: {field} must be a non-empty string")
@@ -1772,6 +1879,25 @@ def supervised_profiles(supervised):
             fail(f"supervised.profiles: duplicate key {entry['key']!r}")
         if entry["id"] in [other["id"] for other in declared]:
             fail(f"supervised.profiles: duplicate id {entry['id']!r}")
+        role = entry.get("role", "user")
+        if role not in ("admin", "user"):
+            fail(f"supervised.profiles {entry['key']!r}: role must be admin or user")
+        for flag in ("requireForLogin", "requireForKiosk", "mustSetPassword"):
+            if flag in entry and not isinstance(entry[flag], bool):
+                fail(f"supervised.profiles {entry['key']!r}: {flag} must be a boolean")
+        if "passcodeHash" in entry:
+            check_passcode_hash(entry["passcodeHash"],
+                                f"supervised.profiles {entry['key']}")
+        require_login = entry.get("requireForLogin", role == "admin")
+        must_set = entry.get("mustSetPassword", role == "admin")
+        if role == "admin" and not require_login:
+            fail(f"supervised.profiles {entry['key']!r}: an admin must require a login")
+        if role == "admin" and not must_set and "passcodeHash" not in entry:
+            fail(f"supervised.profiles {entry['key']!r}: an admin needs a passcode or "
+                 "mustSetPassword")
+        if require_login and not must_set and "passcodeHash" not in entry:
+            fail(f"supervised.profiles {entry['key']!r}: a login-gated profile needs a "
+                 "passcode hash or mustSetPassword")
         declared.append(entry)
     return declared
 
@@ -1781,17 +1907,80 @@ def profile_key_map(profiles):
     return {entry["key"]: entry["id"] for entry in profiles}
 
 
-def resolve_profile_value(value, keys, what):
-    """Resolves a profile key in an expectation to its id; an id must be declared."""
+def resolve_profile_value(value, keys, what, staging=None):
+    """Resolves a profile key in an expectation to its id; an id must be declared.
+
+    `chooser` and `onboarding` are the pre-login sources. `$admin` is the admin the wizard
+    created, read from the authoritative device database at check time because its id is
+    generated by the supervisor.
+    """
     if value is None:
         return None
     if not isinstance(value, str) or not value:
         fail(f"{what} must be a profile key, an id or null")
+    if value in ("chooser", "onboarding"):
+        return value
     if value in keys:
         return keys[value]
     if value in keys.values():
         return value
+    if value == "$admin" and staging is not None:
+        admin_id = created_admin_id(staging)
+        if admin_id is None:
+            fail(f"{what}: the scenario expects a created admin but device.db has none")
+        return admin_id
+    if value == "$signup" and staging is not None:
+        signup_id = created_signup_id(staging)
+        if signup_id is None:
+            fail(f"{what}: the scenario expects a self-signup user but device.db has none")
+        return signup_id
     fail(f"{what} names an undeclared profile {value!r}")
+
+
+def created_admin_id(staging):
+    """The admin the wizard created, or None. Read from the authoritative database."""
+    database = os.path.join(staging["sessionRoot"], "device.db")
+    if not os.path.isfile(database):
+        return None
+    connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
+    try:
+        row = connection.execute(
+            "SELECT id FROM users WHERE role = 'admin' ORDER BY created_at, id LIMIT 1"
+        ).fetchone()
+    finally:
+        connection.close()
+    return None if row is None else row[0]
+
+
+def created_signup_id(staging):
+    """The self-signup user the chooser created (newest non-declared user), or None."""
+    database = os.path.join(staging["sessionRoot"], "device.db")
+    if not os.path.isfile(database):
+        return None
+    declared = set(staging["keys"].values())
+    connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
+    try:
+        rows = connection.execute("SELECT id FROM users ORDER BY rowid DESC").fetchall()
+    finally:
+        connection.close()
+    for (user_id,) in rows:
+        if user_id not in declared:
+            return user_id
+    return None
+
+
+def expects_token(expect, token):
+    """True when a phase expectation names a runtime profile token."""
+    for entry in expect.get("events", []):
+        for field in ("profileId", "source", "target"):
+            if entry.get(field) == token:
+                return True
+    for start in expect.get("starts", []):
+        if start.get("profileId") == token:
+            return True
+    if expect.get("lastProfile") == token:
+        return True
+    return token in (expect.get("users") or {})
 
 
 MONITOR_SOURCE = '# zp2.14 proof: a per-child inotify monitor. No product code; the harness writes this file\n# into the run directory and starts one copy for every ES-DE child the session spawns.\nimport ctypes\nimport hashlib\nimport json\nimport os\nimport select\nimport struct\nimport sys\nimport time\n\nIN_ACCESS = 0x00000001\nIN_MODIFY = 0x00000002\nIN_ATTRIB = 0x00000004\nIN_CLOSE_WRITE = 0x00000008\nIN_OPEN = 0x00000020\nIN_MOVED_FROM = 0x00000040\nIN_MOVED_TO = 0x00000080\nIN_CREATE = 0x00000100\nIN_DELETE = 0x00000200\nIN_DELETE_SELF = 0x00000400\nIN_MOVE_SELF = 0x00000800\nIN_Q_OVERFLOW = 0x00004000\n\nFILE_MASK = (IN_ACCESS | IN_MODIFY | IN_ATTRIB | IN_CLOSE_WRITE | IN_OPEN |\n             IN_DELETE_SELF | IN_MOVE_SELF)\nDIR_MASK = IN_CREATE | IN_MOVED_TO | IN_MOVED_FROM | IN_DELETE | IN_DELETE_SELF\n\n\ndef snapshot(paths):\n    document = {}\n    for path in paths:\n        try:\n            info = os.stat(path)\n            with open(path, "rb") as handle:\n                digest = hashlib.sha256(handle.read()).hexdigest()\n            document[path] = {"exists": True, "sha256": digest, "inode": info.st_ino,\n                              "mtimeNs": info.st_mtime_ns, "size": info.st_size}\n        except FileNotFoundError:\n            document[path] = {"exists": False}\n    return document\n\n\ndef events(log, buffer, watched):\n    while len(buffer) >= 16:\n        wd, mask, _cookie, length = struct.unpack_from("iIII", buffer, 0)\n        name = buffer[16:16 + length].split(b"\\0")[0].decode("utf-8", "replace")\n        buffer = buffer[16 + length:]\n        if mask & IN_Q_OVERFLOW:\n            log.write("overflow %d\\n" % time.monotonic_ns())\n            continue\n        entry = watched.get(wd)\n        if entry is None:\n            continue\n        path, basename = entry\n        if name and name != basename:\n            continue\n        log.write("event %d %s 0x%x %s\\n" % (time.monotonic_ns(), path, mask, name))\n    return buffer\n\n\ndef main():\n    pid = int(sys.argv[1])\n    log_path = sys.argv[2]\n    pre_path = sys.argv[3]\n    write_fd = int(sys.argv[4])\n    with open(pre_path, encoding="utf-8") as handle:\n        pre = json.load(handle)\n\n    libc = ctypes.CDLL("libc.so.6", use_errno=True)\n    descriptor = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)\n    if descriptor < 0:\n        os.write(write_fd, b"-")\n        raise SystemExit(66)\n\n    watched = {}\n    for path in pre:\n        basename = os.path.basename(path)\n        watched[libc.inotify_add_watch(descriptor, os.fsencode(os.path.dirname(path)),\n                                       DIR_MASK)] = (path, basename)\n        if os.path.exists(path):\n            watched[libc.inotify_add_watch(descriptor, os.fsencode(path), FILE_MASK)] = (\n                path, basename)\n\n    # The child\'s exit is the boundary: pidfd_open wakes exactly when the process dies, so\n    # there is no poll interval in which the session\'s next prepare could be attributed to it.\n    pidfd = os.pidfd_open(pid)\n\n    log = open(log_path, "w", encoding="utf-8", buffering=1)\n    log.write("armed %d n=%d pid=%d\\n" % (time.monotonic_ns(), len(pre), pid))\n    for path in sorted(pre):\n        log.write("watch %s exists=%s\\n" % (path, pre[path].get("exists")))\n    os.write(write_fd, b"a")\n    os.close(write_fd)\n\n    poller = select.poll()\n    poller.register(descriptor, select.POLLIN)\n    poller.register(pidfd, select.POLLIN)\n    exited = False\n    while not exited:\n        for ready, _mask in poller.poll(1000):\n            if ready == descriptor:\n                try:\n                    buffer = os.read(descriptor, 65536)\n                except BlockingIOError:\n                    continue\n                events(log, buffer, watched)\n            elif ready == pidfd:\n                exited = True\n\n    # Drain what the kernel queued before the exit was reported.\n    while True:\n        try:\n            buffer = os.read(descriptor, 65536)\n        except BlockingIOError:\n            break\n        if not buffer:\n            break\n        events(log, buffer, watched)\n\n    log.write("exit %d\\n" % time.monotonic_ns())\n    log.write("post-exit %s\\n" % json.dumps(snapshot(pre.keys()), sort_keys=True))\n    log.write("done %d\\n" % time.monotonic_ns())\n    log.close()\n\n\nif __name__ == "__main__":\n    main()\n'
@@ -1869,6 +2058,12 @@ if mode == "chooser":
               else "chooser.txt")
 else:
     script = f"{{profile}}-{{index}}.txt"
+    # A profile the wizard created has an id the scenario cannot name, so a
+    # journey may ship one script for any freshly created profile.
+    if not os.path.isfile(os.path.join(SCENARIOS, script)):
+        fallback = f"profile-{{index}}.txt"
+        if os.path.isfile(os.path.join(SCENARIOS, fallback)):
+            script = fallback
 
 fault = None
 if [key, index] in START_FAILURES:
@@ -2055,13 +2250,23 @@ DEVICE_GUEST_PASSCODE_HASH = (
     "$vgeEZrijjImmSsUW8YVJFbBxgKuEfcnHmDejk1s0rpQ="
 )
 
+# The PBKDF2 of "000000" from the shared golden vectors. A supervised journey that is not about
+# the first-login wizard seeds its default admin with this passcode already set, so the real
+# first-login modal does not sit on top of a switch or migration journey. The first-login
+# journeys declare mustSetPassword explicitly instead.
+DEVICE_ADMIN_PASSCODE_HASH = (
+    "pbkdf2_sha256$100000$MDEyMzQ1Njc4OWFiY2RlZg=="
+    "$ZvY2g3BT4Rs2j8QIg274jQD+LnFlIp5h6UMZSXGwMCI="
+)
+
 
 def seed_device_database(path, entries, seed_defaults, admin_id):
     """Writes R/device.db with schema v1, the fixture users and the seeded scopes.
 
-    The default profile is the admin the one-way importer produces (login required, passcode not
-    set yet); every other profile is a plain user. Seeds come from the scenario's non-policy
-    settings, exactly what the Nix factory seedDefaults preset carries.
+    The default profile is an admin (login required, passcode already set) and every other
+    profile is a plain user, unless the scenario declares role/requireForLogin/requireForKiosk/
+    mustSetPassword/passcodeHash. Seeds come from the scenario's non-policy settings, exactly
+    what the Nix factory seedDefaults preset carries.
     """
     os.makedirs(os.path.dirname(path), exist_ok=True)
     connection = sqlite3.connect(path, isolation_level=None)
@@ -2090,16 +2295,24 @@ def seed_device_database(path, entries, seed_defaults, admin_id):
                     "VALUES (?, ?, ?, ?)",
                     (scope, entry["name"], entry["type"], entry["value"]))
         for entry in entries:
-            admin = entry["id"] == admin_id
+            imported_admin = entry["id"] == admin_id
+            role = entry.get("role", "admin" if imported_admin else "user")
+            admin = role == "admin"
+            require_login = entry.get("requireForLogin", admin)
+            require_kiosk = entry.get("requireForKiosk", False)
+            must_set = entry.get("mustSetPassword", False)
+            passcode_hash = entry.get("passcodeHash")
+            if admin and not must_set and passcode_hash is None:
+                # A settled admin: the imported row would carry must_set_password = 1, but a
+                # journey that is not about the first-login wizard starts with the passcode set.
+                passcode_hash = DEVICE_ADMIN_PASSCODE_HASH
             connection.execute(
                 "INSERT INTO users (id, display_name, avatar_id, role, passcode_hash, "
                 "require_for_login, require_for_kiosk, must_set_password, created_at) "
-                "VALUES (?, ?, ?, ?, NULL, ?, 0, ?, ?)",
-                (entry["id"], entry["displayName"], entry["avatar"],
-                 "admin" if admin else "user",
-                 1 if admin else 0,
-                 1 if admin else 0,
-                 DEVICE_CREATED_AT))
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (entry["id"], entry["displayName"], entry["avatar"], role, passcode_hash,
+                 1 if require_login else 0, 1 if require_kiosk else 0,
+                 1 if must_set else 0, DEVICE_CREATED_AT))
         for scope in DEVICE_SCOPES:
             rows = connection.execute(
                 "SELECT key, value_type, value_text FROM global_settings "
@@ -2134,9 +2347,14 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
     profiles = supervised_profiles(supervised)
     keys = profile_key_map(profiles)
     default_key = supervised.get("default")
-    if default_key not in keys:
-        fail(f"supervised.default {default_key!r} is not a declared profile key")
-    default_id = keys[default_key]
+    if supervised.get("onboarding"):
+        if default_key is not None:
+            fail("a supervised first-boot journey declares no default profile")
+        default_id = None
+    else:
+        if default_key not in keys:
+            fail(f"supervised.default {default_key!r} is not a declared profile key")
+        default_id = keys[default_key]
 
     # Scenario faults. They live in the wrapper, not in the frontend: the real binary has no
     # failure hook, and the supervisor contract is what these journeys exercise.
@@ -2288,7 +2506,7 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
         watch_profiles.append(metadata_path)
         watch_profile_settings.append(metadata_path)
         watch_profile_settings.append(settings_path)
-        entries.append({
+        entry = {
             "id": profile["id"],
             "displayName": display_name,
             "avatar": avatar,
@@ -2300,7 +2518,14 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
             "xdgDataHome": os.path.join(home, "data"),
             "xdgStateHome": os.path.join(home, "state"),
             "xdgCacheHome": os.path.join(home, "cache"),
-        })
+        }
+        # The authoritative row values a journey declares; the seed writer applies the
+        # imported-admin/plain-user defaults for whatever is absent.
+        for field in ("role", "requireForLogin", "requireForKiosk", "mustSetPassword",
+                      "passcodeHash"):
+            if field in profile:
+                entry[field] = profile[field]
+        entries.append(entry)
         homes[profile["key"]] = home
 
     shutil.copytree(os.path.join(fixture_root, "library", "gamelists"),
@@ -2436,6 +2661,7 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
         "policyNames": [entry["name"] for entry in scenario_policy],
         "writes": supervised.get("writes", []),
         "defaultKey": supervised.get("default"),
+        "onboarding": bool(supervised.get("onboarding")),
         "expectedMetadata": {entry["id"]: {"displayName": entry["displayName"],
                                            "avatar": entry["avatar"]} for entry in entries},
     }
@@ -2794,15 +3020,31 @@ def check_phase(staging, expect, result, ledger, seen_nonces):
         if not isinstance(entry, dict) or "event" not in entry:
             fail("every supervised.expect.events entry needs an event name")
         item = {"event": entry["event"]}
-        for field in ("mode", "profileId", "source", "target", "kind"):
+        for field in ("mode", "profileId", "source", "target", "kind", "action"):
             if field in entry:
                 value = entry[field]
                 if field == "profileId":
-                    value = resolve_profile_value(value, keys, "expect.events profileId")
+                    value = (value if value in ("$admin", "$signup") else
+                         resolve_profile_value(value, keys, "expect.events profileId",
+                                               staging))
                 elif field in ("source", "target") and value != "chooser":
-                    value = resolve_profile_value(value, keys, f"expect.events {field}")
+                    value = (value if value in ("$admin", "$signup") else
+                             resolve_profile_value(value, keys, f"expect.events {field}",
+                                                   staging))
                 item[field] = value
         resolved.append(item)
+    # A profile the wizard created has a random id: normalise it so the
+    # expectation and the run-to-run comparison use the stable token.
+    for token, resolver in (("$admin", created_admin_id), ("$signup", created_signup_id)):
+        if not expects_token(expect, token):
+            continue
+        runtime_id = resolver(staging)
+        if runtime_id is None:
+            continue
+        for item in lifecycle:
+            for field in ("profileId", "source", "target"):
+                if item.get(field) == runtime_id:
+                    item[field] = token
     if lifecycle != resolved:
         print(json.dumps(lifecycle, indent=2, sort_keys=True), file=sys.stderr)
         fail("the supervisor event order does not match the expectation")
@@ -2822,7 +3064,8 @@ def check_phase(staging, expect, result, ledger, seen_nonces):
         fail(f"the driver completed {result['completed']} children, expected "
              f"{expected_completed}")
     for start, wanted in zip(ledger, starts):
-        wanted_id = resolve_profile_value(wanted.get("profileId"), keys, "expect.starts")
+        wanted_id = resolve_profile_value(wanted.get("profileId"), keys, "expect.starts",
+                                          staging)
         if start.get("mode") != wanted.get("mode") or start.get("profileId") != wanted_id or \
                 start.get("script") != wanted.get("script"):
             fail(f"the wrapper start {start} does not match {wanted}")
@@ -2877,9 +3120,14 @@ def check_phase(staging, expect, result, ledger, seen_nonces):
     return {
         "events": lifecycle,
         "touch": touch,
-        "starts": [{"mode": start["mode"], "profileId": start["profileId"],
+        # A profile the wizard created has a random id. The run-to-run comparison
+        # must not see it as a difference, so the $admin token is kept.
+        "starts": [{"mode": start["mode"],
+                    "profileId": (wanted.get("profileId")
+                                  if wanted.get("profileId") in ("$admin", "$signup")
+                                  else start["profileId"]),
                     "script": start["script"], "fault": start.get("fault")}
-                   for start in ledger],
+                   for start, wanted in zip(ledger, starts)],
         "lockHeld": result["lockHeld"],
     }
 
@@ -2908,6 +3156,56 @@ def profile_residue(base, appdata):
     return sorted(found)
 
 
+DEVICE_USER_FIELDS = ("role", "requireForLogin", "requireForKiosk", "mustSetPassword",
+                      "passcodeHash")
+
+
+def check_device_users(staging, expected):
+    """Asserts the authoritative user rows after a journey, read from R/device.db.
+
+    This is the evidence a request golden cannot give: the committed flags, the stored hash
+    (never its value) and the role of the users the journey created or changed.
+    """
+    if not expected:
+        return {}
+    if not isinstance(expected, dict):
+        fail("supervised.expect.users must be an object")
+    keys = staging["keys"]
+    database = os.path.join(staging["sessionRoot"], "device.db")
+    connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
+    try:
+        result = {}
+        for name, want in sorted(expected.items()):
+            if not isinstance(want, dict) or set(want) != set(DEVICE_USER_FIELDS):
+                fail(f"expect.users[{name!r}] needs exactly {sorted(DEVICE_USER_FIELDS)}")
+            if want["role"] not in ("admin", "user"):
+                fail(f"expect.users[{name!r}].role must be admin or user")
+            for flag in ("requireForLogin", "requireForKiosk", "mustSetPassword"):
+                if not isinstance(want[flag], bool):
+                    fail(f"expect.users[{name!r}].{flag} must be a boolean")
+            if want["passcodeHash"] not in ("stored", "absent"):
+                fail(f"expect.users[{name!r}].passcodeHash must be stored or absent")
+            user_id = resolve_profile_value(name, keys, "expect.users", staging)
+            row = connection.execute(
+                "SELECT role, require_for_login, require_for_kiosk, must_set_password, "
+                "passcode_hash FROM users WHERE id = ?", (user_id,)).fetchone()
+            if row is None:
+                fail(f"expect.users[{name!r}]: the database has no user {user_id}")
+            actual = {
+                "role": row[0],
+                "requireForLogin": bool(row[1]),
+                "requireForKiosk": bool(row[2]),
+                "mustSetPassword": bool(row[3]),
+                "passcodeHash": "absent" if row[4] is None else "stored",
+            }
+            if actual != want:
+                fail(f"expect.users[{name!r}] is {actual}, expected {want}")
+            result[name] = actual
+    finally:
+        connection.close()
+    return result
+
+
 def check_final(staging, expect, before_manifest, after_manifest):
     """Checks the committed session state and the staged trees after the last phase."""
     keys = staging["keys"]
@@ -2923,11 +3221,13 @@ def check_final(staging, expect, before_manifest, after_manifest):
                           "last-profile.json")
     if last.get("schema") != SUPERVISED_LAST_SCHEMA or last.get("version") != 1:
         fail("last-profile.json has the wrong schema or version")
-    last_id = resolve_profile_value(expect.get("lastProfile"), keys, "expect.lastProfile")
+    last_id = resolve_profile_value(expect.get("lastProfile"), keys, "expect.lastProfile",
+                                    staging)
     if last.get("profileId") != last_id:
         fail(f"last-profile.json committed {last.get('profileId')!r}, expected {last_id!r}")
 
     profile_state = check_profile_state(staging, expect.get("profileState", {}))
+    device_users = check_device_users(staging, expect.get("users", {}))
 
     changes = manifest_changes(before_manifest, after_manifest)
     library_changes = [path for path in changes if path == "L" or path.startswith("L/")]
@@ -3029,10 +3329,13 @@ def check_final(staging, expect, before_manifest, after_manifest):
 
     return {
         "profileState": profile_state,
+        "users": device_users,
         "changedByProfile": changed_by_profile,
         "libraryChanges": library_changes,
         "phase": state.get("phase"),
-        "lastProfile": last.get("profileId"),
+        "lastProfile": (expect.get("lastProfile")
+                        if expect.get("lastProfile") in ("$admin", "$signup")
+                        else last.get("profileId")),
         "requestAbsent": bool(expect.get("requestAbsent")),
     }
 

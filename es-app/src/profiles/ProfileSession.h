@@ -30,6 +30,12 @@ namespace ProfileSession
         std::string xdgDataHome;
         std::string xdgStateHome;
         std::string xdgCacheHome;
+        // The authoritative login facts the supervisor publishes for the chooser.
+        // `passcodeRequired` is require_for_login && !must_set_password; the
+        // stored hash is never part of the catalog.
+        std::string role {"user"};
+        bool passcodeRequired {false};
+        bool mustSetPassword {false};
     };
 
     struct Catalog {
@@ -37,6 +43,10 @@ namespace ProfileSession
         std::string defaultProfile;
         std::string libraryRoot;
         std::string avatarManifest;
+        // Pre-login feature toggles. Absent means disabled, so a stale catalog
+        // can never invent a Guest or signup entry.
+        bool allowGuestProfile {false};
+        bool allowSelfSignup {false};
         std::vector<CatalogEntry> profiles;
     };
 

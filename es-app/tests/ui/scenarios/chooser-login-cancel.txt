@@ -1,0 +1,13 @@
+# Cancelling the login prompt writes nothing and returns to the chooser with
+# its focus intact.
+wait-text "SELECT PROFILE" 300
+key return down
+key return up
+wait-text "ENTER PASSCODE" 120
+capture login-prompt
+key escape down
+key escape up
+wait-text "SELECT PROFILE" 120
+assert-text "chooser focus=0"
+capture chooser-after-cancel
+quit

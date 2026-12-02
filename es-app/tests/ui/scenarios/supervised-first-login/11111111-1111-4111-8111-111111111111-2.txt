@@ -1,0 +1,6 @@
+# The supervisor committed the passcode, refreshed the catalog and relaunched
+# the same profile with NITROPIE_MUST_SET_PASSWORD=0.
+wait-text "First fixture game." 600
+assert-absent "SET PASSCODE"
+capture first-login-done
+quit

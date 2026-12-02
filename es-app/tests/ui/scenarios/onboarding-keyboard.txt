@@ -1,0 +1,41 @@
+# First boot: no profile exists. The wizard walks welcome -> name -> avatar ->
+# passcode and submits create-admin. The keyboard is the physical one, so the
+# name is typed straight into the text popup and the passcode is typed too.
+wait-text "WELCOME" 300
+assert-text "onboarding purpose=onboarding step=welcome"
+assert-text "SHUTDOWN SYSTEM"
+assert-text "REBOOT SYSTEM"
+capture onboarding-welcome
+
+# A: start.
+key return down
+key return up
+wait-text "YOUR NAME" 120
+assert-text "onboarding step=name"
+# A opens the physical-keyboard popup; the name is typed into it and accepted.
+key return down
+key return up
+wait-frames 5
+text "Adam"
+wait-frames 3
+key return down
+key return up
+wait-text "onboarding step=avatar" 120
+assert-text "name=Adam"
+assert-text "avatar=dog avatars=2"
+
+# The default avatar (dog) is focused; A selects it and advances.
+key return down
+key return up
+wait-text "SET PASSCODE" 120
+assert-text "onboarding step=passcode"
+text "123456"
+wait-frames 5
+key return down
+key return up
+wait-text "CONFIRM PASSCODE" 120
+text "123456"
+wait-frames 5
+key return down
+key return up
+expect-exit

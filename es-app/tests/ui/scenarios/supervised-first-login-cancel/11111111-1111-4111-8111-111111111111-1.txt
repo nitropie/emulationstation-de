@@ -1,0 +1,7 @@
+# Cancel is a plain logout: no passcode is written and the committed row must
+# keep must_set_password = 1 and no hash.
+wait-text "SET PASSCODE" 600
+capture first-login-prompt
+key escape down
+key escape up
+expect-exit

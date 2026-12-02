@@ -1,0 +1,21 @@
+{
+  "runs": 2,
+  "chooser": {
+    "fixture": "chooser-boot",
+    "loginFacts": {
+      "david": {
+        "passcodeRequired": true
+      }
+    },
+    "powerMenu": false
+  },
+  "launch": [
+    "chooser-login.txt"
+  ],
+  "exitStatus": 42,
+  "request": {
+    "expect": "bytes",
+    "golden": "session-request-login.golden.json"
+  },
+  "unchanged": true
+}

@@ -13,6 +13,7 @@
 #include "Window.h"
 #include "profiles/ProfileMode.h"
 #include "profiles/ProfileRbac.h"
+#include "profiles/SessionAction.h"
 #include "utils/PlatformUtil.h"
 
 #include <algorithm>
@@ -545,7 +546,15 @@ namespace ProfileSwitch
             return false;
         }
 
-        const std::string bytes {buildRequest(activeProfileId(), sChooserId, report)};
+        // The session-request vocabulary replaced the legacy switch request for
+        // logout. The flush and the idle/RBAC guards above still decide whether
+        // the request may be written at all; the supervisor owns the route.
+        SessionAction::Request logout;
+        logout.kind = SessionAction::Kind::Logout;
+        const std::string requestId {sRequestIdOverride.empty() ? randomHex(16) :
+                                                                    sRequestIdOverride};
+        const std::string bytes {
+            SessionAction::buildRequest(logout, requestId, sNonce, activeProfileId())};
         if (!writeRequestAtomically(bytes, error))
             return false;
         sRequestWritten = true;

@@ -10,11 +10,46 @@
 #define ES_CORE_IMAGE_IO
 
 #include <stdlib.h>
+#include <string>
 #include <vector>
+
+enum class ImageFormat {
+    Unknown,
+    PNG,
+    JPEG,
+    WebP,
+    GIF
+};
+
+// Tightly packed, top-down, straight-alpha BGRA pixels.
+struct ImageBuffer {
+    std::vector<unsigned char> pixels;
+    size_t width {0};
+    size_t height {0};
+    ImageFormat format {ImageFormat::Unknown};
+};
 
 class ImageIO
 {
 public:
+    static ImageFormat detectFormat(const unsigned char* data, size_t size);
+    static bool loadFromMemory(const unsigned char* data,
+                               size_t size,
+                               ImageBuffer& image,
+                               std::string& error);
+    static bool loadFromFile(const std::string& path, ImageBuffer& image, std::string& error);
+    static bool saveToFile(const std::string& path,
+                           const ImageBuffer& image,
+                           ImageFormat format,
+                           int quality,
+                           std::string& error);
+    static bool rescale(const ImageBuffer& image,
+                        size_t width,
+                        size_t height,
+                        ImageBuffer& output,
+                        std::string& error);
+
+    // Compatibility with TextureData: bottom-up, premultiplied BGRA.
     static std::vector<unsigned char> loadFromMemoryRGBA32(const unsigned char* data,
                                                            const size_t size,
                                                            size_t& width,

@@ -483,3 +483,52 @@ TEST_CASE(sessionActionPublishesAtomicallyAndReportsFailure)
     }
     fs::remove_all(root);
 }
+
+TEST_CASE(sessionActionValidatesUserRoleAndFactoryReset)
+{
+    std::string error;
+
+    // update-user-role needs a canonical target and an admin|user role; it never
+    // carries a passcode (the supervisor does not require re-entry for a role change).
+    SessionAction::Request request;
+    request.kind = SessionAction::Kind::UpdateUserRole;
+    EXPECT(!SessionAction::validate(request, error));
+    request.targetUserId = sUserA;
+    EXPECT(!SessionAction::validate(request, error));
+    request.role = "owner";
+    EXPECT(!SessionAction::validate(request, error));
+    request.role = "admin";
+    EXPECT(SessionAction::validate(request, error));
+    request.passcode = "123456";
+    EXPECT(!SessionAction::validate(request, error));
+    request.passcode.clear();
+    request.displayName = "extra";
+    EXPECT(!SessionAction::validate(request, error));
+    request.displayName.clear();
+
+    // The wire form names the action and carries the role.
+    const std::string bytes {SessionAction::buildRequest(request, sRequestId, sNonce, sUserA)};
+    EXPECT(bytes.find("\"action\":\"update-user-role\"") != std::string::npos);
+    EXPECT(bytes.find("\"role\":\"admin\"") != std::string::npos);
+    EXPECT(bytes.find("\"targetUserId\":\"" + std::string {sUserA} + "\"") !=
+           std::string::npos);
+
+    // factory-reset requires a valid passcode and carries nothing else.
+    request = SessionAction::Request {};
+    request.kind = SessionAction::Kind::FactoryReset;
+    EXPECT(!SessionAction::validate(request, error));
+    request.passcode = "12345";
+    EXPECT(!SessionAction::validate(request, error));
+    request.passcode = "123456";
+    EXPECT(SessionAction::validate(request, error));
+    request.targetUserId = sUserA;
+    EXPECT(!SessionAction::validate(request, error));
+    request.targetUserId.clear();
+
+    // A role field is invalid on every other action.
+    request = SessionAction::Request {};
+    request.kind = SessionAction::Kind::DeleteUser;
+    request.targetUserId = sUserA;
+    request.role = "admin";
+    EXPECT(!SessionAction::validate(request, error));
+}

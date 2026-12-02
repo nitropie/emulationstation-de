@@ -46,6 +46,29 @@ private:
     std::string mScope;
 };
 
+class GuiDeviceUsers : public GuiSettings
+{
+public:
+    GuiDeviceUsers();
+
+private:
+    Window* mWindow;
+};
+
+class GuiFactoryReset : public GuiSettings
+{
+public:
+    GuiFactoryReset();
+
+private:
+    void firstConfirm();
+    void secondConfirm();
+    void requestPasscode();
+    void submit(const std::string& passcode);
+
+    Window* mWindow;
+};
+
 class GuiDeviceSettingsHistory : public GuiSettings
 {
 public:

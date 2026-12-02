@@ -301,6 +301,10 @@ namespace SessionAction
                 return "rollback-device-settings";
             case Kind::DeleteUser:
                 return "delete-user";
+            case Kind::UpdateUserRole:
+                return "update-user-role";
+            case Kind::FactoryReset:
+                return "factory-reset";
             case Kind::Logout:
                 return "logout";
             case Kind::Power:
@@ -362,6 +366,10 @@ namespace SessionAction
         if (!request.powerAction.empty()) {
             out += ",\"powerAction\":";
             appendJsonString(out, request.powerAction);
+        }
+        if (!request.role.empty()) {
+            out += ",\"role\":";
+            appendJsonString(out, request.role);
         }
         out += ",\"requestId\":";
         appendJsonString(out, requestId);
@@ -447,6 +455,8 @@ namespace SessionAction
             return true;
         };
 
+        if (request.kind != Kind::UpdateUserRole && !request.role.empty())
+            return failField("role");
         if (request.kind != Kind::UpdateDeviceSettings &&
             request.kind != Kind::RollbackDeviceSettings) {
             if (!request.scope.empty())
@@ -663,6 +673,32 @@ namespace SessionAction
                     return false;
                 }
                 return requireEmpty(request.displayName, "displayName") &&
+                       requireEmpty(request.avatar, "avatar") &&
+                       requireEmpty(request.powerAction, "powerAction");
+            case Kind::UpdateUserRole:
+                if (!requireValue(request.targetUserId, "targetUserId"))
+                    return false;
+                if (!isUuidV4(request.targetUserId)) {
+                    error = "the session request target is not a canonical UUIDv4";
+                    return false;
+                }
+                if (request.role != "admin" && request.role != "user") {
+                    error = "the session request role is not admin or user";
+                    return false;
+                }
+                return requireEmpty(request.passcode, "passcode") &&
+                       requireEmpty(request.displayName, "displayName") &&
+                       requireEmpty(request.avatar, "avatar") &&
+                       requireEmpty(request.powerAction, "powerAction");
+            case Kind::FactoryReset:
+                if (!requireValue(request.passcode, "passcode"))
+                    return false;
+                if (!PasscodeHash::isValidPasscode(request.passcode)) {
+                    error = "the session request passcode must be 6..=64 ASCII digits";
+                    return false;
+                }
+                return requireEmpty(request.targetUserId, "targetUserId") &&
+                       requireEmpty(request.displayName, "displayName") &&
                        requireEmpty(request.avatar, "avatar") &&
                        requireEmpty(request.powerAction, "powerAction");
             case Kind::Logout:

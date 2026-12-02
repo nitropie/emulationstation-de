@@ -1,0 +1,4 @@
+wait-text "WELCOME" 300
+assert-text "onboarding purpose=onboarding step=welcome"
+capture factory-onboarding
+quit

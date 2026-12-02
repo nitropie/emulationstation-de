@@ -12,7 +12,9 @@
 #include "guis/GuiMsgBox.h"
 #include "guis/GuiPasscodePrompt.h"
 #include "guis/GuiTextEditKeyboardPopup.h"
+#include "profiles/ProfileMode.h"
 #include "profiles/ProfileRbac.h"
+#include "profiles/ProfileSession.h"
 #include "utils/LocalizationUtil.h"
 
 #include <functional>
@@ -89,6 +91,12 @@ GuiDeviceSettings::GuiDeviceSettings()
                          mWindow->pushGui(new GuiDeviceSettingsScope(
                              "seed_defaults", _("DEFAULT PROFILE SEED")));
                      },
+                     mMenuColorPrimary);
+        addActionRow(*this, _("MANAGE USERS"),
+                     [this] { mWindow->pushGui(new GuiDeviceUsers()); },
+                     mMenuColorPrimary);
+        addActionRow(*this, _("FACTORY RESET"),
+                     [this] { mWindow->pushGui(new GuiFactoryReset()); },
                      mMenuColorPrimary);
     }
 }
@@ -183,6 +191,177 @@ void GuiDeviceSettingsScope::publish(SessionAction::Request& request)
     std::string error;
     if (!SessionAction::publish(request, error))
         mWindow->pushGui(new GuiMsgBox(error.empty() ? _("THE SETTING WAS NOT CHANGED") : error));
+}
+
+namespace
+{
+    std::string roleLabel(const std::string& role)
+    {
+        return role == "admin" ? _("ADMIN") : _("USER");
+    }
+
+    std::string userName(const ProfileSession::CatalogEntry& entry)
+    {
+        return entry.displayName.empty() ? entry.id : entry.displayName;
+    }
+
+    int adminCount(const ProfileSession::Catalog& catalog)
+    {
+        int count {0};
+        for (const ProfileSession::CatalogEntry& entry : catalog.profiles) {
+            if (entry.role == "admin")
+                ++count;
+        }
+        return count;
+    }
+
+    class GuiDeviceUserActions : public GuiSettings
+    {
+    public:
+        GuiDeviceUserActions(ProfileSession::CatalogEntry entry, int admins)
+            : GuiSettings(userName(entry) + "   " + roleLabel(entry.role))
+            , mWindow {Window::getInstance()}
+            , mEntry {std::move(entry)}
+            , mAdmins {admins}
+        {
+            const bool lastAdmin {mEntry.role == "admin" && mAdmins <= 1};
+            if (mEntry.role == "user") {
+                addActionRow(*this, _("PROMOTE TO ADMIN"),
+                             [this] { submitRole("admin"); }, mMenuColorPrimary);
+            }
+            else if (lastAdmin) {
+                addStatusRow(*this, _("THE LAST ADMIN CANNOT BE DEMOTED"));
+            }
+            else {
+                addActionRow(*this, _("DEMOTE TO USER"),
+                             [this] { submitRole("user"); }, mMenuColorPrimary);
+            }
+            if (lastAdmin) {
+                addStatusRow(*this, _("THE LAST ADMIN CANNOT BE DELETED"));
+            }
+            else {
+                addActionRow(*this, _("DELETE USER"),
+                             [this] { confirmDelete(); }, mMenuColorPrimary);
+            }
+        }
+
+    private:
+        void submitRole(const std::string& role)
+        {
+            SessionAction::Request request;
+            request.kind = SessionAction::Kind::UpdateUserRole;
+            request.targetUserId = mEntry.id;
+            request.role = role;
+            std::string error;
+            if (!SessionAction::publish(request, error))
+                mWindow->pushGui(new GuiMsgBox(
+                    error.empty() ? _("THE ROLE WAS NOT CHANGED") : error));
+        }
+
+        void confirmDelete()
+        {
+            mWindow->pushGui(new GuiMsgBox(
+                _("DELETE THIS USER? THEIR PROFILE, SETTINGS AND SAVES WILL BE ERASED"),
+                _("YES"), [this] { requestPasscode(); }, _("NO"), nullptr));
+        }
+
+        void requestPasscode()
+        {
+            // The supervisor verifies the admin passcode; the frontend only
+            // collects the digits and never sees the stored hash.
+            mWindow->pushGui(new GuiPasscodePrompt(
+                GuiPasscodePrompt::Mode::Collect,
+                [this](const std::string& digits) { submitDelete(digits); }, [] {}, true));
+        }
+
+        void submitDelete(const std::string& passcode)
+        {
+            SessionAction::Request request;
+            request.kind = SessionAction::Kind::DeleteUser;
+            request.targetUserId = mEntry.id;
+            request.passcode = passcode;
+            std::string error;
+            if (!SessionAction::publish(request, error))
+                mWindow->pushGui(new GuiMsgBox(
+                    error.empty() ? _("THE USER WAS NOT DELETED") : error));
+        }
+
+        Window* mWindow;
+        ProfileSession::CatalogEntry mEntry;
+        int mAdmins;
+    };
+} // namespace
+
+GuiDeviceUsers::GuiDeviceUsers()
+    : GuiSettings(_("MANAGE USERS"))
+    , mWindow {Window::getInstance()}
+{
+    const ProfileRbac::State rbac {ProfileRbac::current()};
+    if (!ProfileRbac::canManageGlobalPrivileged(rbac)) {
+        addStatusRow(*this, _("ONLY AN ADMIN CAN MANAGE USERS"));
+        return;
+    }
+    const ProfileSession::Catalog catalog {ProfileMode::session().catalog()};
+    if (catalog.profiles.empty()) {
+        addStatusRow(*this, _("NO USERS YET"));
+        return;
+    }
+    const int admins {adminCount(catalog)};
+    for (const ProfileSession::CatalogEntry& entry : catalog.profiles) {
+        addActionRow(*this, userName(entry) + "   " + roleLabel(entry.role),
+                     [this, entry, admins] {
+                         mWindow->pushGui(new GuiDeviceUserActions(entry, admins));
+                     },
+                     mMenuColorPrimary);
+    }
+}
+
+GuiFactoryReset::GuiFactoryReset()
+    : GuiSettings(_("FACTORY RESET"))
+    , mWindow {Window::getInstance()}
+{
+    const ProfileRbac::State rbac {ProfileRbac::current()};
+    if (!ProfileRbac::canManageGlobalPrivileged(rbac)) {
+        addStatusRow(*this, _("ONLY AN ADMIN CAN RESET THE DEVICE"));
+        return;
+    }
+    addStatusRow(*this, _("EVERY PROFILE, SAVE, SETTING AND PAIRING IS ERASED"));
+    addStatusRow(*this, _("THE SHARED ROM LIBRARY IS KEPT INTACT"));
+    addActionRow(*this, _("RESET THE DEVICE"),
+                 [this] { firstConfirm(); }, mMenuColorPrimary);
+}
+
+void GuiFactoryReset::firstConfirm()
+{
+    mWindow->pushGui(new GuiMsgBox(
+        _("FACTORY RESET ERASES ALL PROFILES, SAVES, DEVICE SETTINGS AND WIRELESS "
+          "PAIRINGS. THE SHARED ROM LIBRARY IS KEPT."),
+        _("CONTINUE"), [this] { secondConfirm(); }, _("CANCEL"), nullptr));
+}
+
+void GuiFactoryReset::secondConfirm()
+{
+    mWindow->pushGui(new GuiMsgBox(
+        _("THIS CANNOT BE UNDONE. RESET THE DEVICE?"), _("RESET"),
+        [this] { requestPasscode(); }, _("CANCEL"), nullptr));
+}
+
+void GuiFactoryReset::requestPasscode()
+{
+    mWindow->pushGui(new GuiPasscodePrompt(
+        GuiPasscodePrompt::Mode::Collect,
+        [this](const std::string& digits) { submit(digits); }, [] {}, true));
+}
+
+void GuiFactoryReset::submit(const std::string& passcode)
+{
+    SessionAction::Request request;
+    request.kind = SessionAction::Kind::FactoryReset;
+    request.passcode = passcode;
+    std::string error;
+    if (!SessionAction::publish(request, error))
+        mWindow->pushGui(new GuiMsgBox(
+            error.empty() ? _("THE DEVICE WAS NOT RESET") : error));
 }
 
 GuiDeviceSettingsHistory::GuiDeviceSettingsHistory(std::string scope, std::string title)

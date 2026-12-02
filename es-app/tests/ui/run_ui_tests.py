@@ -3207,7 +3207,9 @@ def check_phase(staging, expect, result, ledger, seen_nonces):
 
     # The session produces R/profile-settings.json in its exclusive transaction and exports that
     # path to every profile child; the chooser must not see it at all.
-    if not os.path.isfile(staging["sessionBundlePath"]):
+    # A factory-reset phase removes the bundle and starts onboarding, so it declares the
+    # absence explicitly; every ordinary phase must have written the bundle.
+    if expect.get("sessionBundle", True) and not os.path.isfile(staging["sessionBundlePath"]):
         fail("the session did not write R/profile-settings.json")
     for start in ledger:
         if start.get("mode") == "chooser":
@@ -3967,8 +3969,10 @@ SUPERVISED_DURATION_ORDER = (
     "supervised-switch-roundtrip",
     "supervised-profile-metadata",
     "supervised-guest-exit",
+    "supervised-manage-users",
     "supervised-crash-resume",
     "supervised-start-failure",
+    "supervised-factory-reset",
     "supervised-profile-last-admin",
     "supervised-kiosk-passcode",
     "supervised-login-refused-retry",

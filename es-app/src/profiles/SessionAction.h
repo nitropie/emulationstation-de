@@ -34,6 +34,8 @@ namespace SessionAction
         UpdateDeviceSettings,
         RollbackDeviceSettings,
         DeleteUser,
+        UpdateUserRole,
+        FactoryReset,
         Logout,
         Power
     };
@@ -70,6 +72,8 @@ namespace SessionAction
         std::string guestPasscode;
         long long targetRevisionId {0};
         bool hasTargetRevision {false};
+        // update-user-role: admin or user
+        std::string role;
         // power: reboot, poweroff or suspend
         std::string powerAction;
     };

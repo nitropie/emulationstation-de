@@ -11,17 +11,15 @@
 #ifndef ES_APP_PROFILES_PROFILE_SWITCH_UI_H
 #define ES_APP_PROFILES_PROFILE_SWITCH_UI_H
 
-#include <cstddef>
 #include <string>
 
 namespace ProfileSwitchUi
 {
-    // LOGOUT is offered only in a resolved profile session with a usable session environment
-    // and at least one other declared profile to return to. It is never shown in chooser mode.
-    bool isLogoutVisible(bool switchEnabled,
-                         bool chooserMode,
-                         std::size_t declaredProfiles,
-                         bool sessionResolved);
+    // LOGOUT is offered in every resolved authenticated profile session, including
+    // the last declared profile. It is never shown in chooser mode or while the
+    // session environment is unavailable; the kiosk denial lives in the dispatch
+    // predicate.
+    bool isLogoutVisible(bool switchEnabled, bool chooserMode, bool sessionResolved);
 
     // A user-facing sentence for a refused logout. The blocker names and the flush failure are
     // the ones the client reports; unknown text falls back to a generic sentence.

@@ -1,0 +1,20 @@
+{
+  "runs": 2,
+  "profile": {
+    "fixture": "profileempty",
+    "id": "bbb35f7a-a579-4721-8510-2f777c27225a",
+    "metadata": "profile.json",
+    "role": "user"
+  },
+  "launch": [
+    "rbac-one-profile-logout.txt"
+  ],
+  "exitStatus": 42,
+  "request": {
+    "expect": "bytes",
+    "golden": "switch-request-chooser.golden.json"
+  },
+  "switch": {
+    "singleProfile": true
+  }
+}

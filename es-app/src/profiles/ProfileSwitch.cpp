@@ -12,6 +12,7 @@
 #include "SystemData.h"
 #include "Window.h"
 #include "profiles/ProfileMode.h"
+#include "profiles/ProfileRbac.h"
 #include "utils/PlatformUtil.h"
 
 #include <algorithm>
@@ -513,8 +514,10 @@ namespace ProfileSwitch
             error = "profile mode has no resolved session";
             return false;
         }
-        if (ProfileMode::session().catalog().profiles.size() <= 1) {
-            error = "cannot log out with a single declared profile";
+        // Authoritative dispatch guard: the menu row and the deferred callback
+        // are not the only callers, and kiosk must never write a logout request.
+        if (!ProfileRbac::canLogout(ProfileRbac::current())) {
+            error = "logout is not available in this session";
             return false;
         }
         std::string reason;
@@ -532,6 +535,13 @@ namespace ProfileSwitch
         // Re-check idle: the flush above may have changed the world.
         if (!isIdle(reason)) {
             error = "the frontend stopped being idle: " + reason;
+            return false;
+        }
+
+        // Re-check at the request boundary: the flush above may have run user
+        // code, and the deferred UI path must not bypass the authority.
+        if (!ProfileRbac::canLogout(ProfileRbac::current())) {
+            error = "logout is not available in this session";
             return false;
         }
 

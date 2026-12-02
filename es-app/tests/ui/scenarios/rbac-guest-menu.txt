@@ -1,0 +1,19 @@
+# The Guest session keeps browsing, favourites and volume; it gets no profile
+# surface, no network settings, no kiosk entry and no power menu.
+wait-text "Super Nintendo Entertainment System" 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+assert-text "SOUND SETTINGS"
+assert-absent "PROFILE"
+assert-absent "UI SETTINGS"
+assert-absent "INPUT DEVICE SETTINGS"
+assert-absent "WI-FI"
+assert-absent "BLUETOOTH"
+assert-absent "GAME COLLECTION SETTINGS"
+assert-absent "OTHER SETTINGS"
+assert-absent "UTILITIES"
+assert-absent "ENTER KIOSK MODE"
+assert-absent "QUIT"
+capture rbac-guest-menu
+quit

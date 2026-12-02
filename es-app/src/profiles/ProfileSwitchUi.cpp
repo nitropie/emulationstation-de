@@ -25,10 +25,12 @@ namespace ProfileSwitchUi
 {
     bool isLogoutVisible(const bool switchEnabled,
                          const bool chooserMode,
-                         const std::size_t declaredProfiles,
                          const bool sessionResolved)
     {
-        return switchEnabled && !chooserMode && declaredProfiles > 1 && sessionResolved;
+        // LOGOUT is available to every resolved authenticated session, including
+        // the last declared profile; only legacy/chooser/unresolved sessions lack
+        // it. The kiosk guard lives in the dispatch predicate.
+        return switchEnabled && !chooserMode && sessionResolved;
     }
 
     std::string failureText(const std::string& error)
@@ -55,8 +57,7 @@ namespace ProfileSwitchUi
             startsWith(error, "the readiness descriptor") ||
             startsWith(error, "the session root") ||
             startsWith(error, "profile mode has no resolved session") ||
-            startsWith(error, "a logout request is not available in chooser mode") ||
-            startsWith(error, "cannot log out with a single declared profile")) {
+            startsWith(error, "a logout request is not available in chooser mode")) {
             return _("Logging out is not available right now.");
         }
 

@@ -13,6 +13,7 @@
 
 #include "Settings.h"
 #include "profiles/ProfileMode.h"
+#include "profiles/ProfileRbac.h"
 #include "profiles/ProfileSession.h"
 
 #include "ProfileDatabaseTestSupport.h"
@@ -589,7 +590,7 @@ TEST_CASE(logoutRequestRefusesChooserMode)
     clearSwitchEnvironment();
 }
 
-TEST_CASE(logoutRequestRefusesASingleProfile)
+TEST_CASE(logoutRequestWritesForTheLastDeclaredProfile)
 {
     ProfileFixture fixture {"single-profile"};
     fixture.enter();
@@ -621,11 +622,60 @@ TEST_CASE(logoutRequestRefusesASingleProfile)
     ProfileSwitch::resetForTesting();
     ProfileSwitch::initialize();
 
+    ProfileSwitch::setRequestIdForTesting(sRequestId);
+    int quits {0};
+    ProfileSwitch::setQuitHandlerForTesting([&quits]() { ++quits; });
+
+    std::string error;
+    EXPECT(ProfileSwitch::requestLogout(error));
+    EXPECT(error.empty());
+    EXPECT(quits == 1);
+    EXPECT(ProfileSwitch::hasRequest());
+    const std::string request {readFile(fixture.root / "switch-request.json")};
+    EXPECT(request.find("\"sourceProfileId\":\"" + std::string {sProfileA} + "\"") !=
+           std::string::npos);
+    EXPECT(request.find("\"targetProfileId\":\"chooser\"") != std::string::npos);
+
+    clearSwitchEnvironment();
+}
+
+TEST_CASE(logoutRequestRefusesKioskDispatchWithoutWriting)
+{
+    ProfileFixture fixture {"kiosk-dispatch"};
+    fixture.enter();
+
+    const fs::path request {fixture.root / "switch-request.json"};
+    setEnv("NITROPIE_SESSION_MODE", "profile");
+    setEnv("NITROPIE_SESSION_NONCE", sNonce);
+    setEnv("NITROPIE_SESSION_ROOT", fixture.root.string());
+    setEnv("NITROPIE_SWITCH_REQUEST", request.string());
+    Pipe pipe;
+    setEnv("NITROPIE_READY_FD", std::to_string(pipe.writeFd));
+    ProfileSwitch::resetForTesting();
+    ProfileSwitch::initialize();
+    ProfileSwitch::setRequestIdForTesting(sRequestId);
+
+    int quits {0};
+    ProfileSwitch::setQuitHandlerForTesting([&quits]() { ++quits; });
+
+    ProfileRbac::resetForTest();
+    EXPECT(ProfileRbac::enterKiosk());
     std::string error;
     EXPECT(!ProfileSwitch::requestLogout(error));
-    EXPECT(error.find("single declared profile") != std::string::npos);
+    EXPECT(error.find("not available") != std::string::npos);
+    EXPECT(quits == 0);
     EXPECT(!ProfileSwitch::hasRequest());
+    EXPECT(!fs::exists(request));
 
+    // Leaving kiosk restores the same session's ability to log out.
+    ProfileRbac::exitKiosk();
+    error.clear();
+    EXPECT(ProfileSwitch::requestLogout(error));
+    EXPECT(error.empty());
+    EXPECT(quits == 1);
+    EXPECT(ProfileSwitch::hasRequest());
+
+    ProfileRbac::resetForTest();
     clearSwitchEnvironment();
 }
 

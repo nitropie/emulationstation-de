@@ -835,7 +835,6 @@ POLICY_SETTING_NAMES = (
     "LegacyGamelistFileLocation",
     "ShowHiddenFiles",
     "ShowQuitMenu",
-    "UIMode",
     "SplashScreenProgressBarColor",
     "BluetoothAudioMode",
 )
@@ -1190,10 +1189,14 @@ def stage_profile(fixture_root,
     with open(catalog_path, "w", encoding="utf-8") as handle:
         handle.write(catalog)
 
+    role = profile.get("role", "user")
+    if role not in ("guest", "user", "admin"):
+        fail(f"profile.role must be guest, user or admin, got {role!r}")
     env = {
         "NITROPIE_PROFILE_CATALOG": catalog_path,
         "NITROPIE_PROFILE_ID": profile["id"],
         "NITROPIE_PROFILE_SETTINGS": bundle_path,
+        "NITROPIE_PROFILE_ROLE": role,
     }
     return home, appdata, env
 

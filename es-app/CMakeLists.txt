@@ -129,6 +129,7 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiLaunchPresets.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiLaunchScreen.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiHistory.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiKioskMenu.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMenu.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiProfile.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiProfileChooser.cpp
@@ -165,6 +166,7 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileChooserModel.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileChooserController.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileMode.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileRbac.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileRecordKey.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSession.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSettingsBundle.cpp
@@ -547,6 +549,7 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileMetadataTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSessionTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileLayoutTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileRbacTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSwitchUiTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSwitchTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileChooserModelTests.cpp

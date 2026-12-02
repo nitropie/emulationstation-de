@@ -9,6 +9,8 @@
 
 #include "guis/GuiMenu.h"
 
+#include "profiles/ProfileRbac.h"
+
 #include "guis/GuiHistory.h"
 
 #include "guis/GuiProfile.h"
@@ -156,46 +158,57 @@ GuiMenu::GuiMenu()
     , mMenu {_("MAIN MENU")}
     , mThemeDownloaderReloadCounter {0}
 {
-    const bool isFullUI {UIModeController::getInstance()->isUIModeFull()};
-
     // Profile mode only. The screen is read-only when the profile is unresolved, so the entry
     // is still shown and explains why.
-    if (ProfileMode::isMode()) {
+    const ProfileRbac::State rbac {ProfileRbac::current()};
+
+    if (ProfileMode::isMode() && ProfileRbac::canManageOwnSettings(rbac)) {
         addEntry(_("PROFILE"), mMenuColorPrimary, true,
                  [this] { mWindow->pushGui(new GuiProfile()); });
     }
 
-    if (isFullUI && !ProfileMode::isMode())
+    if (ProfileRbac::canManageOwnSettings(rbac) && !ProfileMode::isMode())
         addEntry(_("SCRAPER"), mMenuColorPrimary, true, [this] { openScraperOptions(); });
 
-    if (isFullUI)
+    if (ProfileRbac::canManageOwnSettings(rbac))
         addEntry(_("UI SETTINGS"), mMenuColorPrimary, true, [this] { openUIOptions(); });
 
+    // Kiosk is a temporary session override. The profile menu owns the entry in a later slice;
+    // until then it lives here so the session can enter kiosk through the real UI.
+    if (ProfileMode::isMode() && ProfileRbac::canEnterKiosk(rbac))
+        addEntry(_("ENTER KIOSK MODE"), mMenuColorPrimary, true, [this] {
+            if (!ProfileRbac::enterKiosk())
+                return;
+            Window* window {mWindow};
+            window->defer([window] {
+                while (window->peekGui() != ViewController::getInstance())
+                    delete window->peekGui();
+            });
+        });
+
+    // Volume and audio output are available to every role, including Guest.
     addEntry(_("SOUND SETTINGS"), mMenuColorPrimary, true, [this] { openSoundOptions(); });
 
-    if (isFullUI)
+    if (ProfileRbac::canManageOwnSettings(rbac))
         addEntry(_("INPUT DEVICE SETTINGS"), mMenuColorPrimary, true,
                  [this] { openInputDeviceOptions(); });
 
-    // Strictly full UI mode: unlike the other settings entries this one also has to stay out of
-    // kid mode when EnableMenuKidMode is set. The entry also needs a real backend, so a build
-    // without Bluetooth support looks exactly like it did before the feature existed.
-    if (isFullUI && !UIModeController::getInstance()->isUIModeKid() &&
-        BluetoothManager::hasBackend())
+    // The network backends are only exposed to user and admin sessions. The entry also needs a
+    // real backend, so a build without Bluetooth support looks exactly like it did before.
+    if (ProfileRbac::canManageWifiBluetooth(rbac) && BluetoothManager::hasBackend())
         addEntry(_("BLUETOOTH"), mMenuColorPrimary, true, [this] { openBluetoothSettings(); });
 
-    if (isFullUI && !UIModeController::getInstance()->isUIModeKid() &&
-        WifiManager::hasBackend())
+    if (ProfileRbac::canManageWifiBluetooth(rbac) && WifiManager::hasBackend())
         addEntry(_("WI-FI"), mMenuColorPrimary, true, [this] { openWifiSettings(); });
 
-    if (isFullUI)
+    if (ProfileRbac::canManageOwnSettings(rbac))
         addEntry(_("GAME COLLECTION SETTINGS"), mMenuColorPrimary, true,
                  [this] { openCollectionSystemOptions(); });
 
-    if (isFullUI)
+    if (ProfileRbac::canManageOwnSettings(rbac))
         addEntry(_("OTHER SETTINGS"), mMenuColorPrimary, true, [this] { openOtherOptions(); });
 
-    if (isFullUI)
+    if (ProfileRbac::canManageOwnSettings(rbac))
         addEntry(_("UTILITIES"), mMenuColorPrimary, true, [this] { openUtilities(); });
 
     // QUIT opens a menu; there is no direct quit entry, because a quit leaves the appliance
@@ -206,13 +219,12 @@ GuiMenu::GuiMenu()
     showQuit = Settings::getInstance()->getBool("ShowQuitMenu");
 #endif
     const bool showLogout {
-        ProfileMode::isMode() &&
+        ProfileRbac::canLogout(rbac) && ProfileMode::isMode() &&
         ProfileSwitchUi::isLogoutVisible(ProfileSwitch::isEnabled(), ProfileSwitch::isChooser(),
-                                         ProfileMode::session().catalog().profiles.size(),
                                          ProfileMode::isResolved())};
+    const bool showPower {ProfileRbac::canPowerAction(rbac) && showQuit};
 
-    if (!Settings::getInstance()->getBool("ForceKiosk") &&
-        Settings::getInstance()->getString("UIMode") != "kiosk" && (showQuit || showLogout))
+    if (showPower || showLogout)
         addEntry(_("QUIT"), mMenuColorPrimary, true, [this] { openQuitMenu(); });
 
     addChild(&mMenu);
@@ -968,98 +980,37 @@ void GuiMenu::openUIOptions()
         }
     });
 
-    // UI mode.
+    // UI mode: FULL and KID are a reversible per-profile display filter. Kid mode only filters
+    // the gamelists by the kidgame metadata; it never blocks the menus and there is no passkey.
     auto uiMode = std::make_shared<OptionListComponent<std::string>>(_("UI MODE"), false);
-    std::string setMode;
-    if (Settings::getInstance()->getBool("ForceKiosk"))
-        setMode = "kiosk";
-    else if (Settings::getInstance()->getBool("ForceKid"))
-        setMode = "kid";
-    else
-        setMode = Settings::getInstance()->getString("UIMode");
+    const std::string setMode {
+        Settings::getInstance()->getString("UIMode") == "kid" ? "kid" : "full"};
     uiMode->add(_("FULL"), "full", setMode == "full");
-    uiMode->add(_("KIOSK"), "kiosk", setMode == "kiosk");
     uiMode->add(_("KID"), "kid", setMode == "kid");
-    // If there are no objects returned, then there must be a manually modified entry in the
-    // configuration file. Simply set the UI mode to "full" in this case.
-    if (uiMode->getSelectedObjects().size() == 0)
-        uiMode->selectEntry(0);
     s->addWithLabel(_("UI MODE"), uiMode);
     s->lockPolicyRow("UIMode", uiMode.get());
     s->addSaveFunc([uiMode, this, s] {
-        std::string selectedMode {uiMode->getSelected()};
-        // If any of the force flags are set, then always apply and save the setting.
-        if (selectedMode == Settings::getInstance()->getString("UIMode") &&
-            !Settings::getInstance()->getBool("ForceFull") &&
-            !Settings::getInstance()->getBool("ForceKiosk") &&
-            !Settings::getInstance()->getBool("ForceKid")) {
+        const std::string selectedMode {uiMode->getSelected()};
+        if (selectedMode == Settings::getInstance()->getString("UIMode"))
             return;
-        }
-        else if (selectedMode != "full") {
-            std::string msg;
-            if (selectedMode == "kiosk") {
-                msg = Utils::String::format(
-                    _("THIS CHANGES THE UI TO THE RESTRICTED MODE\n'KIOSK'\n"
-                      "THIS WILL HIDE MOST MENU OPTIONS\n"
-                      "TO UNLOCK AND RETURN TO THE FULL UI, ENTER THIS CODE:\n%s\n\n"
-                      "DO YOU WANT TO PROCEED?"),
-                    UIModeController::getInstance()->getFormattedPassKeyStr().c_str());
+        LOG(LogDebug) << "GuiMenu::openUISettings(): Setting UI mode to '" << selectedMode << "'.";
+        Settings::getInstance()->setString("UIMode", selectedMode);
+        if (CollectionSystemsManager::getInstance()->isEditing())
+            CollectionSystemsManager::getInstance()->exitEditMode();
+        UIModeController::getInstance()->setCurrentUIMode(selectedMode);
+        for (auto it = SystemData::sSystemVector.cbegin(); it != SystemData::sSystemVector.cend();
+             ++it) {
+            if ((*it)->getThemeFolder() == "custom-collections") {
+                for (FileData* customSystem : (*it)->getRootFolder()->getChildrenListToDisplay())
+                    customSystem->getSystem()->getIndex()->resetFilters();
             }
-            else {
-                msg = Utils::String::format(
-                    _("THIS CHANGES THE UI TO THE RESTRICTED MODE\n'KID'\n"
-                      "THIS ONLY ENABLES GAMES THAT HAVE BEEN FLAGGED\n"
-                      "AS SUITABLE FOR CHILDREN\n"
-                      "TO UNLOCK AND RETURN TO THE FULL UI, ENTER THIS CODE:\n%s\n\n"
-                      "DO YOU WANT TO PROCEED?"),
-                    UIModeController::getInstance()->getFormattedPassKeyStr().c_str());
-            }
-            mWindow->pushGui(new GuiMsgBox(
-                msg, _("YES"),
-                [this, selectedMode] {
-                    LOG(LogDebug) << "GuiMenu::openUISettings(): Setting UI mode to '"
-                                  << selectedMode << "'.";
-                    Settings::getInstance()->setString("UIMode", selectedMode);
-                    Settings::getInstance()->setBool("ForceFull", false);
-                    Settings::getInstance()->setBool("ForceKiosk", false);
-                    Settings::getInstance()->setBool("ForceKid", false);
-                    Settings::getInstance()->saveFile();
-                    if (CollectionSystemsManager::getInstance()->isEditing())
-                        CollectionSystemsManager::getInstance()->exitEditMode();
-                    UIModeController::getInstance()->setCurrentUIMode(selectedMode);
-                    for (auto it = SystemData::sSystemVector.cbegin();
-                         it != SystemData::sSystemVector.cend(); ++it) {
-                        if ((*it)->getThemeFolder() == "custom-collections") {
-                            for (FileData* customSystem :
-                                 (*it)->getRootFolder()->getChildrenListToDisplay())
-                                customSystem->getSystem()->getIndex()->resetFilters();
-                        }
-                        (*it)->sortSystem();
-                        (*it)->getIndex()->resetFilters();
-                    }
-                    ViewController::getInstance()->reloadAll();
-                    ViewController::getInstance()->goToSystem(SystemData::sSystemVector.front(),
-                                                              false);
-                    mWindow->invalidateCachedBackground();
-                },
-                _("NO"), nullptr, "", nullptr, "", nullptr, nullptr, true));
+            (*it)->sortSystem();
+            (*it)->getIndex()->resetFilters();
         }
-        else {
-            LOG(LogDebug) << "GuiMenu::openUISettings(): Setting UI mode to '" << selectedMode
-                          << "'.";
-            Settings::getInstance()->setString("UIMode", uiMode->getSelected());
-            Settings::getInstance()->setBool("ForceFull", false);
-            Settings::getInstance()->setBool("ForceKiosk", false);
-            Settings::getInstance()->setBool("ForceKid", false);
-            UIModeController::getInstance()->setCurrentUIMode("full");
-            s->setNeedsSaving();
-            s->setNeedsSorting();
-            s->setNeedsSortingCollections();
-            s->setNeedsResetFilters();
-            s->setNeedsReloading();
-            s->setNeedsGoToSystem(SystemData::sSystemVector.front());
-            s->setInvalidateCachedBackground();
-        }
+        ViewController::getInstance()->reloadAll();
+        ViewController::getInstance()->goToSystem(SystemData::sSystemVector.front(), false);
+        mWindow->invalidateCachedBackground();
+        s->setNeedsSaving();
     });
 
     // Random entry button.
@@ -2498,19 +2449,6 @@ void GuiMenu::openOtherOptions()
         }
     });
 
-    // Whether to enable the menu in Kid mode.
-    auto enableMenuKidMode = std::make_shared<SwitchComponent>();
-    enableMenuKidMode->setState(Settings::getInstance()->getBool("EnableMenuKidMode"));
-    s->addWithLabel(_("ENABLE MENU IN KID MODE"), enableMenuKidMode);
-    s->lockPolicyRow("EnableMenuKidMode", enableMenuKidMode.get());
-    s->addSaveFunc([enableMenuKidMode, s] {
-        if (Settings::getInstance()->getBool("EnableMenuKidMode") !=
-            enableMenuKidMode->getState()) {
-            Settings::getInstance()->setBool("EnableMenuKidMode", enableMenuKidMode->getState());
-            s->setNeedsSaving();
-        }
-    });
-
 // macOS requires root privileges to reboot and power off so it doesn't make much
 // sense to enable this setting and menu entry for that operating system.
 #if !defined(__APPLE__) && !defined(__ANDROID__)
@@ -2740,15 +2678,19 @@ void GuiMenu::openQuitMenu()
     Window* window {mWindow};
 
     ComponentListRow row;
+    const ProfileRbac::State rbac {ProfileRbac::current()};
 
     const bool showLogout {
-        ProfileMode::isMode() &&
+        ProfileRbac::canLogout(rbac) && ProfileMode::isMode() &&
         ProfileSwitchUi::isLogoutVisible(ProfileSwitch::isEnabled(), ProfileSwitch::isChooser(),
-                                         ProfileMode::session().catalog().profiles.size(),
                                          ProfileMode::isResolved())};
 
     if (showLogout) {
         row.makeAcceptInputHandler([window] {
+            if (!ProfileRbac::canLogout(ProfileRbac::current())) {
+                LOG(LogWarning) << "LOGOUT is not available in this session";
+                return;
+            }
             window->pushGui(new GuiMsgBox(
                 _("REALLY LOGOUT?"), _("YES"),
                 [window] {
@@ -2774,10 +2716,15 @@ void GuiMenu::openQuitMenu()
         row.elements.clear();
     }
 
-    // Upstream semantics: this setting also controls the reboot, power-off and suspend
-    // entries. It never controls LOGOUT, which is not a power action.
-    if (Settings::getInstance()->getBool("ShowQuitMenu")) {
+    // The reboot, power-off and suspend entries need both the appliance setting and a
+    // user/admin session; kiosk and Guest never get them. LOGOUT is not a power action and is
+    // never controlled by this setting.
+    if (Settings::getInstance()->getBool("ShowQuitMenu") && ProfileRbac::canPowerAction(rbac)) {
         row.makeAcceptInputHandler([window] {
+            if (!ProfileRbac::canPowerAction(ProfileRbac::current())) {
+                LOG(LogWarning) << "Power actions are not available in this session";
+                return;
+            }
             window->pushGui(new GuiMsgBox(
                 _("REALLY REBOOT?"), _("YES"),
                 [] {
@@ -2795,6 +2742,10 @@ void GuiMenu::openQuitMenu()
 
         row.elements.clear();
         row.makeAcceptInputHandler([window] {
+            if (!ProfileRbac::canPowerAction(ProfileRbac::current())) {
+                LOG(LogWarning) << "Power actions are not available in this session";
+                return;
+            }
             window->pushGui(new GuiMsgBox(
                 _("REALLY POWER OFF?"), _("YES"),
                 [] {
@@ -2813,6 +2764,10 @@ void GuiMenu::openQuitMenu()
 #if !defined(__HAIKU__)
         row.elements.clear();
         row.makeAcceptInputHandler([window, this] {
+            if (!ProfileRbac::canPowerAction(ProfileRbac::current())) {
+                LOG(LogWarning) << "Power actions are not available in this session";
+                return;
+            }
             window->pushGui(new GuiMsgBox(
                 _("REALLY SUSPEND?"), _("YES"),
                 [this] {

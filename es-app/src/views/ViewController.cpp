@@ -13,6 +13,7 @@
 #include "views/ViewController.h"
 
 #include "profiles/ProfileMode.h"
+#include "profiles/ProfileRbac.h"
 
 #include "ApplicationUpdater.h"
 #include "AudioManager.h"
@@ -33,6 +34,7 @@
 #include "guis/GuiApplicationUpdater.h"
 #include "guis/GuiGameImporter.h"
 #include "guis/GuiLaunchPresets.h"
+#include "guis/GuiKioskMenu.h"
 #include "guis/GuiMenu.h"
 #include "guis/GuiTextEditKeyboardPopup.h"
 #include "guis/GuiTextEditPopup.h"
@@ -50,8 +52,9 @@ namespace
     // upstream hides the menu and its help prompt entirely.
     bool menuAvailable()
     {
-        return !UIModeController::getInstance()->isUIModeKid() ||
-               Settings::getInstance()->getBool("EnableMenuKidMode");
+        // Kid mode is a display filter; the menu stays available so FULL can
+        // always be restored without a passkey.
+        return true;
     }
 } // namespace
 
@@ -1433,7 +1436,10 @@ bool ViewController::input(InputConfig* config, Input input)
         // Finally, if the camera is currently moving, reset its position.
         cancelViewTransitions();
 
-        mWindow->pushGui(new GuiMenu());
+        if (ProfileRbac::isKiosk())
+            mWindow->pushGui(new GuiKioskMenu());
+        else
+            mWindow->pushGui(new GuiMenu());
         return true;
     }
 
@@ -1441,10 +1447,6 @@ bool ViewController::input(InputConfig* config, Input input)
         mWindow->setAllowTextScrolling(true);
         mWindow->setAllowFileAnimation(true);
     }
-
-    // Check if UI mode has changed due to passphrase completion.
-    if (UIModeController::getInstance()->listen(config, input))
-        return true;
 
     if (mCurrentView)
         return mCurrentView->input(config, input);

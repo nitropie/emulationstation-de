@@ -1,0 +1,52 @@
+# The last declared profile can log out: LOGOUT is visible for a resolved
+# authenticated session and the request routes back to the chooser.
+wait-text "Super Nintendo Entertainment System" 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+assert-text "UI SETTINGS"
+
+# QUIT is the last entry; extra Down presses clamp there.
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+wait-text "LOGOUT" 300
+assert-text "REBOOT SYSTEM"
+assert-absent "QUIT ES-DE"
+capture rbac-one-profile-quit
+
+key return down
+key return up
+wait-text "REALLY LOGOUT?" 300
+key return down
+key return up
+expect-exit

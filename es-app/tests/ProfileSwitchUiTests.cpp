@@ -14,19 +14,16 @@
 
 TEST_CASE(profileLogoutUiVisibilityMatrix)
 {
-    // Two declared profiles, a usable session environment and a resolved session.
-    EXPECT(ProfileSwitchUi::isLogoutVisible(true, false, 2, true));
-    EXPECT(ProfileSwitchUi::isLogoutVisible(true, false, 6, true));
+    // A resolved authenticated session always offers LOGOUT, including the last
+    // declared profile. The declared profile count is no longer an input.
+    EXPECT(ProfileSwitchUi::isLogoutVisible(true, false, true));
 
     // Legacy mode: the session environment is not present.
-    EXPECT(!ProfileSwitchUi::isLogoutVisible(false, false, 2, true));
+    EXPECT(!ProfileSwitchUi::isLogoutVisible(false, false, true));
     // Chooser mode: never.
-    EXPECT(!ProfileSwitchUi::isLogoutVisible(true, true, 2, true));
-    // One or zero profiles: there is no chooser to return to.
-    EXPECT(!ProfileSwitchUi::isLogoutVisible(true, false, 1, true));
-    EXPECT(!ProfileSwitchUi::isLogoutVisible(true, false, 0, true));
+    EXPECT(!ProfileSwitchUi::isLogoutVisible(true, true, true));
     // An unresolved session cannot log out either.
-    EXPECT(!ProfileSwitchUi::isLogoutVisible(true, false, 2, false));
+    EXPECT(!ProfileSwitchUi::isLogoutVisible(true, false, false));
 }
 
 TEST_CASE(profileLogoutUiFailureText)
@@ -47,8 +44,6 @@ TEST_CASE(profileLogoutUiFailureText)
     EXPECT(failureText("the flush failed: settings: disk full") ==
            "The profile could not be saved: settings: disk full");
 
-    EXPECT(failureText("cannot log out with a single declared profile") ==
-           "Logging out is not available right now.");
     EXPECT(failureText("a logout request is not available in chooser mode") ==
            "Logging out is not available right now.");
     EXPECT(failureText("the switch environment is not usable") ==

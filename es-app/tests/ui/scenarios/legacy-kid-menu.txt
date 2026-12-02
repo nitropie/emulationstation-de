@@ -1,11 +1,10 @@
-# Legacy kid mode with EnableMenuKidMode off: Start is a no-op exactly as upstream. There is no
-# profile environment, so no reduced menu and no SWITCH PROFILE.
+# Kid mode is a display filter only: the Start menu stays available so the user
+# can always switch back to FULL. There is no passkey listener.
 wait-text "Super Nintendo Entertainment System" 600
 key escape down
 key escape up
-wait-frames 40
-assert-absent "MAIN MENU"
+wait-text "MAIN MENU" 200
+assert-text "UI SETTINGS"
 assert-absent "SWITCH PROFILE"
-assert-text "Super Nintendo Entertainment System"
-capture start
+capture kid-menu
 quit

@@ -11,6 +11,8 @@
 
 #include "TestHarness.h"
 
+#include "UIModeController.h"
+
 #include "FileData.h"
 #include "FileSorts.h"
 #include "Settings.h"
@@ -359,7 +361,10 @@ TEST_CASE(sortCountsOnlyKidGamesInKidMode)
     Settings::getInstance()->setBool("ShowHiddenGames", false);
 
     Fixture fixture;
-    Settings::getInstance()->setBool("ForceKid", true);
+    // Kid mode is a display filter, not a forced setting: enter it through the
+    // UI mode controller.
+    Settings::getInstance()->setString("UIMode", "kid");
+    UIModeController::getInstance()->setCurrentUIMode("kid");
 
     for (FileData* child : fixture.root->getChildren()) {
         if (child->metadata.get("name") == "Beta Game")
@@ -371,6 +376,9 @@ TEST_CASE(sortCountsOnlyKidGamesInKidMode)
     // Beta Game is the only kid game that is not hidden and counts as a game.
     EXPECT(fixture.root->getGameCount().first == 1);
     EXPECT(fixture.root->getGameCount().second == 1);
+
+    Settings::getInstance()->setString("UIMode", "full");
+    UIModeController::getInstance()->setCurrentUIMode("full");
 }
 
 TEST_CASE(sortFlagsDescribeTheKeptChildren)

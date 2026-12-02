@@ -403,10 +403,6 @@ bool parseArguments(const std::vector<std::string>& arguments)
             Settings::getInstance()->setBool("ForceFull", true);
             Settings::getInstance()->markEphemeral("ForceFull");
         }
-        else if (arguments[i] == "--force-kiosk") {
-            Settings::getInstance()->setBool("ForceKiosk", true);
-            Settings::getInstance()->markEphemeral("ForceKiosk");
-        }
         else if (arguments[i] == "--force-kid") {
             Settings::getInstance()->setBool("ForceKid", true);
             Settings::getInstance()->markEphemeral("ForceKid");
@@ -454,7 +450,7 @@ bool parseArguments(const std::vector<std::string>& arguments)
 "  --show-hidden-files                   Show hidden files and folders\n"
 "  --show-hidden-games                   Show hidden games\n"
 "  --force-full                          Force the UI mode to Full\n"
-"  --force-kiosk                         Force the UI mode to Kiosk\n"
+
 "  --force-kid                           Force the UI mode to Kid\n"
 "  --force-input-config                  Force configuration of input devices\n"
 "  --create-system-dirs                  Create game system directories\n"

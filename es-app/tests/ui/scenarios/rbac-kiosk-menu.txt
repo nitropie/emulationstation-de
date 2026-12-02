@@ -1,0 +1,44 @@
+# A user enters the in-memory kiosk override from the main menu. Start then opens
+# the minimal kiosk menu: audio volume and EXIT KIOSK only.
+wait-text "Super Nintendo Entertainment System" 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+assert-text "ENTER KIOSK MODE"
+capture rbac-main-menu
+
+# ENTER KIOSK MODE follows PROFILE and UI SETTINGS.
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+wait-frames 30
+
+# The gamelist is back; Start opens the minimal kiosk menu.
+key escape down
+key escape up
+wait-text "EXIT KIOSK" 300
+assert-text "SYSTEM VOLUME"
+assert-absent "UI SETTINGS"
+assert-absent "SOUND SETTINGS"
+assert-absent "INPUT DEVICE SETTINGS"
+assert-absent "WI-FI"
+assert-absent "BLUETOOTH"
+assert-absent "LOGOUT"
+assert-absent "MAIN MENU"
+capture kiosk-menu
+
+# EXIT KIOSK is the second row; the menu unwinds to the gamelist.
+key down down
+key down up
+key return down
+key return up
+wait-frames 30
+key escape down
+key escape up
+wait-text "MAIN MENU" 200
+assert-text "UI SETTINGS"
+capture rbac-after-exit
+quit

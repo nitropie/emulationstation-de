@@ -265,8 +265,7 @@ bool GamelistBase::input(InputConfig* config, Input input)
             return true;
         }
         else if (config->isMappedTo("y", input) &&
-                 !UIModeController::getInstance()->isUIModeKid() &&
-                 !UIModeController::getInstance()->isUIModeKiosk()) {
+                 !UIModeController::getInstance()->isUIModeKid()) {
             // Notify the user if attempting to add a custom collection to a custom collection.
             if (CollectionSystemsManager::getInstance()->isEditing() &&
                 mRoot->getSystem()->isGameSystem() && getCursor()->getType() != PLACEHOLDER &&

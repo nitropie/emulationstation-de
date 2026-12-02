@@ -92,6 +92,9 @@ namespace ProfileRevision
     public:
         void update(const unsigned char* data, std::size_t size);
         void update(const std::string& data);
+        // Finishes the digest and returns the raw 32 bytes. The instance must not be reused
+        // afterwards. The passcode HMAC needs the bytes, the revision store the hex form.
+        std::array<unsigned char, 32> digest();
         // Finishes the digest. The instance must not be reused afterwards.
         std::string hex();
 

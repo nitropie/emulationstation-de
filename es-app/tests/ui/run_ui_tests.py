@@ -8,6 +8,8 @@
 #  results. See README.md in this directory.
 
 import argparse
+import base64
+import binascii
 import fcntl
 import hashlib
 import json
@@ -26,6 +28,33 @@ import xml.etree.ElementTree as ET
 import zlib
 
 SHUTDOWN_RE = re.compile(r"^\[ui-test\] shutdown-command (\S+)$")
+
+# The exact stored passcode form the frontend and the supervisor share.
+PASSCODE_ALGORITHM = "pbkdf2_sha256"
+PASSCODE_ITERATIONS = "100000"
+PASSCODE_SALT_LENGTH = 16
+PASSCODE_KEY_LENGTH = 32
+
+
+def check_passcode_hash(stored, where):
+    """Accepts only pbkdf2_sha256$100000$<16-byte salt>$<32-byte key>."""
+    if not isinstance(stored, str):
+        fail(f"{where}: passcode.hash must be a string")
+    parts = stored.split("$")
+    if len(parts) != 4:
+        fail(f"{where}: passcode.hash must have four $-separated fields")
+    if parts[0] != PASSCODE_ALGORITHM or parts[1] != PASSCODE_ITERATIONS:
+        fail(f"{where}: passcode.hash must use {PASSCODE_ALGORITHM} with "
+             f"{PASSCODE_ITERATIONS} iterations")
+    decoded = []
+    for field in parts[2:]:
+        try:
+            decoded.append(base64.b64decode(field, validate=True))
+        except (binascii.Error, ValueError):
+            fail(f"{where}: passcode.hash carries a field that is not strict base64")
+    if len(decoded[0]) != PASSCODE_SALT_LENGTH or len(decoded[1]) != PASSCODE_KEY_LENGTH:
+        fail(f"{where}: passcode.hash must carry a {PASSCODE_SALT_LENGTH}-byte salt and a "
+             f"{PASSCODE_KEY_LENGTH}-byte key")
 CAPTURE_RE = re.compile(
     r"^\[ui-test\] capture (\S+) frame \d+ \d+x\d+ "
     r"full=([0-9a-f]+) top=([0-9a-f]+) bottom=([0-9a-f]+)$"
@@ -3458,6 +3487,13 @@ def main():
                 home, appdata, extra_env = stage_gamelist(fixture_root, run_dir)
                 env = base_environment(home, appdata, run_dir)
             env.update(extra_env)
+
+            passcode = expectations.get("passcode")
+            if passcode is not None:
+                if not isinstance(passcode, dict) or set(passcode) != {"hash"}:
+                    fail(f"{name}: passcode must be an object with only a hash")
+                check_passcode_hash(passcode["hash"], name)
+                env["ES_DE_UI_PASSCODE_HASH"] = passcode["hash"]
 
             # A `unchanged` database expectation compares the bytes against the staged seed, so
             # the snapshot has to be taken before the frontend runs.

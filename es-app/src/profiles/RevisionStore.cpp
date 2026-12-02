@@ -322,7 +322,7 @@ void ProfileRevision::Sha256::update(const std::string& data)
     update(reinterpret_cast<const unsigned char*>(data.data()), data.size());
 }
 
-std::string ProfileRevision::Sha256::hex()
+std::array<unsigned char, 32> ProfileRevision::Sha256::digest()
 {
     const std::uint64_t bits {mLength * 8};
     const unsigned char pad {0x80};
@@ -335,12 +335,26 @@ std::string ProfileRevision::Sha256::hex()
         tail[index] = static_cast<unsigned char>(bits >> (56 - 8 * index));
     update(tail, 8);
 
+    std::array<unsigned char, 32> result {};
+    for (std::size_t word {0}; word < mState.size(); ++word) {
+        const std::uint32_t value {mState[word]};
+        result[word * 4] = static_cast<unsigned char>(value >> 24);
+        result[word * 4 + 1] = static_cast<unsigned char>(value >> 16);
+        result[word * 4 + 2] = static_cast<unsigned char>(value >> 8);
+        result[word * 4 + 3] = static_cast<unsigned char>(value);
+    }
+    return result;
+}
+
+std::string ProfileRevision::Sha256::hex()
+{
+    const std::array<unsigned char, 32> bytes {digest()};
     static const char* digits {"0123456789abcdef"};
     std::string result;
     result.reserve(64);
-    for (std::uint32_t word : mState) {
-        for (int shift {28}; shift >= 0; shift -= 4)
-            result.push_back(digits[(word >> shift) & 0xF]);
+    for (const unsigned char byte : bytes) {
+        result.push_back(digits[byte >> 4]);
+        result.push_back(digits[byte & 0xF]);
     }
     return result;
 }

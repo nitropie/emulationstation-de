@@ -137,6 +137,7 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMetaDataEd.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiOfflineGenerator.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiOrphanedDataCleanup.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiPasscodePrompt.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiScraperMenu.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiScraperMulti.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiScraperSearch.cpp
@@ -165,6 +166,8 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileMetadata.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileChooserModel.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileChooserController.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/PasscodeEntry.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/PasscodeHash.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileMode.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileRbac.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileRecordKey.cpp
@@ -549,6 +552,7 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileMetadataTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSessionTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileLayoutTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/PasscodeHashTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileRbacTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSwitchUiTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSwitchTests.cpp

@@ -29,6 +29,10 @@ namespace UiTest
         key,
         controller,
         text,
+        passcodeVerify,
+        passcodeVerifyNoCancel,
+        passcodeSet,
+        passcodeSetNoCancel,
         expectExit,
         quit
     };

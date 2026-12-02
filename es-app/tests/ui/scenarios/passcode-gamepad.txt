@@ -1,0 +1,105 @@
+# The ten gamepad buttons map to 0-9 in order (L1, Up, Down, Left, Right, A, B,
+# X, Y, R1), the display masks every digit, Select deletes one position and
+# Start submits. The scenario drives the real modal with injected controller
+# events; the saved hash only verifies when all ten digits arrived.
+wait-text "Super Nintendo Entertainment System" 600
+passcode-set 0123456789
+wait-text "SET PASSCODE" 120
+assert-text "0 L1"
+assert-text "5 A"
+assert-text "9 R1"
+assert-text "L2/ESCAPE CANCEL"
+assert-absent "0123456789"
+capture passcode-set-open
+
+controller leftshoulder down
+controller leftshoulder up
+controller up down
+controller up up
+controller down down
+controller down up
+controller left down
+controller left up
+controller right down
+controller right up
+controller a down
+controller a up
+controller b down
+controller b up
+controller x down
+controller x up
+controller y down
+controller y up
+controller rightshoulder down
+controller rightshoulder up
+wait-frames 10
+assert-text "••••••••••"
+assert-absent "•••••••••••"
+assert-absent "0123456789"
+capture passcode-ten-digits
+
+# Select deletes the last digit; R1 appends it again.
+controller back down
+controller back up
+wait-frames 10
+assert-text "•••••••••"
+assert-absent "••••••••••"
+controller rightshoulder down
+controller rightshoulder up
+wait-frames 10
+assert-text "••••••••••"
+
+# Start submits the first entry and asks for the confirmation.
+controller start down
+controller start up
+wait-text "CONFIRM PASSCODE" 120
+assert-absent "•"
+
+# Two digits then Select leaves exactly one; a second Select clears the entry.
+controller up down
+controller up up
+controller down down
+controller down up
+wait-frames 10
+assert-text "••"
+assert-absent "•••"
+controller back down
+controller back up
+wait-frames 10
+assert-text "•"
+assert-absent "••"
+controller back down
+controller back up
+wait-frames 10
+assert-absent "•"
+
+# Complete the confirmation with the same ten digits.
+controller leftshoulder down
+controller leftshoulder up
+controller up down
+controller up up
+controller down down
+controller down up
+controller left down
+controller left up
+controller right down
+controller right up
+controller a down
+controller a up
+controller b down
+controller b up
+controller x down
+controller x up
+controller y down
+controller y up
+controller rightshoulder down
+controller rightshoulder up
+wait-frames 10
+assert-text "••••••••••"
+controller start down
+controller start up
+wait-text "passcode-result=saved" 180
+assert-absent "SET PASSCODE"
+assert-absent "CONFIRM PASSCODE"
+capture passcode-saved
+quit

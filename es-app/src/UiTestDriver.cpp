@@ -12,8 +12,10 @@
 #include "GuiComponent.h"
 #include "UiTestScript.h"
 #include "Window.h"
+#include "guis/GuiPasscodePrompt.h"
 #include "guis/GuiProfile.h"
 #include "guis/GuiProfileChooser.h"
+#include "profiles/PasscodeHash.h"
 #include "renderers/Renderer.h"
 #include "utils/PlatformUtil.h"
 #include "views/GamelistView.h"
@@ -53,6 +55,12 @@ namespace
 
     std::vector<std::string> sSceneText;
     int sSceneTextFrame {-1};
+
+    // The passcode modal is opened by a scenario verb until the production flows
+    // consume it in later slices. The outcome is exposed as scene text so a
+    // scenario can assert what the real modal did with the real inputs.
+    std::string sPasscodeMode;
+    std::string sPasscodeResult;
 
     std::uint64_t fnv1a(const unsigned char* data, const std::size_t size)
     {
@@ -109,6 +117,10 @@ namespace
             // row is below the avatar grid, and a screenshot hash would not say why.
             if (auto* profile = dynamic_cast<GuiProfile*>(top))
                 sSceneText.push_back(profile->sceneState());
+            if (!sPasscodeMode.empty())
+                sSceneText.push_back("passcode-mode=" + sPasscodeMode);
+            if (!sPasscodeResult.empty())
+                sSceneText.push_back("passcode-result=" + sPasscodeResult);
             std::sort(sSceneText.begin(), sSceneText.end());
             sSceneTextFrame = sFrame;
         }
@@ -248,7 +260,10 @@ namespace
         if (sController != nullptr)
             return true;
 
-        const int index {SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER, 0,
+        // The triggers the kiosk and passcode paths read are axes, so the virtual
+        // controller carries the full axis set as well as the buttons.
+        const int index {SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER,
+                                                   SDL_CONTROLLER_AXIS_MAX,
                                                    SDL_CONTROLLER_BUTTON_MAX, 0)};
         if (index < 0) {
             std::printf("[ui-test] FAIL could not attach a virtual controller: %s\n",
@@ -269,10 +284,36 @@ namespace
         return true;
     }
 
+    bool pushTrigger(const std::string& name, const bool down)
+    {
+        int axis {-1};
+        if (name == "lefttrigger")
+            axis = SDL_CONTROLLER_AXIS_TRIGGERLEFT;
+        else if (name == "righttrigger")
+            axis = SDL_CONTROLLER_AXIS_TRIGGERRIGHT;
+        else
+            return false;
+
+        if (!attachController())
+            return false;
+
+        SDL_Event event;
+        std::memset(&event, 0, sizeof(event));
+        event.type = SDL_CONTROLLERAXISMOTION;
+        event.caxis.which = sControllerId;
+        event.caxis.axis = axis;
+        event.caxis.value = down ? 32767 : 0;
+        SDL_PushEvent(&event);
+
+        return true;
+    }
+
     bool pushController(const std::string& name, const bool down)
     {
         Uint8 button {0};
         if (!controllerButton(name, button)) {
+            if (pushTrigger(name, down))
+                return true;
             std::printf("[ui-test] FAIL unknown controller button \"%s\"\n", name.c_str());
             return false;
         }
@@ -308,6 +349,42 @@ namespace
             // masked and which inserts the text the same way.
             window->textInput(text, true);
         }
+    }
+
+    void openPasscodePrompt(const std::string& mode, const std::string& expected)
+    {
+        sPasscodeMode = mode;
+        sPasscodeResult.clear();
+        Window* window {Window::getInstance()};
+        if (window == nullptr) {
+            sPasscodeResult = "no-window";
+            return;
+        }
+
+        if (mode == "verify" || mode == "verify-nocancel") {
+            const char* stored {std::getenv("ES_DE_UI_PASSCODE_HASH")};
+            if (stored == nullptr || *stored == '\0') {
+                std::printf("[ui-test] FAIL the scenario has no passcode.hash to verify\n");
+                sPasscodeResult = "missing-hash";
+                return;
+            }
+            window->pushGui(new GuiPasscodePrompt(
+                std::string {stored}, [] { sPasscodeResult = "verified"; },
+                [] { sPasscodeResult = "cancelled"; }, mode != "verify-nocancel"));
+            return;
+        }
+
+        window->pushGui(new GuiPasscodePrompt(
+            [expected](const std::string& stored) {
+                std::vector<unsigned char> salt;
+                std::vector<unsigned char> key;
+                std::string error;
+                const bool parsed {PasscodeHash::parseStored(stored, salt, key, error)};
+                sPasscodeResult = (parsed && PasscodeHash::verify(stored, expected)) ?
+                                      "saved" :
+                                      "saved-invalid";
+            },
+            [] { sPasscodeResult = "cancelled"; }, mode != "set-nocancel"));
     }
 
     void pushQuit()
@@ -466,6 +543,23 @@ void UiTest::frame()
             case Verb::text: {
                 pushText(step.text);
                 std::printf("[ui-test] text %s\n", step.text.c_str());
+                ++sIndex;
+                break;
+            }
+            case Verb::passcodeVerify:
+            case Verb::passcodeVerifyNoCancel: {
+                const std::string mode {step.verb == Verb::passcodeVerify ? "verify" :
+                                                                           "verify-nocancel"};
+                std::printf("[ui-test] passcode-%s\n", mode.c_str());
+                openPasscodePrompt(mode, "");
+                ++sIndex;
+                break;
+            }
+            case Verb::passcodeSet:
+            case Verb::passcodeSetNoCancel: {
+                const std::string mode {step.verb == Verb::passcodeSet ? "set" : "set-nocancel"};
+                std::printf("[ui-test] passcode-%s %s\n", mode.c_str(), step.text.c_str());
+                openPasscodePrompt(mode, step.text);
                 ++sIndex;
                 break;
             }

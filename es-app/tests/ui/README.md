@@ -68,14 +68,25 @@ are the only escapes.
 | `assert-cursor "NAME"` | Fail unless the active gamelist cursor is the named entry. |
 | `capture NAME` | Print the frame hashes and the scene text under `NAME`. |
 | `key NAME down\|up` | Push an SDL keyboard event. Names: `escape`, `return`, `backspace`, `insert`, `delete`, `up`, `down`, `left`, `right`, `pageup`, `pagedown`, `home`, `end`, or any SDL key name. |
-| `controller NAME down\|up` | Push an SDL controller event from an attached virtual controller. Names: `a`, `b`, `x`, `y`, `start`, `back`, `up`, `down`, `left`, `right`, `leftshoulder`, `rightshoulder`. |
+| `controller NAME down\|up` | Push an SDL controller event from an attached virtual controller. Names: `a`, `b`, `x`, `y`, `start`, `back`, `up`, `down`, `left`, `right`, `leftshoulder`, `rightshoulder`, `lefttrigger`, `righttrigger` (the triggers are axis events). |
 | `text "TEXT"` | Push an SDL text input event. |
+| `passcode-verify` | Open the real `GuiPasscodePrompt` in verify mode against the scenario's `passcode.hash`. |
+| `passcode-verify-nocancel` | The same, with cancellation disabled. |
+| `passcode-set DIGITS` | Open the real prompt in set+confirm mode; `DIGITS` is the code the scenario types and the runner expects to verify. |
+| `passcode-set-nocancel DIGITS` | The same, with cancellation disabled. |
 | `expect-exit` | Declare that the application is expected to exit on its own, for example through a dialog that quits. The runner then accepts a clean exit instead of a `PASS` line. |
 | `quit` | Quit through an SDL quit event. |
 
 Frame budgets are bounded (1 to 100000). The parser rejects unknown verbs, missing arguments, bad
 frame budgets, an unterminated quote and an empty script; the parser unit tests are in
 `es-app/tests/UiTestScriptTests.cpp`.
+
+The passcode verbs exist because the production flows that open the prompt land in later slices.
+They push the real modal, so every digit, delete, cancel and submit step travels the same input
+path a user's controller or keyboard uses. The prompt's outcome is exposed as scene text
+(`passcode-mode=…`, `passcode-result=verified|cancelled|saved`). A verify scenario supplies the
+stored hash through its `passcode.hash` expectation, which the runner validates as the exact
+`pbkdf2_sha256$100000$<16-byte salt>$<32-byte key>` form.
 
 ## Scene assertions
 

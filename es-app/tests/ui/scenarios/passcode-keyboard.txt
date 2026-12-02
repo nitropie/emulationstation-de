@@ -1,0 +1,137 @@
+# Keyboard digits type silently into the same modal, one masked position per
+# digit. Every digit 0-9 is typed here; the entry refuses fewer than six
+# digits, Backspace deletes, and the confirmation retries after a mismatch.
+wait-text "Super Nintendo Entertainment System" 600
+passcode-set 012345
+wait-text "SET PASSCODE" 120
+assert-absent "•"
+assert-text "START/ENTER SUBMIT"
+
+key 0 down
+key 0 up
+wait-frames 4
+assert-text "•"
+assert-absent "••"
+key 1 down
+key 1 up
+wait-frames 4
+assert-text "••"
+assert-absent "•••"
+key 2 down
+key 2 up
+wait-frames 4
+assert-text "•••"
+assert-absent "••••"
+key 3 down
+key 3 up
+wait-frames 4
+assert-text "••••"
+assert-absent "•••••"
+key 4 down
+key 4 up
+wait-frames 4
+assert-text "•••••"
+assert-absent "••••••"
+capture passcode-five-digits
+
+# Backspace drops exactly one digit and the sixth completes the minimum.
+key backspace down
+key backspace up
+wait-frames 4
+assert-text "••••"
+assert-absent "•••••"
+key 4 down
+key 4 up
+wait-frames 4
+assert-text "•••••"
+key return down
+key return up
+wait-text "AT LEAST 6 DIGITS" 60
+assert-text "SET PASSCODE"
+assert-text "•••••"
+assert-absent "••••••"
+key 5 down
+key 5 up
+wait-frames 4
+assert-text "••••••"
+assert-absent "AT LEAST 6 DIGITS"
+
+# Enter submits, the confirmation is asked for and must match.
+key return down
+key return up
+wait-text "CONFIRM PASSCODE" 120
+assert-absent "•"
+key 0 down
+key 0 up
+key 1 down
+key 1 up
+key 2 down
+key 2 up
+key 3 down
+key 3 up
+key 4 down
+key 4 up
+key 5 down
+key 5 up
+wait-frames 4
+assert-text "••••••"
+key return down
+key return up
+wait-text "passcode-result=saved" 180
+assert-absent "SET PASSCODE"
+
+# A mismatched confirmation is retried in the same dialog; this pass types the
+# remaining digits 6-9.
+passcode-set 678901
+wait-text "SET PASSCODE" 120
+key 6 down
+key 6 up
+key 7 down
+key 7 up
+key 8 down
+key 8 up
+key 9 down
+key 9 up
+key 0 down
+key 0 up
+key 1 down
+key 1 up
+key return down
+key return up
+wait-text "CONFIRM PASSCODE" 120
+key 6 down
+key 6 up
+key 7 down
+key 7 up
+key 8 down
+key 8 up
+key 9 down
+key 9 up
+key 0 down
+key 0 up
+key 2 down
+key 2 up
+key return down
+key return up
+wait-text "PASSCODES DO NOT MATCH" 120
+assert-text "CONFIRM PASSCODE"
+assert-absent "•"
+capture passcode-mismatch
+
+key 6 down
+key 6 up
+key 7 down
+key 7 up
+key 8 down
+key 8 up
+key 9 down
+key 9 up
+key 0 down
+key 0 up
+key 1 down
+key 1 up
+key return down
+key return up
+wait-text "passcode-result=saved" 180
+assert-absent "CONFIRM PASSCODE"
+quit

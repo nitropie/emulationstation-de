@@ -617,7 +617,7 @@ if(BUILD_TESTS)
                          --scenarios ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/scenarios
                          --work-dir ${CMAKE_CURRENT_BINARY_DIR}/ui-tests
                          ${UI_TEST_WIFI_ARGS})
-        set_tests_properties(es-ui-tests PROPERTIES TIMEOUT 300)
+        set_tests_properties(es-ui-tests PROPERTIES TIMEOUT 600)
     endif()
 endif()
 

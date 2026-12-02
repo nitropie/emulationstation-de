@@ -1,0 +1,24 @@
+--- a/src/gif.c
++++ b/src/gif.c
+@@ -1653,19 +1653,8 @@
+ 		/* Remember we've done this now */
+ 		gif->buf_pos = nsgif_data - gif->buf;
+ 
+-		/* Some broken GIFs report the size as the screen size they
+-		 * were created in. As such, we detect for the common cases and
+-		 * set the sizes as 0 if they are found which results in the
+-		 * GIF being the maximum size of the frames.
+-		 */
+-		if (((gif->info.width == 640) && (gif->info.height == 480)) ||
+-		    ((gif->info.width == 640) && (gif->info.height == 512)) ||
+-		    ((gif->info.width == 800) && (gif->info.height == 600)) ||
+-		    ((gif->info.width == 1024) && (gif->info.height == 768)) ||
+-		    ((gif->info.width == 1280) && (gif->info.height == 1024)) ||
+-		    ((gif->info.width == 1600) && (gif->info.height == 1200)) ||
+-		    ((gif->info.width == 0) || (gif->info.height == 0)) ||
+-		    ((gif->info.width > 2048) || (gif->info.height > 2048))) {
++		/* Preserve nonzero logical screens. The client validates their size. */
++		if ((gif->info.width == 0) || (gif->info.height == 0)) {
+ 			gif->info.width = 1;
+ 			gif->info.height = 1;
+ 		}

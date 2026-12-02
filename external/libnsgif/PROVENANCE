@@ -1,3 +1,9 @@
 libnsgif 1.0.0
 Source: https://download.netsurf-browser.org/libs/releases/libnsgif-1.0.0-src.tar.gz
 SHA-256: 6014c842f61454d2f5a0f8243d7a8d7bde9b7da3ccfdca2d346c7c0b2c4c061b
+Local change: preserve-logical-screen.patch modifies src/gif.c at upstream
+lines 1656-1673. It removes the conditions that reset 640x480, 640x512,
+800x600, 1024x768, 1280x1024, 1600x1200 and dimensions above 2048 to 1x1.
+The upstream zero-width or zero-height fallback remains unchanged.
+These are valid logical screens, including when a frame is smaller or offset.
+The ImageIO adapter enforces its own canvas limits before scanning or decoding.

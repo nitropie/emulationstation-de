@@ -35,12 +35,19 @@ namespace ProfileSession
         std::string xdgDataHome;
         std::string xdgStateHome;
         std::string xdgCacheHome;
-        // The authoritative login facts the supervisor publishes for the chooser.
-        // `passcodeRequired` is require_for_login && !must_set_password; the
-        // stored hash is never part of the catalog.
+        // The authoritative login facts and metadata the supervisor publishes for
+        // the chooser. `passcodeRequired` is require_for_login && !must_set_password;
+        // the stored hash is never part of the catalog. A non-empty displayName is
+        // the authoritative projection: profile_meta is only a standalone-fixture
+        // fallback when the catalog does not carry one.
         std::string role {"user"};
         bool passcodeRequired {false};
         bool mustSetPassword {false};
+        std::string displayName;
+        std::string avatar;
+        bool hasPasscode {false};
+        bool requireForLogin {false};
+        bool requireForKiosk {false};
     };
 
     struct Catalog {

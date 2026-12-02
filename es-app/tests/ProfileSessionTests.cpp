@@ -103,6 +103,38 @@ TEST_CASE(validCatalogResolvesTheProfile)
     EXPECT(second.entry().metadata.find(sProfileB) != std::string::npos);
 }
 
+TEST_CASE(catalogCarriesTheAuthoritativeMetadataAndPasscodeFacts)
+{
+    using namespace ProfileSession;
+
+    const std::string json {
+        R"({"avatarManifest":"/A/avatars.json","default":")" + std::string {sProfileA} +
+        R"(","libraryRoot":"/L","profiles":[{"appdata":"/P/home/ES-DE","avatar":"dog",)"
+        R"("displayName":"David","hasPasscode":true,"home":"/P/home","id":")" +
+        std::string {sProfileA} +
+        R"(","metadata":"/P/profile.json","mustSetPassword":false,"passcodeRequired":true,)"
+        R"("requireForKiosk":true,"requireForLogin":true,"role":"admin","saves":"/P/home/saves",)"
+        R"("xdgCacheHome":"/P/k","xdgConfigHome":"/P/c","xdgDataHome":"/P/d",)"
+        R"("xdgStateHome":"/P/s"}],"version":1})"};
+
+    const Context context {fromCatalog(json, sProfileA)};
+    EXPECT(context.active());
+    EXPECT(context.error().empty());
+    EXPECT(context.entry().displayName == "David");
+    EXPECT(context.entry().avatar == "dog");
+    EXPECT(context.entry().hasPasscode);
+    EXPECT(context.entry().requireForLogin);
+    EXPECT(context.entry().requireForKiosk);
+
+    // An empty projection is a producer error, not a fallback request.
+    std::string broken {json};
+    broken.replace(broken.find("\"displayName\":\"David\""), 21,
+                   "\"displayName\":\"\"");
+    const Context empty {fromCatalog(broken, sProfileA)};
+    EXPECT(!empty.active());
+    EXPECT(empty.error().find("displayName") != std::string::npos);
+}
+
 TEST_CASE(missingProfileEntryIsReported)
 {
     using namespace ProfileSession;

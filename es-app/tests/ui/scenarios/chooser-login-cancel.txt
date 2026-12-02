@@ -4,6 +4,7 @@ wait-text "SELECT PROFILE" 300
 key return down
 key return up
 wait-text "ENTER PASSCODE" 120
+wait-frames 15
 capture login-prompt
 key escape down
 key escape up

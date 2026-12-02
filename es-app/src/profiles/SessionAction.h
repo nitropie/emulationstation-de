@@ -25,9 +25,12 @@ namespace SessionAction
         SelectGuest,
         CreateAdmin,
         CreateUser,
-        // The first-login self service and the way back to the chooser. Both
-        // are decided by the supervisor; the frontend only names the action.
+        // The first-login self service, the profile security screen and the
+        // way back to the chooser. All of them are decided by the supervisor;
+        // the frontend only names the action.
         SetPasscode,
+        UpdateProfile,
+        DeleteUser,
         Logout,
         Power
     };
@@ -39,8 +42,18 @@ namespace SessionAction
         // create-admin / create-user
         std::string displayName;
         std::string avatar;
-        // create-admin / create-user (optional for create-user), select-profile (login)
+        // create-admin / create-user (optional for create-user), select-profile (login),
+        // delete-user (admin re-authentication), set-passcode (new passcode)
         std::string passcode;
+        // set-passcode controls. The presence flags distinguish "not supplied"
+        // from an explicit false, so the supervisor sees exactly what the UI
+        // asked for.
+        bool clearPasscode {false};
+        bool hasClearPasscode {false};
+        bool requireForLogin {false};
+        bool hasRequireForLogin {false};
+        bool requireForKiosk {false};
+        bool hasRequireForKiosk {false};
         // power: reboot, poweroff or suspend
         std::string powerAction;
     };

@@ -726,6 +726,64 @@ TEST_CASE(profileModeDebugModeComesFromTheProfileNotTheXml)
     fs::remove(settingsDirectory / "es_settings.xml");
 }
 
+TEST_CASE(startupReconcilesAStaleMetadataProjectionOnlyOnce)
+{
+    resetSettings();
+    HandlerReset handlerReset;
+    const std::string bundle {
+        std::string {"{\"schema\":\"nitropie.profile-settings\",\"version\":1,"}
+        + "\"policy\":[],\"profiles\":[{\"id\":\"" + sProfileId +
+        "\",\"settingsSeed\":[],\"metadataSeed\":"
+        "{\"displayName\":\"Renamed\",\"avatar\":\"dog\"}}]}"};
+    ProfileModeFixture fixture {"reconcile", sProfileId, bundle};
+    setenv("NITROPIE_SWITCH_REQUEST", (fixture.root / "switch-request.json").c_str(), 1);
+
+    ProfileMode::initialize();
+    EXPECT(ProfileMode::isResolved());
+
+    const fs::path database {fixture.root / "profile.db"};
+    sqlite3* reader {openReader(database)};
+    EXPECT(reader != nullptr);
+    if (reader != nullptr) {
+        EXPECT(textValue(reader, "SELECT display_name FROM profile_meta") == "Renamed");
+        EXPECT(textValue(reader, "SELECT avatar_id FROM profile_meta") == "dog");
+        EXPECT(scalar(reader,
+                      "SELECT COUNT(*) FROM revisions WHERE scope_type = 'profile_meta'") == 1);
+        sqlite3_close(reader);
+    }
+
+    // A second startup sees an equal projection and commits nothing.
+    ProfileMode::initialize();
+    EXPECT(ProfileMode::isResolved());
+    reader = openReader(database);
+    EXPECT(reader != nullptr);
+    if (reader != nullptr) {
+        EXPECT(textValue(reader, "SELECT display_name FROM profile_meta") == "Renamed");
+        EXPECT(scalar(reader,
+                      "SELECT COUNT(*) FROM revisions WHERE scope_type = 'profile_meta'") == 1);
+        sqlite3_close(reader);
+    }
+
+    // A seed that already equals profile_meta never writes at all.
+    ProfileModeFixture equalFixture {"reconcile-equal", sProfileId,
+                                     validBundle(sProfileId)};
+    ProfileMode::initialize();
+    EXPECT(ProfileMode::isResolved());
+    reader = openReader(equalFixture.root / "profile.db");
+    EXPECT(reader != nullptr);
+    if (reader != nullptr) {
+        EXPECT(textValue(reader, "SELECT display_name FROM profile_meta") == "Tester");
+        EXPECT(scalar(reader,
+                      "SELECT COUNT(*) FROM revisions WHERE scope_type = 'profile_meta'") == 0);
+        sqlite3_close(reader);
+    }
+
+    ProfileModeFixture::clear();
+    unsetenv("NITROPIE_SWITCH_REQUEST");
+    fs::remove_all(fixture.root);
+    fs::remove_all(equalFixture.root);
+}
+
 TEST_CASE(legacyModeKeepsTheXmlBehaviour)
 {
     resetSettings();

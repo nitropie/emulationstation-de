@@ -14,6 +14,7 @@
 #include "guis/GuiTextEditKeyboardPopup.h"
 #include "profiles/ProfileLayout.h"
 #include "profiles/ProfileMode.h"
+#include "profiles/SessionAction.h"
 #include "renderers/Renderer.h"
 
 namespace
@@ -269,6 +270,19 @@ void GuiProfile::openNameEditor()
 
 void GuiProfile::applyName(const std::string& value)
 {
+    // In a supervised session the users row, the catalog and the metadata seed
+    // belong to the supervisor. The screen submits the change and never writes
+    // profile_meta locally, so a refusal leaves the committed projection intact.
+    if (SessionAction::isAvailable()) {
+        SessionAction::Request request;
+        request.kind = SessionAction::Kind::UpdateProfile;
+        request.displayName = value;
+        std::string error;
+        if (!SessionAction::publish(request, error))
+            setMessage(error, true);
+        return;
+    }
+
     ProfileMetadata* metadata {ProfileMode::metadata()};
     if (metadata == nullptr)
         return;
@@ -296,6 +310,16 @@ void GuiProfile::selectAvatar(const int index)
     ProfileAvatars::Manifest* manifest {ProfileMode::manifest()};
     if (mReadOnly || manifest == nullptr || index < 0 || index >= avatarCount())
         return;
+
+    if (SessionAction::isAvailable()) {
+        SessionAction::Request request;
+        request.kind = SessionAction::Kind::UpdateProfile;
+        request.avatar = mAvatarIds[static_cast<std::size_t>(index)];
+        std::string error;
+        if (!SessionAction::publish(request, error))
+            setMessage(error, true);
+        return;
+    }
 
     ProfileMetadata* metadata {ProfileMode::metadata()};
     if (metadata == nullptr)

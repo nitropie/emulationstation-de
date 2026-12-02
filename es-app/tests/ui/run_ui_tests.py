@@ -3243,6 +3243,86 @@ def check_device_users(staging, expected):
     return result
 
 
+def check_device_users_absent(staging, expected):
+    """Asserts the named profile keys have no users row after a journey."""
+    if not expected:
+        return []
+    if not isinstance(expected, list) or not all(isinstance(name, str) and name
+                                                 for name in expected):
+        fail("supervised.expect.usersAbsent must be a list of profile keys")
+    keys = staging["keys"]
+    database = os.path.join(staging["sessionRoot"], "device.db")
+    connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
+    try:
+        for name in expected:
+            user_id = resolve_profile_value(name, keys, "expect.usersAbsent", staging)
+            row = connection.execute("SELECT 1 FROM users WHERE id = ?", (user_id,)).fetchone()
+            if row is not None:
+                fail(f"expect.usersAbsent: {name} still has a users row")
+    finally:
+        connection.close()
+    return list(expected)
+
+
+def check_profile_meta(staging, expected):
+    """Asserts the committed profile_meta projection of the named profiles."""
+    if not expected:
+        return {}
+    if not isinstance(expected, dict):
+        fail("supervised.expect.profileMeta must be an object of profile key -> metadata")
+    keys = staging["keys"]
+    result = {}
+    for name, want in sorted(expected.items()):
+        if not isinstance(want, dict) or set(want) != {"displayName", "avatar"}:
+            fail(f"expect.profileMeta[{name!r}] needs exactly displayName and avatar")
+        if not all(isinstance(want[field], str) and want[field]
+                   for field in ("displayName", "avatar")):
+            fail(f"expect.profileMeta[{name!r}] values must be non-empty strings")
+        profile_id = keys.get(name)
+        if profile_id is None:
+            fail(f"expect.profileMeta names an undeclared profile {name!r}")
+        path = os.path.join(staging["profilesRoot"], profile_id, "profile.db")
+        connection = open_database_snapshot(path)
+        try:
+            row = connection.execute(
+                "SELECT display_name, avatar_id FROM profile_meta WHERE profile_id = ?",
+                (profile_id,)).fetchone()
+        finally:
+            connection.close()
+        if row is None or row[0] != want["displayName"] or row[1] != want["avatar"]:
+            fail(f"expect.profileMeta[{name!r}] is {row}, expected "
+                 f"{(want['displayName'], want['avatar'])}")
+        result[name] = {"displayName": row[0], "avatar": row[1]}
+    return result
+
+
+def check_profile_meta_revisions(staging, expected):
+    """Asserts the committed profile_meta revision count per profile key."""
+    if not expected:
+        return {}
+    if not isinstance(expected, dict):
+        fail("supervised.expect.profileMetaRevisions must be an object")
+    keys = staging["keys"]
+    result = {}
+    for name, want in sorted(expected.items()):
+        if not isinstance(want, int) or want < 0:
+            fail(f"expect.profileMetaRevisions[{name!r}] must be a non-negative integer")
+        profile_id = keys.get(name)
+        if profile_id is None:
+            fail(f"expect.profileMetaRevisions names an undeclared profile {name!r}")
+        path = os.path.join(staging["profilesRoot"], profile_id, "profile.db")
+        connection = open_database_snapshot(path)
+        try:
+            count = connection.execute(
+                "SELECT COUNT(*) FROM revisions WHERE scope_type = 'profile_meta'").fetchone()[0]
+        finally:
+            connection.close()
+        if count != want:
+            fail(f"expect.profileMetaRevisions[{name!r}] is {count}, expected {want}")
+        result[name] = count
+    return result
+
+
 def check_final(staging, expect, before_manifest, after_manifest):
     """Checks the committed session state and the staged trees after the last phase."""
     keys = staging["keys"]
@@ -3269,6 +3349,10 @@ def check_final(staging, expect, before_manifest, after_manifest):
 
     profile_state = check_profile_state(staging, expect.get("profileState", {}))
     device_users = check_device_users(staging, expect.get("users", {}))
+    users_absent = check_device_users_absent(staging, expect.get("usersAbsent", []))
+    profile_meta = check_profile_meta(staging, expect.get("profileMeta", {}))
+    profile_meta_revisions = check_profile_meta_revisions(
+        staging, expect.get("profileMetaRevisions", {}))
 
     changes = manifest_changes(before_manifest, after_manifest)
     library_changes = [path for path in changes if path == "L" or path.startswith("L/")]
@@ -3279,8 +3363,21 @@ def check_final(staging, expect, before_manifest, after_manifest):
     print(f"[ui-runner] shared library unchanged ({len(library_entries)} entries, "
           f"sha256 {digest})")
 
+    deleted_profiles = expect.get("deletedProfiles", [])
+    if not isinstance(deleted_profiles, list):
+        fail("supervised.expect.deletedProfiles must be a list of profile keys")
+    for name in deleted_profiles:
+        if name not in staging["keys"]:
+            fail(f"expect.deletedProfiles names an undeclared profile {name!r}")
+
     changed_by_profile = {}
     for profile in staging["profiles"]:
+        if profile["key"] in deleted_profiles:
+            # A self-delete removes the whole P/<id> tree; that is the expected
+            # change, not an out-of-home write.
+            if os.path.exists(os.path.join(staging["runDir"], "P", profile["id"])):
+                fail(f"{profile['key']}'s tree still exists after the delete")
+            continue
         prefix = os.path.join("P", profile["id"])
         own = sorted(os.path.relpath(path, prefix) for path in changes
                      if path == prefix or path.startswith(prefix + os.sep))
@@ -3371,6 +3468,9 @@ def check_final(staging, expect, before_manifest, after_manifest):
     return {
         "profileState": profile_state,
         "users": device_users,
+        "usersAbsent": users_absent,
+        "profileMeta": profile_meta,
+        "profileMetaRevisions": profile_meta_revisions,
         "changedByProfile": changed_by_profile,
         "libraryChanges": library_changes,
         "phase": state.get("phase"),

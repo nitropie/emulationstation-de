@@ -95,9 +95,31 @@ namespace
         }
         std::string fieldError;
         if (!readOptionalBool(value, "passcodeRequired", entry.passcodeRequired, fieldError) ||
-            !readOptionalBool(value, "mustSetPassword", entry.mustSetPassword, fieldError)) {
+            !readOptionalBool(value, "mustSetPassword", entry.mustSetPassword, fieldError) ||
+            !readOptionalBool(value, "hasPasscode", entry.hasPasscode, fieldError) ||
+            !readOptionalBool(value, "requireForLogin", entry.requireForLogin, fieldError) ||
+            !readOptionalBool(value, "requireForKiosk", entry.requireForKiosk, fieldError)) {
             error = fieldError;
             return false;
+        }
+        // The metadata projection is optional so an older catalog still parses. A
+        // present value must be a non-empty string; an empty one is a producer bug,
+        // not a fallback request.
+        std::string displayName;
+        if (value.HasMember("displayName")) {
+            if (!readString(value, "displayName", displayName) || displayName.empty()) {
+                error = "a catalog profile has an invalid displayName";
+                return false;
+            }
+            entry.displayName = displayName;
+        }
+        std::string avatar;
+        if (value.HasMember("avatar")) {
+            if (!readString(value, "avatar", avatar) || avatar.empty()) {
+                error = "a catalog profile has an invalid avatar";
+                return false;
+            }
+            entry.avatar = avatar;
         }
         // A first-login profile is never gated at the chooser: the wizard runs
         // after the launch. Contradictory facts are a catalog error, not a guess.

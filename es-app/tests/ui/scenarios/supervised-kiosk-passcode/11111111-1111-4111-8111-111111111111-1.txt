@@ -1,0 +1,48 @@
+wait-text "First fixture game." 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+key return down
+key return up
+wait-text "NAME AND AVATAR" 120
+key down down
+key down up
+key down down
+key down up
+wait-text "ENTER KIOSK" 120
+key return down
+key return up
+wait-frames 30
+key escape down
+key escape up
+wait-text "EXIT KIOSK" 300
+assert-text "SYSTEM VOLUME"
+assert-absent "UI SETTINGS"
+assert-absent "SOUND SETTINGS"
+assert-absent "WI-FI"
+assert-absent "BLUETOOTH"
+assert-absent "LOGOUT"
+capture kiosk-protected-menu
+
+# The kiosk menu is the only surface: the gamelist actions stay blocked (the
+# standalone rbac-kiosk-menu journey presses them), and EXIT KIOSK prompts.
+key down down
+key down up
+key return down
+key return up
+wait-text "ENTER PASSCODE" 200
+text "999999"
+wait-frames 3
+key return down
+key return up
+wait-text "WRONG PASSCODE" 200
+text "000000"
+wait-frames 3
+key return down
+key return up
+wait-text "First fixture game." 300
+key escape down
+key escape up
+wait-text "MAIN MENU" 200
+assert-text "UI SETTINGS"
+quit

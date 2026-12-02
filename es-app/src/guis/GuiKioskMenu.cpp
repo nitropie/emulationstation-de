@@ -13,6 +13,9 @@
 #include "VolumeControl.h"
 #include "components/SliderComponent.h"
 #include "components/TextComponent.h"
+#include "guis/GuiMsgBox.h"
+#include "guis/GuiPasscodePrompt.h"
+#include "profiles/KioskExit.h"
 #include "profiles/ProfileRbac.h"
 #include "utils/LocalizationUtil.h"
 #include "views/ViewController.h"
@@ -21,8 +24,6 @@
 GuiKioskMenu::GuiKioskMenu()
     : GuiSettings(_("KIOSK"))
 {
-    Window* window {Window::getInstance()};
-
 // TODO: Implement system volume support for macOS and Android.
 #if !defined(__APPLE__) && !defined(__ANDROID__) && !defined(__FreeBSD__) && !defined(__HAIKU__)
     VolumeControl volumeControl;
@@ -39,22 +40,50 @@ GuiKioskMenu::GuiKioskMenu()
 #endif
 
     ComponentListRow row;
-    row.makeAcceptInputHandler([window, this] {
-        if (!ProfileRbac::canExitKiosk(ProfileRbac::current())) {
-            LOG(LogWarning) << "EXIT KIOSK is not available in this session";
-            return;
-        }
+    row.makeAcceptInputHandler([this] { requestExit(); });
+    auto exitText = std::make_shared<TextComponent>(_("EXIT KIOSK"), Font::get(FONT_SIZE_MEDIUM),
+                                                    mMenuColorPrimary);
+    exitText->setSelectable(true);
+    row.addElement(exitText, true);
+    addRow(row);
+}
+
+void GuiKioskMenu::requestExit()
+{
+    if (!ProfileRbac::canExitKiosk(ProfileRbac::current())) {
+        LOG(LogWarning) << "EXIT KIOSK is not available in this session";
+        return;
+    }
+
+    if (!KioskExit::required()) {
         ProfileRbac::exitKiosk();
+        Window* window {mWindow};
         // Unwind to the gamelist; deleting the menu inside the input callback
         // would invalidate the stack.
         window->defer([window] {
             while (window->peekGui() != ViewController::getInstance())
                 delete window->peekGui();
         });
-    });
-    auto exitText = std::make_shared<TextComponent>(_("EXIT KIOSK"), Font::get(FONT_SIZE_MEDIUM),
-                                                    mMenuColorPrimary);
-    exitText->setSelectable(true);
-    row.addElement(exitText, true);
-    addRow(row);
+        return;
+    }
+
+    if (!KioskExit::available()) {
+        // Fail closed: without the authoritative hash the gate cannot be
+        // satisfied, so kiosk mode stays active.
+        mWindow->pushGui(new GuiMsgBox(
+            _("KIOSK EXIT IS NOT AVAILABLE: THE PASSCODE IS NOT CONFIGURED")));
+        return;
+    }
+
+    mWindow->pushGui(new GuiPasscodePrompt(
+        KioskExit::hash(),
+        [this] {
+            ProfileRbac::exitKiosk();
+            Window* window {mWindow};
+            window->defer([window] {
+                while (window->peekGui() != ViewController::getInstance())
+                    delete window->peekGui();
+            });
+        },
+        [] {}, true));
 }

@@ -1,0 +1,5 @@
+wait-text "SELECT PROFILE" 300
+capture chooser-login-off
+key return down
+key return up
+expect-exit

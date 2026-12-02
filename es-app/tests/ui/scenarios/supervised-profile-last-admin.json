@@ -1,0 +1,97 @@
+{
+  "runs": 2,
+  "supervised": {
+    "fixture": "supervisedroundtrip",
+    "default": "david",
+    "profiles": [
+      {
+        "key": "david",
+        "id": "11111111-1111-4111-8111-111111111111",
+        "metadata": "david.json",
+        "role": "admin",
+        "requireForLogin": true,
+        "passcodeHash": "pbkdf2_sha256$100000$MDEyMzQ1Njc4OWFiY2RlZg==$ZvY2g3BT4Rs2j8QIg274jQD+LnFlIp5h6UMZSXGwMCI="
+      },
+      {
+        "key": "second",
+        "id": "22222222-2222-4222-8222-222222222222",
+        "metadata": "second.json"
+      }
+    ],
+    "expect": {
+      "exit": 0,
+      "events": [
+        {
+          "event": "child-started",
+          "mode": "chooser"
+        },
+        {
+          "event": "child-ready",
+          "mode": "chooser"
+        },
+        {
+          "event": "action-accepted",
+          "source": "chooser",
+          "action": "select-profile"
+        },
+        {
+          "event": "child-started",
+          "mode": "profile",
+          "profileId": "david"
+        },
+        {
+          "event": "child-ready",
+          "mode": "profile",
+          "profileId": "david"
+        },
+        {
+          "event": "notice",
+          "kind": "action-refused",
+          "profileId": "david"
+        },
+        {
+          "event": "child-started",
+          "mode": "profile",
+          "profileId": "david"
+        },
+        {
+          "event": "notice-cleared",
+          "when": "ready"
+        },
+        {
+          "event": "child-ready",
+          "mode": "profile",
+          "profileId": "david"
+        }
+      ],
+      "starts": [
+        {
+          "mode": "chooser",
+          "profileId": null,
+          "script": "chooser-1.txt"
+        },
+        {
+          "mode": "profile",
+          "profileId": "david",
+          "script": "11111111-1111-4111-8111-111111111111-1.txt"
+        },
+        {
+          "mode": "profile",
+          "profileId": "david",
+          "script": "11111111-1111-4111-8111-111111111111-2.txt"
+        }
+      ],
+      "lastProfile": "david",
+      "users": {
+        "david": {
+          "role": "admin",
+          "requireForLogin": true,
+          "requireForKiosk": false,
+          "mustSetPassword": false,
+          "passcodeHash": "stored"
+        }
+      },
+      "phase": "stopped"
+    }
+  }
+}

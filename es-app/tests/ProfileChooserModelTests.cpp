@@ -197,6 +197,75 @@ TEST_CASE(chooserEntriesFollowTheCatalogOrder)
     EXPECT(!model.notice().present);
 }
 
+TEST_CASE(chooserPrefersTheCatalogMetadataProjection)
+{
+    const fs::path root {fs::temp_directory_path() / "es-de-chooser-authoritative"};
+    fs::remove_all(root);
+    fs::create_directories(root);
+    writeFile(root / "avatars.json",
+              "{\"version\":1,\"default\":\"dog\",\"avatars\":["
+              "{\"id\":\"dog\",\"file\":\"dog.png\",\"label\":\"Dog\"},"
+              "{\"id\":\"cat\",\"file\":\"cat.png\",\"label\":\"Cat\"}]}\n");
+
+    ProfileSession::Catalog catalog;
+    catalog.defaultProfile = sA;
+    catalog.libraryRoot = (root / "library").string();
+    catalog.avatarManifest = (root / "avatars.json").string();
+    ProfileSession::CatalogEntry entry;
+    entry.id = sA;
+    // The metadata file deliberately does not exist: the catalog projection is
+    // authoritative in a supervised session and must not be replaced by the
+    // profile_meta fallback.
+    entry.metadata = (root / "missing.json").string();
+    entry.home = (root / "home").string();
+    entry.appdata = (root / "appdata").string();
+    entry.saves = (root / "saves").string();
+    entry.xdgConfigHome = (root / "config").string();
+    entry.xdgDataHome = (root / "data").string();
+    entry.xdgStateHome = (root / "state").string();
+    entry.xdgCacheHome = (root / "cache").string();
+    entry.displayName = "Renamed";
+    entry.avatar = "cat";
+    catalog.profiles.push_back(entry);
+
+    const ProfileChooser::Model model {ProfileChooser::Model::load(
+        catalog, "", "", ProfileState::systemFileOperations())};
+    EXPECT(model.isUsable());
+    EXPECT(model.entries().size() == 1);
+    const ProfileChooser::Entry& a {model.entries()[0]};
+    EXPECT(a.resolved);
+    EXPECT(a.displayName == "Renamed");
+    EXPECT(a.avatarId == "cat");
+    EXPECT(a.displayedAvatarId == "cat");
+    EXPECT(a.avatarImagePath == (root / "cat.png").string());
+    EXPECT(a.problem.empty());
+
+    // Without a catalog projection the profile_meta file remains the standalone
+    // fallback.
+    ProfileSession::Catalog fallback {catalog};
+    fallback.profiles[0].displayName.clear();
+    fallback.profiles[0].avatar.clear();
+    const ProfileChooser::Model legacy {ProfileChooser::Model::load(
+        fallback, "", "", ProfileState::systemFileOperations())};
+    EXPECT(!legacy.entries()[0].resolved);
+    EXPECT(legacy.entries()[0].displayName == ProfileChooser::PLACEHOLDER_NAME);
+    fs::remove_all(root);
+}
+
+TEST_CASE(chooserReplaysTheCatalogProjectionOverAStaleMetadataRow)
+{
+    Fixture fixture {"stale-projection"};
+    fixture.catalog.profiles[0].displayName = "Renamed";
+    fixture.catalog.profiles[0].avatar = "dog";
+    const ProfileChooser::Model model {ProfileChooser::Model::load(
+        fixture.catalog, "", "", ProfileState::systemFileOperations())};
+    EXPECT(model.isUsable());
+    // profile_meta still says "David"; the committed catalog projection wins.
+    EXPECT(model.entries()[0].displayName == "Renamed");
+    EXPECT(model.entries()[0].avatarId == "dog");
+    EXPECT(model.entries()[0].resolved);
+}
+
 TEST_CASE(chooserHighlightUsesAValidLastProfile)
 {
     Fixture fixture {"highlight"};

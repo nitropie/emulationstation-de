@@ -202,6 +202,28 @@ namespace ProfileChooser
             item.mustSetPassword = entry.mustSetPassword;
             item.isDefault = entry.id == catalog.defaultProfile;
 
+            // The supervisor's catalog projection is authoritative: it is
+            // committed from the users row before the bundle is regenerated, so
+            // profile_meta can lag behind until the next startup reconcile. Only
+            // a catalog without a displayName falls back to the metadata file,
+            // which is the standalone fixture shape.
+            if (!entry.displayName.empty()) {
+                item.resolved = true;
+                item.displayName = entry.displayName;
+                item.avatarId = entry.avatar;
+                if (manifest.has_value()) {
+                    const ProfileAvatars::AvatarEntry& avatar {
+                        manifest->displayFor(item.avatarId)};
+                    item.displayedAvatarId = avatar.id;
+                    item.avatarImagePath = manifest->pathFor(avatar);
+                }
+                else {
+                    item.displayedAvatarId = item.avatarId;
+                }
+                model.mEntries.emplace_back(std::move(item));
+                continue;
+            }
+
             ProfileMetadata metadata {entry.metadata, entry.id, files};
             if (!metadata.isResolved()) {
                 item.resolved = false;

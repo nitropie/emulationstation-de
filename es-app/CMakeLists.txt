@@ -46,6 +46,8 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMenu.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiProfile.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiProfileChooser.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiProfileMenu.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiProfileSecurity.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMetaDataEd.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiOfflineGenerator.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiOrphanedDataCleanup.h
@@ -133,6 +135,8 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMenu.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiProfile.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiProfileChooser.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiProfileMenu.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiProfileSecurity.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMediaViewerOptions.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMetaDataEd.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiGuestMenu.cpp
@@ -182,6 +186,7 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileStateSqliteStore.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileLayout.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/GuestExit.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/KioskExit.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSwitch.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSwitchUi.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/RevisionStore.cpp
@@ -558,6 +563,7 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileLayoutTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/PasscodeHashTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/GuestExitTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/KioskExitTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileRbacTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSwitchUiTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSwitchTests.cpp

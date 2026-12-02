@@ -180,6 +180,67 @@ TEST_CASE(sessionActionValidatesThePerActionFields)
     request.targetUserId = sUserA;
     EXPECT(!SessionAction::validate(request, error));
 
+    // The profile security controls are shaped here exactly as the supervisor
+    // receives them: clear and flags are independent, and a login-off is a
+    // normal user control (the supervisor enforces the admin lock).
+    request = SessionAction::Request {};
+    request.kind = SessionAction::Kind::SetPasscode;
+    request.hasClearPasscode = true;
+    request.clearPasscode = true;
+    EXPECT(SessionAction::validate(request, error));
+    request.passcode = "123456";
+    EXPECT(!SessionAction::validate(request, error));
+    request.passcode.clear();
+    request.hasRequireForKiosk = true;
+    request.requireForKiosk = true;
+    EXPECT(!SessionAction::validate(request, error));
+
+    request = SessionAction::Request {};
+    request.kind = SessionAction::Kind::SetPasscode;
+    request.hasRequireForLogin = true;
+    request.requireForLogin = false;
+    EXPECT(SessionAction::validate(request, error));
+    request.hasClearPasscode = true;
+    request.clearPasscode = true;
+    EXPECT(SessionAction::validate(request, error));
+    request.hasClearPasscode = false;
+    request.clearPasscode = false;
+    request.passcode = "123456";
+    EXPECT(SessionAction::validate(request, error));
+    request.requireForLogin = true;
+    request.hasRequireForKiosk = true;
+    request.requireForKiosk = true;
+    EXPECT(SessionAction::validate(request, error));
+
+    // update-profile is self-only metadata with at least one field.
+    request = SessionAction::Request {};
+    request.kind = SessionAction::Kind::UpdateProfile;
+    EXPECT(!SessionAction::validate(request, error));
+    request.displayName = "Renamed";
+    EXPECT(SessionAction::validate(request, error));
+    request.avatar = "cat";
+    EXPECT(SessionAction::validate(request, error));
+    request.targetUserId = sUserA;
+    EXPECT(!SessionAction::validate(request, error));
+    request = SessionAction::Request {};
+    request.kind = SessionAction::Kind::UpdateProfile;
+    request.avatar = "cat";
+    EXPECT(SessionAction::validate(request, error));
+
+    // delete-user names its target; only an admin fills the passcode.
+    request = SessionAction::Request {};
+    request.kind = SessionAction::Kind::DeleteUser;
+    EXPECT(!SessionAction::validate(request, error));
+    request.targetUserId = sUserA;
+    EXPECT(SessionAction::validate(request, error));
+    request.passcode = "123456";
+    EXPECT(SessionAction::validate(request, error));
+    request.passcode = "12ab";
+    EXPECT(!SessionAction::validate(request, error));
+    request.passcode.clear();
+    request.powerAction = "reboot";
+    EXPECT(!SessionAction::validate(request, error));
+
     // logout carries no fields, except the Guest exit passcode.
     request = SessionAction::Request {};
     request.kind = SessionAction::Kind::Logout;
@@ -204,6 +265,44 @@ TEST_CASE(sessionActionBuildsTheFirstLoginAndLogoutRequests)
            "\"schema\":\"nitropie.session-request\","
            "\"sessionNonce\":\"aaaabbbbccccddddeeeeffff00001111\","
            "\"sourceProfileId\":\"11111111-1111-4111-8111-111111111111\",\"version\":1}\n");
+
+    SessionAction::Request security;
+    security.kind = SessionAction::Kind::SetPasscode;
+    security.hasClearPasscode = true;
+    security.clearPasscode = true;
+    security.hasRequireForKiosk = true;
+    security.requireForKiosk = false;
+    EXPECT(SessionAction::buildRequest(security, sRequestId, sNonce, sUserA) ==
+           "{\"action\":\"set-passcode\",\"clearPasscode\":true,"
+           "\"requestId\":\"00112233445566778899aabbccddeeff\","
+           "\"requireForKiosk\":false,"
+           "\"schema\":\"nitropie.session-request\","
+           "\"sessionNonce\":\"aaaabbbbccccddddeeeeffff00001111\","
+           "\"sourceProfileId\":\"11111111-1111-4111-8111-111111111111\",\"version\":1}\n");
+
+    SessionAction::Request rename;
+    rename.kind = SessionAction::Kind::UpdateProfile;
+    rename.displayName = "Renamed";
+    rename.avatar = "cat";
+    EXPECT(SessionAction::buildRequest(rename, sRequestId, sNonce, sUserA) ==
+           "{\"action\":\"update-profile\",\"avatar\":\"cat\","
+           "\"displayName\":\"Renamed\","
+           "\"requestId\":\"00112233445566778899aabbccddeeff\","
+           "\"schema\":\"nitropie.session-request\","
+           "\"sessionNonce\":\"aaaabbbbccccddddeeeeffff00001111\","
+           "\"sourceProfileId\":\"11111111-1111-4111-8111-111111111111\",\"version\":1}\n");
+
+    SessionAction::Request deleteUser;
+    deleteUser.kind = SessionAction::Kind::DeleteUser;
+    deleteUser.targetUserId = sUserA;
+    deleteUser.passcode = "123456";
+    EXPECT(SessionAction::buildRequest(deleteUser, sRequestId, sNonce, sUserA) ==
+           "{\"action\":\"delete-user\",\"passcode\":\"123456\","
+           "\"requestId\":\"00112233445566778899aabbccddeeff\","
+           "\"schema\":\"nitropie.session-request\","
+           "\"sessionNonce\":\"aaaabbbbccccddddeeeeffff00001111\","
+           "\"sourceProfileId\":\"11111111-1111-4111-8111-111111111111\","
+           "\"targetUserId\":\"11111111-1111-4111-8111-111111111111\",\"version\":1}\n");
 
     SessionAction::Request logout;
     logout.kind = SessionAction::Kind::Logout;

@@ -1,0 +1,4 @@
+wait-text "SELECT PROFILE" 300
+assert-absent "David"
+capture chooser-after-delete
+quit

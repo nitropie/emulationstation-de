@@ -13,7 +13,7 @@
 
 #include "guis/GuiHistory.h"
 
-#include "guis/GuiProfile.h"
+#include "guis/GuiProfileMenu.h"
 #include "profiles/ProfileMode.h"
 #include "profiles/ProfileSwitch.h"
 #include "profiles/ProfileSwitchUi.h"
@@ -164,7 +164,7 @@ GuiMenu::GuiMenu()
 
     if (ProfileMode::isMode() && ProfileRbac::canManageOwnSettings(rbac)) {
         addEntry(_("PROFILE"), mMenuColorPrimary, true,
-                 [this] { mWindow->pushGui(new GuiProfile()); });
+                 [this] { mWindow->pushGui(new GuiProfileMenu()); });
     }
 
     if (ProfileRbac::canManageOwnSettings(rbac) && !ProfileMode::isMode())
@@ -172,19 +172,6 @@ GuiMenu::GuiMenu()
 
     if (ProfileRbac::canManageOwnSettings(rbac))
         addEntry(_("UI SETTINGS"), mMenuColorPrimary, true, [this] { openUIOptions(); });
-
-    // Kiosk is a temporary session override. The profile menu owns the entry in a later slice;
-    // until then it lives here so the session can enter kiosk through the real UI.
-    if (ProfileMode::isMode() && ProfileRbac::canEnterKiosk(rbac))
-        addEntry(_("ENTER KIOSK MODE"), mMenuColorPrimary, true, [this] {
-            if (!ProfileRbac::enterKiosk())
-                return;
-            Window* window {mWindow};
-            window->defer([window] {
-                while (window->peekGui() != ViewController::getInstance())
-                    delete window->peekGui();
-            });
-        });
 
     // Volume and audio output are available to every role, including Guest.
     addEntry(_("SOUND SETTINGS"), mMenuColorPrimary, true, [this] { openSoundOptions(); });

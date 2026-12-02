@@ -1,0 +1,18 @@
+wait-text "First fixture game." 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+key return down
+key return up
+wait-text "NAME AND AVATAR" 120
+key return down
+key return up
+wait-text "NAME   David 2" 200
+key down down
+key down up
+key right down
+key right up
+wait-frames 10
+key return down
+key return up
+expect-exit

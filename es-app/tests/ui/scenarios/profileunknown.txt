@@ -7,6 +7,9 @@ wait-text "MAIN MENU" 120
 assert-text "PROFILE"
 key return down
 key return up
+wait-text "NAME AND AVATAR" 120
+key return down
+key return up
 wait-text "NAME   David" 120
 assert-text "Dog"
 capture profile-screen

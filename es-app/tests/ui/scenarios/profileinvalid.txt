@@ -11,6 +11,9 @@ assert-text "PROFILE"
 # The first Return opens the PROFILE screen, the second the on-screen keyboard.
 key return down
 key return up
+wait-text "NAME AND AVATAR" 120
+key return down
+key return up
 wait-text "NAME   David" 120
 capture profile-screen
 key return down

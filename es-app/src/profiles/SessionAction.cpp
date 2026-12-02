@@ -210,6 +210,10 @@ namespace SessionAction
                 return "create-user";
             case Kind::SetPasscode:
                 return "set-passcode";
+            case Kind::UpdateProfile:
+                return "update-profile";
+            case Kind::DeleteUser:
+                return "delete-user";
             case Kind::Logout:
                 return "logout";
             case Kind::Power:
@@ -256,6 +260,10 @@ namespace SessionAction
             out += ",\"displayName\":";
             appendJsonString(out, request.displayName);
         }
+        if (request.hasClearPasscode) {
+            out += ",\"clearPasscode\":";
+            out += request.clearPasscode ? "true" : "false";
+        }
         if (!request.passcode.empty()) {
             out += ",\"passcode\":";
             appendJsonString(out, request.passcode);
@@ -266,6 +274,14 @@ namespace SessionAction
         }
         out += ",\"requestId\":";
         appendJsonString(out, requestId);
+        if (request.hasRequireForKiosk) {
+            out += ",\"requireForKiosk\":";
+            out += request.requireForKiosk ? "true" : "false";
+        }
+        if (request.hasRequireForLogin) {
+            out += ",\"requireForLogin\":";
+            out += request.requireForLogin ? "true" : "false";
+        }
         out += ",\"schema\":";
         appendJsonString(out, sActionSchema);
         out += ",\"sessionNonce\":";
@@ -344,15 +360,54 @@ namespace SessionAction
                 }
                 return requireEmpty(request.targetUserId, "targetUserId") &&
                        requireEmpty(request.powerAction, "powerAction");
-            case Kind::SetPasscode:
-                if (!requireValue(request.passcode, "passcode"))
-                    return false;
-                if (!PasscodeHash::isValidPasscode(request.passcode)) {
+            case Kind::SetPasscode: {
+                if (!request.passcode.empty() &&
+                    !PasscodeHash::isValidPasscode(request.passcode)) {
                     error = "the session request passcode must be 6..=64 ASCII digits";
+                    return false;
+                }
+                if (request.passcode.empty() && !request.hasClearPasscode &&
+                    !request.hasRequireForLogin && !request.hasRequireForKiosk) {
+                    error = "the session request needs a passcode change";
+                    return false;
+                }
+                if (!request.passcode.empty() && request.hasClearPasscode &&
+                    request.clearPasscode) {
+                    error = "a passcode cannot be set and cleared at once";
+                    return false;
+                }
+                if (request.hasClearPasscode && request.clearPasscode &&
+                    ((request.hasRequireForLogin && request.requireForLogin) ||
+                     (request.hasRequireForKiosk && request.requireForKiosk))) {
+                    error = "clearing the passcode resets both requirement flags";
                     return false;
                 }
                 return requireEmpty(request.targetUserId, "targetUserId") &&
                        requireEmpty(request.displayName, "displayName") &&
+                       requireEmpty(request.avatar, "avatar") &&
+                       requireEmpty(request.powerAction, "powerAction");
+            }
+            case Kind::UpdateProfile:
+                if (request.displayName.empty() && request.avatar.empty()) {
+                    error = "the session request needs displayName or avatar";
+                    return false;
+                }
+                return requireEmpty(request.targetUserId, "targetUserId") &&
+                       requireEmpty(request.passcode, "passcode") &&
+                       requireEmpty(request.powerAction, "powerAction");
+            case Kind::DeleteUser:
+                if (!requireValue(request.targetUserId, "targetUserId"))
+                    return false;
+                if (!isUuidV4(request.targetUserId)) {
+                    error = "the session request target is not a canonical UUIDv4";
+                    return false;
+                }
+                if (!request.passcode.empty() &&
+                    !PasscodeHash::isValidPasscode(request.passcode)) {
+                    error = "the session request passcode must be 6..=64 ASCII digits";
+                    return false;
+                }
+                return requireEmpty(request.displayName, "displayName") &&
                        requireEmpty(request.avatar, "avatar") &&
                        requireEmpty(request.powerAction, "powerAction");
             case Kind::Logout:

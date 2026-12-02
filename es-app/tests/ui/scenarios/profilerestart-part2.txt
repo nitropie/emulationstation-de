@@ -7,7 +7,10 @@ wait-text "MAIN MENU" 120
 assert-text "PROFILE"
 key return down
 key return up
-wait-text "NAME" 120
+wait-text "NAME AND AVATAR" 120
+key return down
+key return up
+wait-text "NAME   David 2" 300
 assert-text "David 2"
 assert-text "Cat"
 capture restarted

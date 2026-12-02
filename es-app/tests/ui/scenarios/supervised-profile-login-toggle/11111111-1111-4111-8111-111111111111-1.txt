@@ -1,0 +1,20 @@
+wait-text "First fixture game." 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+key return down
+key return up
+wait-text "NAME AND AVATAR" 120
+key down down
+key down up
+key return down
+key return up
+wait-text "KIOSK EXIT PASSCODE" 200
+assert-text "LOGIN PASSCODE: OFF"
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+expect-exit

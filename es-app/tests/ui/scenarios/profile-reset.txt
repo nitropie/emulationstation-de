@@ -1,0 +1,65 @@
+# RESET PROFILE SETTINGS lives in the PROFILE menu. The confirmed resetToSeed
+# commits a seed revision for ui_settings only; the profile name and avatar in
+# profile_meta are preserved and the profile is still usable afterwards.
+wait-text "Super Nintendo Entertainment System" 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+
+# Commit one non-default UI setting first, so the reset is a real revision.
+key up down
+key up up
+key down down
+key down up
+key return down
+key return up
+wait-text "THEME COLOR SCHEME" 300
+key down down
+key down up
+key down down
+key down up
+key right down
+key right up
+wait-frames 20
+controller b down
+controller b up
+wait-frames 60
+wait-text "MAIN MENU" 300
+
+# The menu kept the UI SETTINGS cursor; Up returns to PROFILE, which owns RESET.
+key up down
+key up up
+key return down
+key return up
+wait-text "NAME AND AVATAR" 300
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-text "RESET PROFILE SETTINGS" 120
+key return down
+key return up
+wait-text "RESET EVERY UI SETTING TO THE NIX DEFAULTS?" 300
+key return down
+key return up
+wait-text "RESET TO NIX DEFAULTS" 300
+capture profile-reset
+
+# Dismiss the result, return to NAME AND AVATAR and prove the metadata survived.
+key return down
+key return up
+wait-frames 10
+key up down
+key up up
+key up down
+key up up
+key up down
+key up up
+key return down
+key return up
+wait-text "NAME   David" 300
+assert-text "Dog"
+capture profile-reset-metadata
+quit

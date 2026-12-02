@@ -45,18 +45,14 @@ key escape up
 wait-text "MAIN MENU" 120
 key return down
 key return up
-wait-text "PROFILE" 300
-key down down
-key down up
-key down down
-key down up
+wait-text "NAME AND AVATAR" 300
 key down down
 key down up
 key down down
 key down up
 key return down
 key return up
-wait-text "CONFIGURATION HISTORY" 300
+wait-text "FILTER" 300
 
 # FILTER: ALL -> UI -> PROFILE -> SYSTEMS -> GAMES.
 key right down

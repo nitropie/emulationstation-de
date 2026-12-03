@@ -7,6 +7,7 @@
 #include "ImageIO.h"
 #include "Log.h"
 #include "TestHarness.h"
+#include "resources/TextureData.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -314,6 +315,35 @@ namespace
                                         32, 16, 240, 255, 40,  100, 4,  128, 220, 24, 12, 255};
         for (size_t i {0}; i < 24; ++i)
             EXPECT(pixels[i] == expected[i]);
+    }
+    void staticUploadTransform()
+    {
+        const auto data {fixture("asymmetric-rgba.png")};
+        ImageBuffer image;
+        std::string error;
+        EXPECT(ImageIO::loadFromMemory(data.data(), data.size(), image, error));
+        const auto pixels {ImageIO::toTexturePixels(image)};
+        const unsigned char expected[] {2,  45, 53,  64,  118, 71,  27, 200, 0,   0,  0,  0,
+                                        32, 16, 240, 255, 40,  100, 4,  128, 220, 24, 12, 255};
+        EXPECT(pixels.size() == sizeof(expected));
+        if (pixels.size() == sizeof(expected))
+            EXPECT(std::equal(pixels.begin(), pixels.end(), std::begin(expected)));
+    }
+    void textureDecodeErrorLog()
+    {
+        const unsigned char truncated[] {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
+        std::ostringstream diagnostics;
+        const auto level {Log::getReportingLevel()};
+        Log::setReportingLevel(LogDebug);
+        auto* previous {std::cerr.rdbuf(diagnostics.rdbuf())};
+        TextureData texture {false};
+        texture.initFromPath("broken.png");
+        const bool ok {texture.initImageFromMemory(truncated, sizeof(truncated))};
+        std::cerr.rdbuf(previous);
+        Log::setReportingLevel(level);
+        EXPECT(!ok);
+        EXPECT(diagnostics.str().find("broken.png") != std::string::npos);
+        EXPECT(diagnostics.str().find("PNG decode failed:") != std::string::npos);
     }
     void pngEncodeRoundtrip()
     {
@@ -728,6 +758,10 @@ namespace
     const TestHarness::Registrar gifCanvasCase {"gif-logical-canvas", gifLogicalCanvas};
     const TestHarness::Registrar gifWideCase {"gif-wide-canvas", gifWideCanvas};
     const TestHarness::Registrar transformCase {"compatibility-transform", compatibilityTransform};
+    const TestHarness::Registrar staticUploadCase {"static-upload-transform",
+                                                   staticUploadTransform};
+    const TestHarness::Registrar textureErrorCase {"texture-decode-error-log",
+                                                   textureDecodeErrorLog};
     const TestHarness::Registrar pngEncodeCase {"encode-png-roundtrip", pngEncodeRoundtrip};
     const TestHarness::Registrar jpegEncodeCase {"encode-jpeg-roundtrip", jpegEncodeRoundtrip};
     const TestHarness::Registrar webpEncodeCase {"encode-webp-roundtrip", webpEncodeRoundtrip};

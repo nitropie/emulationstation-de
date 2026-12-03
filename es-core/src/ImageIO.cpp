@@ -496,15 +496,21 @@ bool ImageIO::loadFromMemory(const unsigned char* data,
         image.width = width;
         image.height = height;
         image.format = format;
+        image.animated = (WebPDemuxGetI(demux.get(), WEBP_FF_FORMAT_FLAGS) & ANIMATION_FLAG) != 0;
         return true;
     }
     error = "Unknown or unsupported image format";
     return false;
 }
 
-bool ImageIO::loadFromFile(const std::string& path, ImageBuffer& image, std::string& error)
+bool ImageIO::loadFromFile(const std::string& path,
+                           ImageBuffer& image,
+                           std::string& error,
+                           ImageFormat* detectedFormat)
 {
     image = {};
+    if (detectedFormat)
+        *detectedFormat = ImageFormat::Unknown;
     if (path.empty() || path.find('\0') != std::string::npos) {
         error = "Invalid image path";
         return false;
@@ -529,6 +535,8 @@ bool ImageIO::loadFromFile(const std::string& path, ImageBuffer& image, std::str
     try {
         for (;;) {
             const size_t count {fread(chunk, 1, sizeof(chunk), file)};
+            if (detectedFormat && data.empty())
+                *detectedFormat = detectFormat(chunk, count);
             if (count > MAX_ENCODED_BYTES - data.size()) {
                 error = "Image encoded byte limit exceeded";
                 ok = false;
@@ -554,7 +562,10 @@ bool ImageIO::loadFromFile(const std::string& path, ImageBuffer& image, std::str
     }
     if (!ok)
         return false;
-    if (detectFormat(data.data(), data.size()) == ImageFormat::JPEG) {
+    const ImageFormat format {detectFormat(data.data(), data.size())};
+    if (detectedFormat)
+        *detectedFormat = format;
+    if (format == ImageFormat::JPEG) {
         error.clear();
         return decodeJpeg(data.data(), data.size(), image, error, path);
     }
@@ -793,14 +804,22 @@ std::vector<unsigned char> ImageIO::loadFromMemoryRGBA32(const unsigned char* da
     }
     width = image.width;
     height = image.height;
-    flipPixelsVert(image.pixels.data(), width, height);
-    for (size_t i {0}; i < image.pixels.size(); i += 4) {
-        const unsigned int alpha {image.pixels[i + 3]};
+    return toTexturePixels(image);
+}
+
+std::vector<unsigned char> ImageIO::toTexturePixels(const ImageBuffer& image)
+{
+    if (!validDimensions(image.width, image.height) ||
+        image.pixels.size() != image.width * image.height * 4)
+        return {};
+    std::vector<unsigned char> pixels {image.pixels};
+    flipPixelsVert(pixels.data(), image.width, image.height);
+    for (size_t i {0}; i < pixels.size(); i += 4) {
+        const unsigned int alpha {pixels[i + 3]};
         for (size_t c {0}; c < 3; ++c)
-            image.pixels[i + c] =
-                static_cast<unsigned char>((image.pixels[i + c] * alpha + 127) / 255);
+            pixels[i + c] = static_cast<unsigned char>((pixels[i + c] * alpha + 127) / 255);
     }
-    return image.pixels;
+    return pixels;
 }
 
 void ImageIO::flipPixelsVert(unsigned char* imagePx, const size_t& width, const size_t& height)

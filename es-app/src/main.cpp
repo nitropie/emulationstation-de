@@ -599,7 +599,7 @@ void applicationLoop()
             }
         }
 #endif
-        window->update(deltaTime);
+        window->update(UiTest::adjustDeltaTime(deltaTime));
 
         // Offers a newly connected Bluetooth audio device from any screen, which the per screen
         // update hooks cannot do as only the topmost one of them runs.

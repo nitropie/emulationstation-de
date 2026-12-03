@@ -1,0 +1,10 @@
+{
+  "fixture": "cra2-baseline",
+  "runs": 2,
+  "gifTest": {
+    "fixture": "gif-single-frame.gif",
+    "direction": "normal",
+    "iterations": 1
+  },
+  "pixelChecker": "gif"
+}

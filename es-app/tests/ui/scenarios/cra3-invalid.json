@@ -1,0 +1,14 @@
+{
+  "fixture": "cra2-baseline",
+  "runs": 2,
+  "gifTest": {
+    "fixture": "gif-invalid.gif",
+    "direction": "normal"
+  },
+  "logPresent": [
+    "Couldn't load GIF animation"
+  ],
+  "logCounts": {
+    "Couldn't load GIF animation": 1
+  }
+}

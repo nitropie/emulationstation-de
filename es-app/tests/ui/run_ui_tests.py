@@ -1493,6 +1493,9 @@ def check_log(appdata, expectations, label):
     for pattern in present:
         if pattern not in text:
             fail(f"{label}: es_log.txt does not contain {pattern!r}")
+    for pattern, count in expectations.get("logCounts", {}).items():
+        if text.count(pattern) != count:
+            fail(f"{label}: expected {count} occurrences of {pattern!r}, got {text.count(pattern)}")
     return {"absent": list(absent), "present": list(present)}
 
 
@@ -3342,11 +3345,46 @@ def main():
                 home, appdata, extra_env = stage_gamelist(fixture_root, run_dir)
                 env = base_environment(home, appdata, run_dir)
             env.update(extra_env)
+            gif_test = expectations.get("gifTest")
+            if gif_test:
+                theme = os.path.join(appdata, "themes", "modern-es-de")
+                source_root = os.path.dirname(os.path.abspath(args.binary))
+                shutil.copytree(os.path.join(source_root, "themes", "modern-es-de"), theme,
+                                dirs_exist_ok=True)
+                shutil.copyfile(os.path.join(source_root, "es-core", "tests", "data", "imageio",
+                                             gif_test["fixture"]),
+                                os.path.join(theme, "assets", "cra3-gif.gif"))
+                theme_file = os.path.join(theme, "theme.xml")
+                with open(theme_file, encoding="utf-8") as source:
+                    xml = source.read()
+                animation = ('<animation name="cra3-gif"><pos>0.25 0.25</pos>'
+                             '<size>0.3 0.3</size><path>./assets/cra3-gif.gif</path>'
+                             '<zIndex>99</zIndex><speed>1</speed>'
+                             f'<direction>{gif_test["direction"]}</direction>'
+                             f'<iterationCount>{gif_test.get("iterations", 0)}</iterationCount>'
+                             '</animation>')
+                marker = '<view name="system">'
+                if marker not in xml:
+                    fail(f"{name}: bundled theme has no system view")
+                with open(theme_file, "w", encoding="utf-8") as target:
+                    target.write(xml.replace(marker, marker + animation, 1))
+                env["CRA3_FIXED_TICK"] = "1"
+                env["CRA3_WARMUP_PAUSE"] = "1"
+                if gif_test.get("replacement"):
+                    replacement = os.path.join(theme, "assets", "cra3-replacement.gif")
+                    shutil.copyfile(os.path.join(source_root, "es-core", "tests", "data", "imageio",
+                                                 gif_test["replacement"]), replacement)
+                    env["CRA3_REPLACEMENT_GIF"] = replacement
+                if gif_test.get("pause"):
+                    env["CRA3_PAUSE_TICKS"] = "1"
+                if gif_test.get("late"):
+                    env["CRA3_LATE_TICK"] = str(gif_test["late"])
             pixel_checker = expectations.get("pixelChecker")
             pixel_checkers = {
                 "imageio": "check_imageio_frames.py",
                 "miximage": "check_miximage_frames.py",
                 "backcover": "check_backcover_frame.py",
+                "gif": "check_gif_frames.py",
             }
             if pixel_checker:
                 if pixel_checker not in pixel_checkers:

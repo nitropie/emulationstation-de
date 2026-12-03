@@ -15,6 +15,10 @@ namespace UiTest
 {
     // Reads the scenario named by ES_DE_UI_TEST_SCRIPT. Does nothing when it is unset.
     void initialize();
+    bool isEnabled();
+
+    // Override the update clock only for an explicitly configured UI test.
+    int adjustDeltaTime(int deltaTime);
 
     // Called once per frame, after the frame has been rendered and before it is presented.
     void frame();

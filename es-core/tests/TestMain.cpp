@@ -10,6 +10,7 @@
 #include "TestHarness.h"
 
 #include <cstdio>
+#include <cstdlib>
 
 namespace TestHarness
 {
@@ -40,8 +41,13 @@ namespace TestHarness
 int main()
 {
     std::size_t failedCases {0};
+    std::size_t executedCases {0};
+    const char* filter {std::getenv("ES_DE_TEST_CASE")};
 
     for (const TestHarness::TestCase& testCase : TestHarness::testCases()) {
+        if (filter && testCase.name != filter)
+            continue;
+        ++executedCases;
         const std::size_t failuresBefore {TestHarness::failureCount()};
         testCase.function();
         if (TestHarness::failureCount() == failuresBefore) {
@@ -55,7 +61,7 @@ int main()
         std::fflush(stdout);
     }
 
-    std::printf("-- %zu test case(s), %zu failed\n", TestHarness::testCases().size(), failedCases);
+    std::printf("-- %zu test case(s), %zu failed\n", executedCases, failedCases);
 
-    return failedCases == 0 ? 0 : 1;
+    return failedCases == 0 && executedCases != 0 ? 0 : 1;
 }

@@ -5,13 +5,16 @@
 
 #include "GifDecoder.h"
 #include "ImageIO.h"
+#include "Log.h"
 #include "TestHarness.h"
 
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <iterator>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -132,6 +135,61 @@ namespace
         }
     }
     void jpegBaseline() { checkPatches("jpeg-baseline.jpg", ImageFormat::JPEG, false); }
+    void jpegRecoverable(const char* name, bool fromFile, bool combineWarnings)
+    {
+        auto data {fixture(name)};
+        if (combineWarnings && data.size() >= 2)
+            data.resize(data.size() - 2);
+        ImageBuffer image;
+        std::string error;
+        std::ostringstream diagnostics;
+        const auto level {Log::getReportingLevel()};
+        Log::setReportingLevel(LogDebug);
+        auto* previous {std::cerr.rdbuf(diagnostics.rdbuf())};
+        const std::string path {std::string {ES_CORE_SOURCE_DIR} + "/tests/data/imageio/" + name};
+        const bool ok {fromFile ? ImageIO::loadFromFile(path, image, error) :
+                                  ImageIO::loadFromMemory(data.data(), data.size(), image, error)};
+        std::cerr.rdbuf(previous);
+        Log::setReportingLevel(level);
+        EXPECT(ok);
+        EXPECT(image.width == 32 && image.height == 32 && image.format == ImageFormat::JPEG);
+        const std::string output {diagnostics.str()};
+        const auto first {output.find("JPEG decode warning")};
+        EXPECT(first != std::string::npos);
+        if (first != std::string::npos)
+            EXPECT(output.find("JPEG decode warning", first + 1) == std::string::npos);
+        if (fromFile)
+            EXPECT(output.find(path) != std::string::npos);
+        if (image.pixels.size() != 32 * 32 * 4) {
+            EXPECT(image.pixels.size() == 32 * 32 * 4);
+            return;
+        }
+        const int expected[][3] {{32, 16, 241}, {79, 200, 8}, {220, 24, 12}, {6, 180, 210}};
+        for (size_t i {0}; i < 4; ++i) {
+            const size_t x {i % 2 ? 24U : 8U}, y {i / 2 ? 24U : 8U};
+            const size_t pos {(y * 32 + x) * 4};
+            for (size_t c {0}; c < 3; ++c)
+                EXPECT(std::abs(static_cast<int>(image.pixels[pos + c]) - expected[i][c]) <= 8);
+            EXPECT(image.pixels[pos + 3] == 255);
+        }
+    }
+    void jpegRecoverableMarkerPadding()
+    {
+        jpegRecoverable("jpeg-recoverable-marker-padding.jpg", true, false);
+    }
+    void jpegRecoverableEof() { jpegRecoverable("jpeg-recoverable-eof.jpg", false, false); }
+    void jpegMultipleWarnings()
+    {
+        jpegRecoverable("jpeg-recoverable-marker-padding.jpg", false, true);
+    }
+    void jpegFatalHeader()
+    {
+        const unsigned char data[] {0xff, 0xd8, 0xff, 0xdb, 0x00, 0x02, 0xff, 0xd9};
+        ImageBuffer image;
+        std::string error;
+        EXPECT(!ImageIO::loadFromMemory(data, sizeof(data), image, error));
+        EXPECT(!error.empty() && image.width == 0 && image.height == 0 && image.pixels.empty());
+    }
     void jpegProgressive() { checkPatches("jpeg-progressive.jpg", ImageFormat::JPEG, false); }
     void jpegGray() { checkPatches("jpeg-gray.jpg", ImageFormat::JPEG, true); }
     void jpegCmykAdobe() { checkPatches("jpeg-cmyk-adobe.jpg", ImageFormat::JPEG, false); }
@@ -686,6 +744,11 @@ namespace
     const TestHarness::Registrar edgeCase {"rescale-alpha-edge", rescaleAlphaEdge};
     const TestHarness::Registrar skinnyCase {"rescale-skinny", rescaleSkinny};
     const TestHarness::Registrar jpegBaselineCase {"jpeg-baseline", jpegBaseline};
+    const TestHarness::Registrar jpegMarkerCase {"jpeg-recoverable-marker-padding",
+                                                 jpegRecoverableMarkerPadding};
+    const TestHarness::Registrar jpegEofCase {"jpeg-recoverable-eof", jpegRecoverableEof};
+    const TestHarness::Registrar jpegWarningsCase {"jpeg-multiple-warnings", jpegMultipleWarnings};
+    const TestHarness::Registrar jpegFatalCase {"jpeg-fatal-header", jpegFatalHeader};
     const TestHarness::Registrar jpegProgressiveCase {"jpeg-progressive", jpegProgressive};
     const TestHarness::Registrar jpegGrayCase {"jpeg-gray", jpegGray};
     const TestHarness::Registrar jpegCmykCase {"jpeg-cmyk-adobe", jpegCmykAdobe};

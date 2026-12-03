@@ -1,0 +1,4 @@
+wait-text "Super Nintendo Entertainment System" 600
+wait-frames 120
+capture invalid
+quit

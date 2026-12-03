@@ -1,0 +1,11 @@
+{
+  "fixture": "cra2-baseline",
+  "runs": 2,
+  "gifTest": {
+    "fixture": "gif-timed-partial.gif",
+    "direction": "normal",
+    "iterations": 0,
+    "pause": true
+  },
+  "pixelChecker": "gif"
+}

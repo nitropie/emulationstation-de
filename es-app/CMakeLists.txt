@@ -589,6 +589,8 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/FileDataSortTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/LaunchCommandTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/MediaLookupTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/ImageConsumerTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/MiximageConsumerTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileLoadTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSaveTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileDatabaseTests.cpp

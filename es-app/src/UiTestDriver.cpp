@@ -176,6 +176,15 @@ namespace
         glPixelStorei(GL_PACK_ALIGNMENT, 1);
         glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
 
+        if (std::getenv("ES_DE_UI_SAVE_FRAMES")) {
+            std::ofstream out {name + ".ppm", std::ios::binary};
+            out << "P6\n" << width << " " << height << "\n255\n";
+            for (int y {height - 1}; y >= 0; --y)
+                for (int x {0}; x < width; ++x)
+                    out.write(reinterpret_cast<const char*>(pixels.data() + (y * width + x) * 4),
+                              3);
+        }
+
         const std::uint64_t full {fnv1a(pixels.data(), pixels.size())};
         const std::uint64_t top {
             fnv1a(pixels.data(), static_cast<std::size_t>(width) * (height / 2) * 4)};

@@ -1,0 +1,20 @@
+wait-text "Super Nintendo Entertainment System" 600
+wait-frames 120
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 120
+capture mix-0
+key down down
+key down up
+wait-frames 120
+capture mix-1
+key down down
+key down up
+wait-frames 120
+capture mix-2
+key down down
+key down up
+wait-frames 120
+capture mix-3
+quit

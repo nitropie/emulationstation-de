@@ -9,6 +9,7 @@
 
 #include "MiximageGenerator.h"
 
+#include "ImageIO.h"
 #include "Log.h"
 #include "Settings.h"
 #include "SystemData.h"
@@ -126,213 +127,36 @@ void MiximageGenerator::startThread(std::promise<bool>* miximagePromise)
 
 bool MiximageGenerator::generateImage()
 {
-    FREE_IMAGE_FORMAT fileFormat;
-    FIBITMAP* screenshotFile {nullptr};
-    FIBITMAP* marqueeFile {nullptr};
-    FIBITMAP* boxFile {nullptr};
-    FIBITMAP* physicalMediaFile {nullptr};
-
-    unsigned int fileWidth {0};
-    unsigned int fileHeight {0};
-    unsigned int filePitch {0};
-
-#if defined(_WIN64)
-    fileFormat = FreeImage_GetFileTypeU(Utils::String::stringToWideString(mScreenshotPath).c_str());
-#else
-    fileFormat = FreeImage_GetFileType(mScreenshotPath.c_str());
-#endif
-
-    if (fileFormat == FIF_UNKNOWN)
-#if defined(_WIN64)
-        fileFormat = FreeImage_GetFIFFromFilenameU(
-            Utils::String::stringToWideString(mScreenshotPath).c_str());
-#else
-        fileFormat = FreeImage_GetFIFFromFilename(mScreenshotPath.c_str());
-#endif
-
-    if (fileFormat == FIF_UNKNOWN) {
-        LOG(LogError) << "Screenshot image in unknown image format, aborting";
-        mMessage = _("Screenshot in unknown format, couldn't generate miximage");
-        return true;
-    }
-
-    // Make sure that we can actually read this format.
-    if (FreeImage_FIFSupportsReading(fileFormat)) {
-#if defined(_WIN64)
-        screenshotFile =
-            FreeImage_LoadU(fileFormat, Utils::String::stringToWideString(mScreenshotPath).c_str());
-#else
-        screenshotFile = FreeImage_Load(fileFormat, mScreenshotPath.c_str());
-#endif
-    }
-    else {
-        LOG(LogError) << "Screenshot file format not supported";
-        mMessage = _("Screenshot in unsupported format, couldn't generate miximage");
-        return true;
-    }
-
-    if (!screenshotFile) {
-        LOG(LogError) << "Error loading screenshot image, corrupt file?";
+    ImageBuffer screenshotFile, marqueeFile, boxFile, physicalMediaFile;
+    std::string imageError;
+    if (!ImageIO::loadFromFile(mScreenshotPath, screenshotFile, imageError)) {
+        LOG(LogError) << "Error loading screenshot image: " << imageError;
         mMessage = _("Error loading screenshot, couldn't generate miximage");
         return true;
     }
-
-    if (mMarquee) {
-#if defined(_WIN64)
-        fileFormat =
-            FreeImage_GetFileTypeU(Utils::String::stringToWideString(mMarqueePath).c_str());
-#else
-        fileFormat = FreeImage_GetFileType(mMarqueePath.c_str());
-#endif
-
-        if (fileFormat == FIF_UNKNOWN)
-#if defined(_WIN64)
-            fileFormat = FreeImage_GetFIFFromFilenameU(
-                Utils::String::stringToWideString(mMarqueePath).c_str());
-#else
-            fileFormat = FreeImage_GetFIFFromFilename(mMarqueePath.c_str());
-#endif
-
-        if (fileFormat == FIF_UNKNOWN) {
-            LOG(LogDebug) << "Marquee in unknown format, skipping image";
-            mMarquee = false;
+    auto loadOptional = [&](bool& enabled, const std::string& path, ImageBuffer& image,
+                            const char* name, const std::string& invalidMessage) {
+        ImageFormat detected {ImageFormat::Unknown};
+        if (enabled && !ImageIO::loadFromFile(path, image, imageError, &detected)) {
+            LOG(LogWarning) << "Could not load " << name << ", skipping image: " << imageError;
+            if (detected != ImageFormat::Unknown)
+                mMessage = invalidMessage;
+            enabled = false;
         }
+    };
+    loadOptional(mMarquee, mMarqueePath, marqueeFile, "marquee",
+                 _("Error loading marquee image, corrupt file?"));
+    if (mBox3D)
+        loadOptional(mBox3D, mBox3DPath, boxFile, "3D box",
+                     _("Error loading 3d box image, corrupt file?"));
+    else
+        loadOptional(mCover, mCoverPath, boxFile, "box cover",
+                     _("Error loading box cover image, corrupt file?"));
+    loadOptional(mPhysicalMedia, mPhysicalMediaPath, physicalMediaFile, "physical media",
+                 _("Error loading physical media image, corrupt file?"));
 
-        if (!FreeImage_FIFSupportsReading(fileFormat)) {
-            LOG(LogDebug) << "Marquee file format not supported, skipping image";
-            mMarquee = false;
-        }
-        else {
-#if defined(_WIN64)
-            marqueeFile = FreeImage_LoadU(fileFormat,
-                                          Utils::String::stringToWideString(mMarqueePath).c_str());
-#else
-            marqueeFile = FreeImage_Load(fileFormat, mMarqueePath.c_str());
-#endif
-            if (!marqueeFile) {
-                LOG(LogError) << "Couldn't load marquee image, corrupt file?";
-                mMessage = _("Error loading marquee image, corrupt file?");
-                mMarquee = false;
-            }
-        }
-    }
-
-    if (mBox3D) {
-#if defined(_WIN64)
-        fileFormat = FreeImage_GetFileTypeU(Utils::String::stringToWideString(mBox3DPath).c_str());
-#else
-        fileFormat = FreeImage_GetFileType(mBox3DPath.c_str());
-#endif
-
-        if (fileFormat == FIF_UNKNOWN)
-#if defined(_WIN64)
-            fileFormat = FreeImage_GetFIFFromFilenameU(
-                Utils::String::stringToWideString(mBox3DPath).c_str());
-#else
-            fileFormat = FreeImage_GetFIFFromFilename(mBox3DPath.c_str());
-#endif
-
-        if (fileFormat == FIF_UNKNOWN) {
-            LOG(LogDebug) << "3D box in unknown format, skipping image";
-            mBox3D = false;
-        }
-
-        if (!FreeImage_FIFSupportsReading(fileFormat)) {
-            LOG(LogDebug) << "3D box file format not supported, skipping image";
-            mBox3D = false;
-        }
-        else {
-#if defined(_WIN64)
-            boxFile =
-                FreeImage_LoadU(fileFormat, Utils::String::stringToWideString(mBox3DPath).c_str());
-#else
-            boxFile = FreeImage_Load(fileFormat, mBox3DPath.c_str());
-#endif
-            if (!boxFile) {
-                LOG(LogError) << "Couldn't load 3D box image, corrupt file?";
-                mMessage = _("Error loading 3d box image, corrupt file?");
-                mBox3D = false;
-            }
-        }
-    }
-    else if (mCover) {
-#if defined(_WIN64)
-        fileFormat = FreeImage_GetFileTypeU(Utils::String::stringToWideString(mCoverPath).c_str());
-#else
-        fileFormat = FreeImage_GetFileType(mCoverPath.c_str());
-#endif
-
-        if (fileFormat == FIF_UNKNOWN)
-#if defined(_WIN64)
-            fileFormat = FreeImage_GetFIFFromFilenameU(
-                Utils::String::stringToWideString(mCoverPath).c_str());
-#else
-            fileFormat = FreeImage_GetFIFFromFilename(mCoverPath.c_str());
-#endif
-
-        if (fileFormat == FIF_UNKNOWN) {
-            LOG(LogDebug) << "Box cover in unknown format, skipping image";
-            mCover = false;
-        }
-
-        if (!FreeImage_FIFSupportsReading(fileFormat)) {
-            LOG(LogDebug) << "Box cover file format not supported, skipping image";
-            mCover = false;
-        }
-        else {
-#if defined(_WIN64)
-            boxFile =
-                FreeImage_LoadU(fileFormat, Utils::String::stringToWideString(mCoverPath).c_str());
-#else
-            boxFile = FreeImage_Load(fileFormat, mCoverPath.c_str());
-#endif
-            if (!boxFile) {
-                LOG(LogError) << "Couldn't load box cover image, corrupt file?";
-                mMessage = _("Error loading box cover image, corrupt file?");
-                mCover = false;
-            }
-        }
-    }
-
-    if (mPhysicalMedia) {
-#if defined(_WIN64)
-        fileFormat =
-            FreeImage_GetFileTypeU(Utils::String::stringToWideString(mPhysicalMediaPath).c_str());
-#else
-        fileFormat = FreeImage_GetFileType(mPhysicalMediaPath.c_str());
-#endif
-
-        if (fileFormat == FIF_UNKNOWN)
-#if defined(_WIN64)
-            fileFormat = FreeImage_GetFIFFromFilenameU(
-                Utils::String::stringToWideString(mPhysicalMediaPath).c_str());
-#else
-            fileFormat = FreeImage_GetFIFFromFilename(mPhysicalMediaPath.c_str());
-#endif
-
-        if (fileFormat == FIF_UNKNOWN) {
-            LOG(LogDebug) << "Physical media in unknown format, skipping image";
-            mPhysicalMedia = false;
-        }
-
-        if (!FreeImage_FIFSupportsReading(fileFormat)) {
-            LOG(LogDebug) << "Physical media file format not supported, skipping image";
-            mPhysicalMedia = false;
-        }
-        else {
-#if defined(_WIN64)
-            physicalMediaFile = FreeImage_LoadU(
-                fileFormat, Utils::String::stringToWideString(mPhysicalMediaPath).c_str());
-#else
-            physicalMediaFile = FreeImage_Load(fileFormat, mPhysicalMediaPath.c_str());
-#endif
-            if (!physicalMediaFile) {
-                LOG(LogError) << "Couldn't load physical media image, corrupt file?";
-                mMessage = _("Error loading physical media image, corrupt file?");
-                mPhysicalMedia = false;
-            }
-        }
-    }
+    const unsigned int fileWidth {static_cast<unsigned int>(screenshotFile.width)};
+    const unsigned int fileHeight {static_cast<unsigned int>(screenshotFile.height)};
 
     unsigned int resolutionMultiplier = 0;
 
@@ -399,26 +223,8 @@ bool MiximageGenerator::generateImage()
     const unsigned int boxShadowSize {6 * resolutionMultiplier};
     const unsigned int physicalMediaShadowSize {6 * resolutionMultiplier};
 
-    if (FreeImage_GetBPP(screenshotFile) != 32) {
-        FIBITMAP* screenshotTemp {FreeImage_ConvertTo32Bits(screenshotFile)};
-        FreeImage_Unload(screenshotFile);
-        screenshotFile = screenshotTemp;
-    }
-
-    fileWidth = FreeImage_GetWidth(screenshotFile);
-    fileHeight = FreeImage_GetHeight(screenshotFile);
-    filePitch = FreeImage_GetPitch(screenshotFile);
-
-    std::vector<unsigned char> screenshotVector(fileWidth * fileHeight * 4);
-
-    FreeImage_ConvertToRawBits(reinterpret_cast<BYTE*>(&screenshotVector.at(0)), screenshotFile,
-                               filePitch, 32, FI_RGBA_BLUE, FI_RGBA_GREEN, FI_RGBA_RED, 1);
-
     CImg<unsigned char> screenshotImage(fileWidth, fileHeight, 1, 4, 0);
-
-    // Convert the RGBA image to CImg internal format.
-    Utils::CImg::convertBGRAToCImg(screenshotVector, screenshotImage);
-    screenshotVector.clear();
+    Utils::CImg::convertBGRAToCImg(screenshotFile.pixels, screenshotImage);
 
     if (Settings::getInstance()->getBool("MiximageRemoveLetterboxes"))
         Utils::CImg::cropLetterboxes(screenshotImage);
@@ -558,25 +364,8 @@ bool MiximageGenerator::generateImage()
     yPosScreenshot = canvasImage.height() / 2 - screenshotHeight / 2;
 
     if (mMarquee) {
-        if (FreeImage_GetBPP(marqueeFile) != 32) {
-            FIBITMAP* marqueeTemp {FreeImage_ConvertTo32Bits(marqueeFile)};
-            FreeImage_Unload(marqueeFile);
-            marqueeFile = marqueeTemp;
-        }
-
-        fileWidth = FreeImage_GetWidth(marqueeFile);
-        fileHeight = FreeImage_GetHeight(marqueeFile);
-        filePitch = FreeImage_GetPitch(marqueeFile);
-
-        std::vector<unsigned char> marqueeVector(fileWidth * fileHeight * 4);
-
-        FreeImage_ConvertToRawBits(reinterpret_cast<BYTE*>(&marqueeVector.at(0)), marqueeFile,
-                                   filePitch, 32, FI_RGBA_BLUE, FI_RGBA_GREEN, FI_RGBA_RED, 1);
-
-        marqueeImage = CImg<unsigned char>(FreeImage_GetWidth(marqueeFile),
-                                           FreeImage_GetHeight(marqueeFile), 1, 4, 0);
-
-        Utils::CImg::convertBGRAToCImg(marqueeVector, marqueeImage);
+        marqueeImage = CImg<unsigned char>(marqueeFile.width, marqueeFile.height, 1, 4, 0);
+        Utils::CImg::convertBGRAToCImg(marqueeFile.pixels, marqueeImage);
         Utils::CImg::removeTransparentPadding(marqueeImage);
 
         unsigned int marqueeWidth {static_cast<unsigned int>(marqueeImage.width())};
@@ -600,25 +389,8 @@ bool MiximageGenerator::generateImage()
     }
 
     if (mBox3D || mCover) {
-        if (FreeImage_GetBPP(boxFile) != 32) {
-            FIBITMAP* boxTemp {FreeImage_ConvertTo32Bits(boxFile)};
-            FreeImage_Unload(boxFile);
-            boxFile = boxTemp;
-        }
-
-        fileWidth = FreeImage_GetWidth(boxFile);
-        fileHeight = FreeImage_GetHeight(boxFile);
-        filePitch = FreeImage_GetPitch(boxFile);
-
-        std::vector<unsigned char> boxVector(fileWidth * fileHeight * 4);
-
-        FreeImage_ConvertToRawBits(reinterpret_cast<BYTE*>(&boxVector.at(0)), boxFile, filePitch,
-                                   32, FI_RGBA_BLUE, FI_RGBA_GREEN, FI_RGBA_RED, 1);
-
-        boxImage =
-            CImg<unsigned char>(FreeImage_GetWidth(boxFile), FreeImage_GetHeight(boxFile), 1, 4);
-
-        Utils::CImg::convertBGRAToCImg(boxVector, boxImage);
+        boxImage = CImg<unsigned char>(boxFile.width, boxFile.height, 1, 4, 0);
+        Utils::CImg::convertBGRAToCImg(boxFile.pixels, boxImage);
         Utils::CImg::removeTransparentPadding(boxImage);
 
         float sizeRatio {static_cast<float>(boxImage.width()) /
@@ -662,26 +434,9 @@ bool MiximageGenerator::generateImage()
     }
 
     if (mPhysicalMedia) {
-        if (FreeImage_GetBPP(physicalMediaFile) != 32) {
-            FIBITMAP* physicalMediaTemp {FreeImage_ConvertTo32Bits(physicalMediaFile)};
-            FreeImage_Unload(physicalMediaFile);
-            physicalMediaFile = physicalMediaTemp;
-        }
-
-        fileWidth = FreeImage_GetWidth(physicalMediaFile);
-        fileHeight = FreeImage_GetHeight(physicalMediaFile);
-        filePitch = FreeImage_GetPitch(physicalMediaFile);
-
-        std::vector<unsigned char> physicalMediaVector(fileWidth * fileHeight * 4);
-
-        FreeImage_ConvertToRawBits(reinterpret_cast<BYTE*>(&physicalMediaVector.at(0)),
-                                   physicalMediaFile, filePitch, 32, FI_RGBA_BLUE, FI_RGBA_GREEN,
-                                   FI_RGBA_RED, 1);
-
-        physicalMediaImage = CImg<unsigned char>(FreeImage_GetWidth(physicalMediaFile),
-                                                 FreeImage_GetHeight(physicalMediaFile), 1, 4, 0);
-
-        Utils::CImg::convertBGRAToCImg(physicalMediaVector, physicalMediaImage);
+        physicalMediaImage =
+            CImg<unsigned char>(physicalMediaFile.width, physicalMediaFile.height, 1, 4, 0);
+        Utils::CImg::convertBGRAToCImg(physicalMediaFile.pixels, physicalMediaImage);
         Utils::CImg::removeTransparentPadding(physicalMediaImage);
 
         // Make sure the image size is not exceeding either the target width or height.
@@ -767,39 +522,20 @@ bool MiximageGenerator::generateImage()
     // Convert the image from CImg internal format.
     Utils::CImg::convertCImgToBGRA(canvasImage, canvasVector);
 
-    FIBITMAP* mixImage {nullptr};
-    mixImage = FreeImage_ConvertFromRawBits(&canvasVector.at(0), canvasImage.width(),
-                                            canvasImage.height(), canvasImage.width() * 4, 32,
-                                            FI_RGBA_BLUE, FI_RGBA_GREEN, FI_RGBA_RED);
-
-    FREE_IMAGE_FORMAT format {FIF_UNKNOWN};
-    int flags {0};
-
-    if (Settings::getInstance()->getString("MiximageFileFormat") == "webp") {
-        format = FIF_WEBP;
-        flags = 85; // This sets the quality to 85 instead of the default which is 75.
-    }
-    else {
-        format = FIF_PNG;
-    }
-
-#if defined(_WIN64)
-    bool savedImage {FreeImage_SaveU(format, mixImage,
-                                     Utils::String::stringToWideString(getSavePath()).c_str(),
-                                     flags) != 0};
-#else
-    bool savedImage {FreeImage_Save(format, mixImage, getSavePath().c_str(), flags) != 0};
-#endif
-
-    if (!savedImage) {
-        LOG(LogError) << "Couldn't save miximage, permission problems or disk full?";
-    }
-
-    FreeImage_Unload(screenshotFile);
-    FreeImage_Unload(marqueeFile);
-    FreeImage_Unload(boxFile);
-    FreeImage_Unload(physicalMediaFile);
-    FreeImage_Unload(mixImage);
+    ImageBuffer mixImage;
+    mixImage.width = static_cast<size_t>(canvasImage.width());
+    mixImage.height = static_cast<size_t>(canvasImage.height());
+    mixImage.pixels = std::move(canvasVector);
+    const ImageFormat format {Settings::getInstance()->getString("MiximageFileFormat") == "webp" ?
+                                  ImageFormat::WebP :
+                                  ImageFormat::PNG};
+    const std::string existingImage {mGame->getMiximagePath()};
+    const std::string savePath {getSavePath()};
+    const bool savedImage {ImageIO::saveToFile(savePath, mixImage, format, 85, imageError)};
+    if (savedImage && !existingImage.empty() && existingImage != savePath)
+        Utils::FileSystem::removeFile(existingImage);
+    if (!savedImage)
+        LOG(LogError) << "Couldn't save miximage: " << imageError;
 
     // Success.
     if (savedImage)
@@ -946,10 +682,6 @@ std::string MiximageGenerator::getSavePath() const
         path += name + ".webp";
     else
         path += name + ".png";
-
-    // Always delete the image if it exists since we may generate it in another file format.
-    if (mGame->getMiximagePath() != "")
-        Utils::FileSystem::removeFile(mGame->getMiximagePath());
 
     // Success.
     return path;

@@ -27,6 +27,7 @@ struct ImageBuffer {
     size_t width {0};
     size_t height {0};
     ImageFormat format {ImageFormat::Unknown};
+    bool animated {false};
 };
 
 class ImageIO
@@ -37,7 +38,10 @@ public:
                                size_t size,
                                ImageBuffer& image,
                                std::string& error);
-    static bool loadFromFile(const std::string& path, ImageBuffer& image, std::string& error);
+    static bool loadFromFile(const std::string& path,
+                             ImageBuffer& image,
+                             std::string& error,
+                             ImageFormat* detectedFormat = nullptr);
     static bool saveToFile(const std::string& path,
                            const ImageBuffer& image,
                            ImageFormat format,
@@ -48,6 +52,9 @@ public:
                         size_t height,
                         ImageBuffer& output,
                         std::string& error);
+
+    // Convert top-down straight BGRA to the renderer's bottom-up premultiplied BGRA.
+    static std::vector<unsigned char> toTexturePixels(const ImageBuffer& image);
 
     // Compatibility with TextureData: bottom-up, premultiplied BGRA.
     static std::vector<unsigned char> loadFromMemoryRGBA32(const unsigned char* data,

@@ -14,7 +14,6 @@
 #include "GuiComponent.h"
 #include "utils/CImgUtil.h"
 
-#include <FreeImage.h>
 #include <future>
 
 using namespace cimg_library;

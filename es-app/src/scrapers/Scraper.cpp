@@ -11,6 +11,7 @@
 
 #include "FileData.h"
 #include "GamesDBJSONScraper.h"
+#include "ImageIO.h"
 #include "Log.h"
 #include "ScreenScraper.h"
 #include "Settings.h"
@@ -23,7 +24,7 @@
 #include "views/ViewController.h"
 #endif
 
-#include <FreeImage.h>
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 
@@ -514,59 +515,31 @@ void MediaDownloadHandle::update()
     // and skip them so they're not saved to disk.
     if (Settings::getInstance()->getString("Scraper") == "screenscraper" &&
         mMediaType == "backcovers") {
-        bool emptyImage {false};
-        FREE_IMAGE_FORMAT imageFormat {FIF_UNKNOWN};
-        std::string imageData {mReq->getContent()};
-        FIMEMORY* memoryStream {FreeImage_OpenMemory(reinterpret_cast<BYTE*>(&imageData.at(0)),
-                                                     static_cast<DWORD>(imageData.size()))};
-        imageFormat = FreeImage_GetFileTypeFromMemory(memoryStream, 0);
-
-        if (imageFormat != FIF_UNKNOWN) {
+        const std::string& imageData {mReq->getContent()};
+        ImageBuffer image;
+        std::string error;
+        if (!ImageIO::loadFromMemory(reinterpret_cast<const unsigned char*>(imageData.data()),
+                                     imageData.size(), image, error)) {
+            LOG(LogWarning) << "ScreenScraper: Could not decode backcover: " << error;
+            setError(_("Couldn't decode downloaded image"), false);
+            return;
+        }
+        bool emptyImage {image.width < 50 || image.height < 50};
+        if (!emptyImage) {
             emptyImage = true;
-
-            FIBITMAP* tempImage {FreeImage_LoadFromMemory(imageFormat, memoryStream)};
-            RGBQUAD firstPixel;
-            RGBQUAD currPixel;
-
-            unsigned int width {FreeImage_GetWidth(tempImage)};
-            unsigned int height {FreeImage_GetHeight(tempImage)};
-
-            // Skip really small images as they're obviously not valid.
-            if (width < 50) {
-                emptyImage = true;
-            }
-            else if (height < 50) {
-                emptyImage = true;
-            }
-            else {
-                // Remove the alpha channel which will convert fully transparent pixels to black.
-                if (FreeImage_GetBPP(tempImage) != 24) {
-                    FIBITMAP* convertImage {FreeImage_ConvertTo24Bits(tempImage)};
-                    FreeImage_Unload(tempImage);
-                    tempImage = convertImage;
-                }
-
-                // Skip the first line as this can apparently lead to false positives.
-                FreeImage_GetPixelColor(tempImage, 0, 1, &firstPixel);
-
-                for (unsigned int x {0}; x < width; ++x) {
-                    if (!emptyImage)
+            const size_t first {image.width * 4};
+            for (size_t y {1}; y + 1 < image.height && emptyImage; ++y) {
+                for (size_t x {0}; x < image.width; ++x) {
+                    const size_t pixel {(y * image.width + x) * 4};
+                    if (image.pixels[pixel] != image.pixels[first] ||
+                        image.pixels[pixel + 1] != image.pixels[first + 1] ||
+                        image.pixels[pixel + 2] != image.pixels[first + 2]) {
+                        emptyImage = false;
                         break;
-                    // Skip the last line as well.
-                    for (unsigned int y {1}; y < height - 1; ++y) {
-                        FreeImage_GetPixelColor(tempImage, x, y, &currPixel);
-                        if (currPixel.rgbBlue != firstPixel.rgbBlue ||
-                            currPixel.rgbGreen != firstPixel.rgbGreen ||
-                            currPixel.rgbRed != firstPixel.rgbRed) {
-                            emptyImage = false;
-                            break;
-                        }
                     }
                 }
             }
-            FreeImage_Unload(tempImage);
         }
-        FreeImage_CloseMemory(memoryStream);
 
         if (emptyImage) {
             LOG(LogWarning) << "ScreenScraper: Image does not seem to contain any data, not saving "
@@ -679,40 +652,15 @@ bool resizeImage(const std::string& path, const std::string& mediaType)
         maxHeight = 1440.0f;
     }
 
-    FREE_IMAGE_FORMAT format {FIF_UNKNOWN};
-    FIBITMAP* image {nullptr};
-
-    // Detect the file format.
-
-#if defined(_WIN64)
-    format = FreeImage_GetFileTypeU(Utils::String::stringToWideString(path).c_str(), 0);
-    if (format == FIF_UNKNOWN)
-        format = FreeImage_GetFIFFromFilenameU(Utils::String::stringToWideString(path).c_str());
-#else
-    format = FreeImage_GetFileType(path.c_str(), 0);
-    if (format == FIF_UNKNOWN)
-        format = FreeImage_GetFIFFromFilename(path.c_str());
-#endif
-    if (format == FIF_UNKNOWN) {
-        LOG(LogError) << "Could not detect filetype for image \"" << path << "\"!";
+    ImageBuffer image;
+    std::string error;
+    if (!ImageIO::loadFromFile(path, image, error)) {
+        LOG(LogError) << "Could not decode image for resizing: " << error;
         return false;
     }
 
-    // Make sure we can read this format, and if so, then load it.
-    if (FreeImage_FIFSupportsReading(format)) {
-#if defined(_WIN64)
-        image = FreeImage_LoadU(format, Utils::String::stringToWideString(path).c_str());
-#else
-        image = FreeImage_Load(format, path.c_str());
-#endif
-    }
-    else {
-        LOG(LogError) << "File format not supported for image \"" << path << "\"";
-        return false;
-    }
-
-    float width {static_cast<float>(FreeImage_GetWidth(image))};
-    float height {static_cast<float>(FreeImage_GetHeight(image))};
+    float width {static_cast<float>(image.width)};
+    float height {static_cast<float>(image.height)};
 
     // If the image is smaller than (or the same size as) maxWidth and maxHeight, then don't
     // do any scaling. It doesn't make sense to upscale the image and waste disk space.
@@ -725,7 +673,11 @@ bool resizeImage(const std::string& path, const std::string& mediaType)
         LOG(LogDebug) << "Scraper::resizeImage(): Saving image \"" << path
                       << "\" at its original resolution " << width << "x" << height;
 #endif
-        FreeImage_Unload(image);
+        return true;
+    }
+
+    if (image.format == ImageFormat::GIF || image.animated) {
+        LOG(LogDebug) << "Scraper::resizeImage(): Skipping animated or GIF image: " << path;
         return true;
     }
 
@@ -741,26 +693,15 @@ bool resizeImage(const std::string& path, const std::string& mediaType)
         scaleFactor = maxHeight / height;
     }
 
-    maxWidth = floorf(width * scaleFactor);
-    maxHeight = floorf(height * scaleFactor);
-
-    // We use Lanczos3 which is the highest quality resampling method available in FreeImage.
-    FIBITMAP* imageRescaled {FreeImage_Rescale(image, static_cast<int>(maxWidth),
-                                               static_cast<int>(maxHeight), FILTER_LANCZOS3)};
-    FreeImage_Unload(image);
-
-    if (imageRescaled == nullptr) {
-        LOG(LogError) << "Couldn't resize image, not enough memory or invalid bit depth?";
+    maxWidth = std::max(1.0f, floorf(width * scaleFactor));
+    maxHeight = std::max(1.0f, floorf(height * scaleFactor));
+    ImageBuffer rescaled;
+    if (!ImageIO::rescale(image, static_cast<size_t>(maxWidth), static_cast<size_t>(maxHeight),
+                          rescaled, error)) {
+        LOG(LogError) << "Couldn't resize image: " << error;
         return false;
     }
-
-#if defined(_WIN64)
-    bool saved {FreeImage_SaveU(format, imageRescaled,
-                                Utils::String::stringToWideString(path).c_str()) != 0};
-#else
-    bool saved {FreeImage_Save(format, imageRescaled, path.c_str()) != 0};
-#endif
-    FreeImage_Unload(imageRescaled);
+    const bool saved {ImageIO::saveToFile(path, rescaled, image.format, 75, error)};
 
     if (!saved) {
         LOG(LogError) << "Failed to save resized image";

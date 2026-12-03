@@ -64,7 +64,6 @@
 #include <windows.h>
 #endif
 
-#include <FreeImage.h>
 #include <fstream>
 #include <iostream>
 #include <time.h>
@@ -742,11 +741,6 @@ int main(int argc, char* argv[])
             Log::setReportingLevel(LogDebug);
         }
     }
-
-#if defined(FREEIMAGE_LIB)
-    // Call this ONLY when linking with FreeImage as a static library.
-    FreeImage_Initialise();
-#endif
 
     // If the application data directory doesn't exist and can't be created, then exit.
     if (!checkApplicationDataDirectory())
@@ -1458,11 +1452,6 @@ int main(int argc, char* argv[])
     CollectionSystemsManager::getInstance()->deinit(true);
     SystemData::deleteSystems();
     NavigationSounds::getInstance().deinit();
-
-#if defined(FREEIMAGE_LIB)
-    // Call this ONLY when linking with FreeImage as a static library.
-    FreeImage_DeInitialise();
-#endif
 
 #if defined(_WIN64)
     // If the taskbar state was changed (taskbar was hidden), then revert it.

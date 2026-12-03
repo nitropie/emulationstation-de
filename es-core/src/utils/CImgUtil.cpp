@@ -31,7 +31,7 @@ namespace Utils
         void convertCImgToBGRA(const cimg_library::CImg<unsigned char>& image,
                                std::vector<unsigned char>& imageBGRA)
         {
-            for (int r {image.height() - 1}; r >= 0; --r) {
+            for (int r {0}; r < image.height(); ++r) {
                 for (int c {0}; c < image.width(); ++c) {
                     imageBGRA.emplace_back((unsigned char)image(c, r, 0, 0));
                     imageBGRA.emplace_back((unsigned char)image(c, r, 0, 1));

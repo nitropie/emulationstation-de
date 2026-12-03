@@ -132,19 +132,20 @@ bool TextureData::initImageFromMemory(const unsigned char* fileData, size_t leng
             return true;
     }
 
-    size_t width;
-    size_t height;
-
-    std::vector<unsigned char> imageRGBA {ImageIO::loadFromMemoryRGBA32(
-        static_cast<const unsigned char*>(fileData), length, width, height)};
-
-    if (imageRGBA.size() == 0) {
+    ImageBuffer image;
+    std::string error;
+    if (!ImageIO::loadFromMemory(fileData, length, image, error)) {
         LOG(LogError) << "Couldn't initialize texture from memory, invalid data ("
                       << (mPath != "" ? "file path: \"" + mPath + "\", " : "")
                       << "data ptr: " << reinterpret_cast<size_t>(fileData)
-                      << ", reported size: " << length << ")";
+                      << ", reported size: " << length << "): " << error;
         return false;
     }
+
+    // Renderer uploads use bottom-up, premultiplied BGRA, unlike ImageBuffer.
+    std::vector<unsigned char> imageRGBA {ImageIO::toTexturePixels(image)};
+    const size_t width {image.width};
+    const size_t height {image.height};
 
     mSourceWidth = static_cast<float>(width);
     mSourceHeight = static_cast<float>(height);

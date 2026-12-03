@@ -4,6 +4,7 @@
 //
 
 #include "GifDecoder.h"
+#include "GifPlayback.h"
 #include "ImageIO.h"
 #include "Log.h"
 #include "TestHarness.h"
@@ -238,6 +239,15 @@ namespace
             for (size_t i {0}; i < 24; ++i)
                 EXPECT(pixels[i] == expected[frame][i]);
         }
+        // Compare cached reverse windows to the same independently specified disposal pixels,
+        // including cache hits, backward jumps, and alternating direction boundaries.
+        for (size_t frame : {4U, 3U, 2U, 1U, 0U, 4U, 0U, 3U, 2U}) {
+            std::vector<unsigned char> pixels;
+            EXPECT(decoder.frame(frame, pixels, error, true));
+            EXPECT(pixels.size() == 24);
+            if (pixels.size() == 24)
+                EXPECT(std::equal(pixels.begin(), pixels.end(), std::begin(expected[frame])));
+        }
     }
     void gifStaticTransparent()
     {
@@ -254,6 +264,211 @@ namespace
                                         6, 180, 210, 255, 150, 90,  35, 255, 190, 40, 230, 255};
         for (size_t i {0}; i < 24; ++i)
             EXPECT(image.pixels[i] == expected[i]);
+    }
+    void gifTimedPartialFrames()
+    {
+        const auto data {fixture("gif-timed-partial.gif")};
+        GifDecoder decoder;
+        std::string error;
+        TestDirectory dir;
+        EXPECT(!dir.path.empty());
+        if (dir.path.empty())
+            return;
+        const auto path {dir.path / "playback.gif"};
+        {
+            std::ofstream out {path, std::ios::binary};
+            out.write(reinterpret_cast<const char*>(data.data()), data.size());
+        }
+        EXPECT(decoder.openFile(path.string(), error));
+        std::error_code ec;
+        EXPECT(fs::remove(path, ec));
+        EXPECT(decoder.frameCount() == 5);
+        std::vector<uint32_t> delays;
+        for (size_t i {0}; i < decoder.frameCount(); ++i)
+            delays.push_back(decoder.delayCentiseconds(i));
+        EXPECT((delays == std::vector<uint32_t> {20, 40, 60, 80, 100}));
+        GifPlayback playback;
+        playback.configure(delays, false, false, 0, 1.0f);
+        for (size_t i {0}; i < 5; ++i) {
+            EXPECT(playback.index() == i);
+            EXPECT(playback.delay() == (i + 1) * 200);
+            EXPECT(!playback.advance(playback.delay() - 1));
+            EXPECT(playback.index() == i);
+            EXPECT(playback.advance(1));
+        }
+        EXPECT(playback.index() == 0);
+        playback.configure(delays, true, false, 0, 1.0f);
+        for (size_t i {5}; i > 0; --i) {
+            EXPECT(playback.index() == i - 1);
+            EXPECT(playback.delay() == i * 200);
+            playback.advance(playback.delay());
+        }
+        EXPECT(playback.index() == 4);
+        playback.configure(delays, false, true, 0, 1.0f);
+        for (size_t expected : {0U, 1U, 2U, 3U, 4U, 3U, 2U, 1U, 0U, 1U}) {
+            EXPECT(playback.index() == expected);
+            playback.advance(playback.delay());
+        }
+        playback.configure(delays, true, true, 0, 1.0f);
+        for (size_t expected : {4U, 3U, 2U, 1U, 0U, 1U, 2U, 3U, 4U, 3U}) {
+            EXPECT(playback.index() == expected);
+            playback.advance(playback.delay());
+        }
+        playback.configure(delays, false, false, 1, 1.0f);
+        playback.advance(2999);
+        EXPECT(playback.index() == 4 && !playback.stopped());
+        playback.advance(1);
+        EXPECT(playback.index() == 4 && playback.stopped());
+        playback.configure(delays, false, false, 1, 1.0f);
+        EXPECT(playback.advance(10000));
+        EXPECT(playback.stopped() && playback.index() == 4);
+        playback.configure(delays, true, false, 1, 1.0f);
+        EXPECT(playback.advance(10000));
+        EXPECT(playback.stopped() && playback.index() == 0);
+        playback.configure(delays, false, false, 1, 1.0f);
+        playback.reset();
+        EXPECT(playback.index() == 0 && !playback.stopped());
+        playback.advance(1600);
+        EXPECT(playback.index() == 3);
+        std::vector<unsigned char> pixels;
+        EXPECT(decoder.frame(playback.index(), pixels, error));
+        const unsigned char expectedFrame[] {0,   0,   0,  0,   80,  200, 8,   255,
+                                             80,  200, 8,  255, 150, 90,  35,  255,
+                                             220, 24,  12, 255, 190, 40,  230, 255};
+        EXPECT(pixels.size() == sizeof(expectedFrame));
+        if (pixels.size() == sizeof(expectedFrame))
+            EXPECT(std::equal(pixels.begin(), pixels.end(), std::begin(expectedFrame)));
+        EXPECT(decoder.frame(4, pixels, error));
+        const unsigned char expectedAfterDisposal[] {0, 0, 0, 0, 80, 200, 8, 255, 80, 200, 8, 255,
+                                                      6, 180, 210, 255, 0, 0, 0, 0, 150, 90, 35, 255};
+        EXPECT(pixels.size() == sizeof(expectedAfterDisposal));
+        if (pixels.size() == sizeof(expectedAfterDisposal))
+            EXPECT(std::equal(pixels.begin(), pixels.end(), std::begin(expectedAfterDisposal)));
+        const auto replacement {fixture("gif-large-canvas.gif")};
+        EXPECT(decoder.frame(4, pixels, error, true));
+        EXPECT(decoder.cachedFrames() > 0);
+        EXPECT(decoder.open(replacement.data(), replacement.size(), error));
+        EXPECT(decoder.cachedFrames() == 0 && decoder.cachedBytes() == 0);
+        EXPECT(decoder.frameCount() == 1 && decoder.width() == 640 && decoder.height() == 480);
+        EXPECT(decoder.frame(0, pixels, error));
+        EXPECT(pixels.size() == 640U * 480U * 4U);
+        if (pixels.size() == 640U * 480U * 4U) {
+            const size_t marker {(9U * 640U + 8U) * 4U};
+            EXPECT(pixels[marker] == 80 && pixels[marker + 1] == 200 &&
+                   pixels[marker + 2] == 8 && pixels[marker + 3] == 255);
+        }
+        const auto before {playback.index()};
+        EXPECT(!playback.advance(1000, true));
+        EXPECT(playback.index() == before);
+        playback.advance(400);
+        EXPECT(playback.index() == 4);
+        playback.configure({0, 1, 101, 1000000000}, false, false, 0, 3.0f);
+        for (unsigned int expected : {33U, 6U, 333U, 333U}) {
+            EXPECT(playback.delay() == expected);
+            playback.advance(playback.delay());
+        }
+        for (const bool reverse : {false, true}) {
+            for (const unsigned int rounds : {1U, 2U}) {
+                playback.configure(delays, reverse, true, rounds, 1.0f);
+                std::vector<size_t> expected {reverse ? 4U : 0U};
+                for (unsigned int round {0}; round < rounds; ++round) {
+                    for (size_t step {1}; step <= 4; ++step)
+                        expected.push_back(reverse ? 4 - step : step);
+                    for (size_t step {1}; step <= 4; ++step)
+                        expected.push_back(reverse ? step : 4 - step);
+                }
+                for (size_t i {0}; i < expected.size(); ++i) {
+                    EXPECT(playback.index() == expected[i]);
+                    EXPECT(!playback.stopped());
+                    playback.advance(playback.delay());
+                }
+                EXPECT(playback.stopped());
+                EXPECT(playback.index() == (reverse ? 4U : 0U));
+            }
+        }
+        playback.configure({1}, false, false, 0, 100000.0f);
+        EXPECT(playback.delay() == 1);
+    }
+    void gifReverseWindowBounds()
+    {
+        auto create = [](unsigned int width, unsigned int height) {
+            std::vector<unsigned char> gif {'G','I','F','8','9','a',
+                static_cast<unsigned char>(width), static_cast<unsigned char>(width >> 8),
+                static_cast<unsigned char>(height), static_cast<unsigned char>(height >> 8),
+                0x80,0,0, 0,0,0, 255,0,0};
+            const unsigned char frame[] {0x21,0xf9,4,0,10,0,0,0,
+                0x2c,0,0,0,0,1,0,1,0,0, 2,2,0x4c,1,0};
+            for (unsigned int i {0}; i < 20; ++i)
+                gif.insert(gif.end(), std::begin(frame), std::end(frame));
+            gif.push_back(0x3b);
+            return gif;
+        };
+        for (auto dimensions : {std::pair<unsigned int, unsigned int> {640,480}, {1280,720}}) {
+            const auto data {create(dimensions.first, dimensions.second)};
+            GifDecoder decoder;
+            std::string error;
+            std::vector<unsigned char> pixels;
+            EXPECT(decoder.open(data.data(), data.size(), error));
+            EXPECT(decoder.frameCount() == 20);
+            EXPECT(decoder.frame(19, pixels, error, true));
+            const size_t frameBytes {dimensions.first * dimensions.second * 4U};
+            EXPECT(decoder.cachedFrames() == (dimensions.first == 640 ? 16U : 9U));
+            EXPECT(decoder.cachedFrames() <= 16 && decoder.cachedFrames() < decoder.frameCount());
+            EXPECT(decoder.cachedBytes() == decoder.cachedFrames() * frameBytes);
+            EXPECT(decoder.cachedBytes() <= 32U * 1024U * 1024U);
+            EXPECT(pixels.size() == frameBytes);
+            if (pixels.size() == frameBytes)
+                EXPECT(pixels[0] == 0 && pixels[1] == 0 && pixels[2] == 255 && pixels[3] == 255);
+            EXPECT(decoder.frame(18, pixels, error, true) && decoder.lastFrameWasCacheHit());
+            EXPECT(!decoder.frame(20, pixels, error, true) && pixels.empty());
+        }
+        // A structurally valid stream can still contain invalid LZW frame data. A failed
+        // refill must discard the previous window and must never return its old pixels.
+        auto corrupt {create(3, 2)};
+        corrupt[corrupt.size() - 4] = 0xff;
+        corrupt[corrupt.size() - 3] = 0xff;
+        GifDecoder decoder;
+        std::string error;
+        std::vector<unsigned char> pixels;
+        EXPECT(decoder.open(corrupt.data(), corrupt.size(), error));
+        EXPECT(decoder.frame(18, pixels, error, true));
+        EXPECT(decoder.cachedFrames() > 0);
+        EXPECT(!decoder.frame(19, pixels, error, true));
+        EXPECT(pixels.empty() && decoder.cachedFrames() == 0 && decoder.cachedBytes() == 0);
+    }
+    void gifSingleFrame()
+    {
+        const auto data {fixture("gif-large-canvas.gif")};
+        GifDecoder decoder;
+        std::string error;
+        EXPECT(decoder.open(data.data(), data.size(), error));
+        EXPECT(decoder.frameCount() == 1);
+        GifPlayback playback;
+        playback.configure({decoder.delayCentiseconds(0)}, true, true, 1, 1.0f);
+        EXPECT(playback.index() == 0 && playback.stopped());
+        EXPECT(!playback.advance(100000));
+        std::vector<unsigned char> pixels;
+        EXPECT(decoder.frame(0, pixels, error));
+        EXPECT(pixels.size() == 640U * 480U * 4U);
+        if (pixels.size() == 640U * 480U * 4U) {
+            const size_t marker {(9U * 640U + 8U) * 4U};
+            EXPECT(pixels[marker] == 80 && pixels[marker + 1] == 200 && pixels[marker + 2] == 8 &&
+                   pixels[marker + 3] == 255);
+        }
+    }
+    void gifInvalid()
+    {
+        const unsigned char bytes[] {'G', 'I', 'F', '8', '9', 'a', 1};
+        GifDecoder decoder;
+        std::string error;
+        EXPECT(!decoder.open(bytes, sizeof(bytes), error));
+        EXPECT(!error.empty() && decoder.frameCount() == 0);
+        std::vector<unsigned char> pixels;
+        EXPECT(!decoder.frame(0, pixels, error));
+        EXPECT(pixels.empty());
+        GifPlayback playback;
+        playback.configure({}, false, false, 1, 1.0f);
+        EXPECT(playback.empty() && !playback.advance(100));
     }
     void gifInterlaced()
     {
@@ -753,6 +968,11 @@ namespace
     const TestHarness::Registrar webpCase {"webp-lossless-alpha", webpLosslessAlpha};
     const TestHarness::Registrar webpAnimatedCase {"webp-animated-first", webpAnimatedFirst};
     const TestHarness::Registrar gifCase {"gif-disposals", gifDisposals};
+    const TestHarness::Registrar gifDisposalGolden {"gif-disposals-0-1-2-3", gifDisposals};
+    const TestHarness::Registrar gifTimedCase {"gif-timed-partial-frames", gifTimedPartialFrames};
+    const TestHarness::Registrar gifWindowBounds {"gif-reverse-window-bounds", gifReverseWindowBounds};
+    const TestHarness::Registrar gifSingleCase {"gif-single-frame", gifSingleFrame};
+    const TestHarness::Registrar gifInvalidCase {"gif-invalid", gifInvalid};
     const TestHarness::Registrar gifStaticCase {"gif-static-transparent", gifStaticTransparent};
     const TestHarness::Registrar gifInterlacedCase {"gif-interlaced", gifInterlaced};
     const TestHarness::Registrar gifCanvasCase {"gif-logical-canvas", gifLogicalCanvas};

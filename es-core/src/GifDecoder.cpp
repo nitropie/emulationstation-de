@@ -4,13 +4,16 @@
 //
 
 #include "GifDecoder.h"
+#include "utils/StringUtil.h"
 
 extern "C" {
 #include <nsgif.h>
 }
 
+#include <cstdio>
 #include <cstring>
 #include <new>
+#include <algorithm>
 
 namespace
 {
@@ -19,6 +22,8 @@ namespace
     constexpr size_t MAX_PIXELS {4194304};
     constexpr size_t MAX_FRAMES {4096};
     constexpr uint64_t MAX_FRAME_PIXELS {256ULL * 1024ULL * 1024ULL};
+    constexpr size_t MAX_CACHED_FRAMES {16};
+    constexpr size_t MAX_CACHE_BYTES {32U * 1024U * 1024U};
 
     struct Bitmap {
         std::vector<uint32_t> pixels;
@@ -142,6 +147,10 @@ namespace
 struct GifDecoder::Impl {
     nsgif_t* gif {nullptr};
     std::vector<unsigned char> data;
+    std::vector<std::vector<unsigned char>> cache;
+    size_t cacheFirst {0};
+    size_t cacheBytes {0};
+    bool cacheHit {false};
     ~Impl()
     {
         if (gif)
@@ -184,7 +193,52 @@ bool GifDecoder::open(const unsigned char* data, size_t size, std::string& error
     return true;
 }
 
-bool GifDecoder::frame(size_t index, std::vector<unsigned char>& pixels, std::string& error)
+bool GifDecoder::openFile(const std::string& path, std::string& error)
+{
+    mImpl.reset();
+    if (path.empty() || path.find('\0') != std::string::npos) {
+        error = "Invalid GIF path";
+        return false;
+    }
+#if defined(_WIN64)
+    FILE* file {_wfopen(Utils::String::stringToWideString(path).c_str(), L"rb")};
+#else
+    FILE* file {fopen(path.c_str(), "rb")};
+#endif
+    if (!file) {
+        error = "Cannot open GIF file";
+        return false;
+    }
+    if (fseek(file, 0, SEEK_END) != 0) {
+        fclose(file);
+        error = "Cannot seek GIF file";
+        return false;
+    }
+    const long length {ftell(file)};
+    if (length < 0 || static_cast<size_t>(length) > MAX_BYTES || fseek(file, 0, SEEK_SET) != 0) {
+        fclose(file);
+        error = "Invalid GIF file size or encoded byte limit exceeded";
+        return false;
+    }
+    std::vector<unsigned char> data;
+    try {
+        data.resize(static_cast<size_t>(length));
+    }
+    catch (const std::bad_alloc&) {
+        fclose(file);
+        error = "Cannot allocate GIF input buffer";
+        return false;
+    }
+    const bool read {fread(data.data(), 1, data.size(), file) == data.size()};
+    const bool closed {fclose(file) == 0};
+    if (!read || !closed) {
+        error = "Cannot read GIF file";
+        return false;
+    }
+    return open(data.data(), data.size(), error);
+}
+
+bool GifDecoder::decodeFrame(size_t index, std::vector<unsigned char>& pixels, std::string& error)
 {
     pixels.clear();
     error.clear();
@@ -209,6 +263,74 @@ bool GifDecoder::frame(size_t index, std::vector<unsigned char>& pixels, std::st
     }
     return true;
 }
+
+bool GifDecoder::frame(size_t index, std::vector<unsigned char>& pixels, std::string& error,
+                       bool reverse)
+{
+    pixels.clear();
+    error.clear();
+    if (!mImpl || !mImpl->gif || index >= frameCount()) {
+        error = "GIF frame index out of range";
+        return false;
+    }
+    mImpl->cacheHit = false;
+    if (!reverse || frameCount() <= 1)
+        return decodeFrame(index, pixels, error);
+
+    if (index >= mImpl->cacheFirst && index - mImpl->cacheFirst < mImpl->cache.size()) {
+        mImpl->cacheHit = true;
+    }
+    else {
+        // Drop the previous window before allocating a new one, so refill cannot overlap it.
+        mImpl->cache.clear();
+        mImpl->cacheBytes = 0;
+        const size_t frameBytes {width() * height() * 4};
+        const size_t limit {std::min({MAX_CACHED_FRAMES, MAX_CACHE_BYTES / frameBytes,
+                                      frameCount() - 1, index + 1})};
+        if (!limit)
+            return decodeFrame(index, pixels, error);
+        mImpl->cacheFirst = index + 1 - limit;
+        try {
+            mImpl->cache.reserve(limit);
+            for (size_t i {mImpl->cacheFirst}; i <= index; ++i) {
+                mImpl->cache.emplace_back();
+                auto& framePixels {mImpl->cache.back()};
+                if (!decodeFrame(i, framePixels, error)) {
+                    mImpl->cache.clear();
+                    mImpl->cacheBytes = 0;
+                    pixels.clear();
+                    return false;
+                }
+                mImpl->cacheBytes += framePixels.capacity();
+                if (mImpl->cacheBytes > MAX_CACHE_BYTES) {
+                    mImpl->cache.clear();
+                    mImpl->cacheBytes = 0;
+                    error = "GIF reverse cache byte limit exceeded";
+                    return false;
+                }
+            }
+        }
+        catch (const std::bad_alloc&) {
+            mImpl->cache.clear();
+            mImpl->cacheBytes = 0;
+            error = "Cannot allocate GIF reverse cache";
+            return false;
+        }
+    }
+    try {
+        pixels = mImpl->cache[index - mImpl->cacheFirst];
+    }
+    catch (const std::bad_alloc&) {
+        pixels.clear();
+        error = "Cannot allocate GIF frame";
+        return false;
+    }
+    return true;
+}
+
+size_t GifDecoder::cachedFrames() const { return mImpl ? mImpl->cache.size() : 0; }
+size_t GifDecoder::cachedBytes() const { return mImpl ? mImpl->cacheBytes : 0; }
+bool GifDecoder::lastFrameWasCacheHit() const { return mImpl && mImpl->cacheHit; }
 
 size_t GifDecoder::width() const
 {

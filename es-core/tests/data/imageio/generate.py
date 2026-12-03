@@ -87,6 +87,11 @@ for y in range(32):
     for x in range(32):
         patches.putpixel((x, y), patch_colors[(y // 16) * 2 + x // 16])
 patches.save(HERE / "jpeg-baseline.jpg", quality=100, subsampling=0)
+baseline_jpeg = (HERE / "jpeg-baseline.jpg").read_bytes()
+assert baseline_jpeg.endswith(b"\xff\xd9")
+(HERE / "jpeg-recoverable-marker-padding.jpg").write_bytes(
+    baseline_jpeg[:-2] + b"ABCDE" + baseline_jpeg[-2:])
+(HERE / "jpeg-recoverable-eof.jpg").write_bytes(baseline_jpeg[:-2])
 patches.save(HERE / "jpeg-progressive.jpg", quality=100, subsampling=0, progressive=True)
 patches.save(HERE / "webp-lossy-patches.webp", quality=100, method=6)
 patches.convert("L").save(HERE / "jpeg-gray.jpg", quality=100)

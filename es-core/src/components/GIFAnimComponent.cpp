@@ -6,44 +6,27 @@
 //  Component to play GIF animations.
 //
 
-#define DEBUG_ANIMATION false
-
-#if defined(_MSC_VER) // MSVC compiler.
-#define _CRT_SECURE_NO_WARNINGS
-#endif
-
 #include "components/GIFAnimComponent.h"
 
 #include "Log.h"
 #include "Window.h"
 #include "resources/ResourceManager.h"
+#include "utils/FileSystemUtil.h"
 #include "utils/StringUtil.h"
 
 GIFAnimComponent::GIFAnimComponent()
     : mRenderer {Renderer::getInstance()}
     , mTargetSize {0.0f, 0.0f}
-    , mFrameSize {0}
-    , mAnimFile {nullptr}
-    , mAnimation {nullptr}
-    , mFrame {nullptr}
     , mStartDirection {"normal"}
-    , mTotalFrames {0}
-    , mFrameNum {0}
-    , mFrameTime {0}
     , mFileWidth {0}
     , mFileHeight {0}
-    , mFrameRate {0.0}
     , mSpeedModifier {1.0f}
-    , mTargetPacing {0}
-    , mTimeAccumulator {0}
-    , mLastRenderedFrame {-1}
-    , mSkippedFrames {0}
-    , mHoldFrame {true}
+    , mLoaded {false}
+    , mFrameDirty {false}
     , mPause {false}
     , mExternalPause {false}
     , mAlternate {false}
     , mIterationCount {0}
-    , mPlayCount {0}
     , mTargetIsMax {false}
     , mCornerRadius {0.0f}
     , mColorShift {0xFFFFFFFF}
@@ -53,11 +36,6 @@ GIFAnimComponent::GIFAnimComponent()
     // Get an empty texture for rendering the animation.
     mTexture = TextureResource::get("");
 
-    mAnimIO.read_proc = readProc;
-    mAnimIO.write_proc = writeProc;
-    mAnimIO.seek_proc = seekProc;
-    mAnimIO.tell_proc = tellProc;
-
     // Set component defaults.
     setSize(Renderer::getScreenWidth() * 0.2f, Renderer::getScreenHeight() * 0.2f);
     setPosition(Renderer::getScreenWidth() * 0.3f, Renderer::getScreenHeight() * 0.3f);
@@ -66,117 +44,60 @@ GIFAnimComponent::GIFAnimComponent()
     mTexture->setLinearMagnify(false);
 }
 
-GIFAnimComponent::~GIFAnimComponent()
-{
-    if (mAnimFile != nullptr) {
-        fclose(mAnimFile);
-        mAnimFile = nullptr;
-    }
-}
+GIFAnimComponent::~GIFAnimComponent() = default;
 
 void GIFAnimComponent::setAnimation(const std::string& path)
 {
-    if (mAnimation != nullptr) {
-        FreeImage_CloseMultiBitmap(mAnimation, 0);
-        mAnimation = nullptr;
-        mPictureRGBA.clear();
-        mLastRenderedFrame = -1;
-        mFileWidth = 0;
-        mFileHeight = 0;
-    }
-
+    mLoaded = false;
+    mFrameDirty = false;
+    mPictureRGBA.clear();
+    mFileWidth = mFileHeight = 0;
     mPath = path;
-
     if (mPath.empty()) {
         LOG(LogError) << "Path to GIF animation is empty";
         return;
     }
-
     if (mPath.front() == ':')
         mPath = ResourceManager::getInstance().getResourcePath(mPath);
     else
         mPath = Utils::FileSystem::expandHomePath(mPath);
-
-    if (!(Utils::FileSystem::isRegularFile(mPath) || Utils::FileSystem::isSymlink(mPath))) {
-        LOG(LogError) << "Couldn't open GIF animation file \"" << mPath << "\"";
+    std::string error;
+    if (!mDecoder.openFile(mPath, error)) {
+        LOG(LogError) << "Couldn't load GIF animation \"" << mPath << "\": " << error;
         return;
     }
+    mFileWidth = static_cast<unsigned int>(mDecoder.width());
+    mFileHeight = static_cast<unsigned int>(mDecoder.height());
+    std::vector<uint32_t> delays;
+    delays.reserve(mDecoder.frameCount());
+    for (size_t i {0}; i < mDecoder.frameCount(); ++i)
+        delays.push_back(mDecoder.delayCentiseconds(i));
+    mPlayback.configure(delays, mStartDirection == "reverse", mAlternate,
+                        static_cast<unsigned int>(mIterationCount), mSpeedModifier);
+    mExternalPause = false;
+    mLoaded = true;
+    mFrameDirty = true;
+    onSizeChanged();
+}
 
-    FREE_IMAGE_FORMAT fileFormat;
+void GIFAnimComponent::resetComponent()
+{
+    mExternalPause = false;
+    mPlayback.reset();
+    mFrameDirty = mLoaded;
+}
 
-#if defined(_WIN64)
-    fileFormat = FreeImage_GetFileTypeU(Utils::String::stringToWideString(mPath).c_str());
-#else
-    fileFormat = FreeImage_GetFileType(mPath.c_str());
-#endif
-
-    if (fileFormat == FIF_UNKNOWN)
-#if defined(_WIN64)
-        fileFormat =
-            FreeImage_GetFIFFromFilenameU(Utils::String::stringToWideString(mPath).c_str());
-#else
-        fileFormat = FreeImage_GetFIFFromFilename(mPath.c_str());
-#endif
-
-    if (fileFormat != FIF_GIF) {
-        LOG(LogError)
-            << "GIFAnimComponent::setAnimation(): Image not recognized as being in GIF format";
+void GIFAnimComponent::onSizeChanged()
+{
+    if (!mLoaded)
         return;
-    }
-
-    // Make sure that we can actually read this format.
-    if (FreeImage_FIFSupportsReading(fileFormat)) {
-
-#if defined(_WIN64)
-        mAnimFile = _wfopen(Utils::String::stringToWideString(mPath).c_str(), L"r+b");
-#else
-        mAnimFile = fopen(mPath.c_str(), "r+b");
-#endif
-        if (mAnimFile != nullptr)
-            mAnimation = FreeImage_OpenMultiBitmapFromHandle(
-                fileFormat, &mAnimIO, static_cast<fi_handle>(mAnimFile), GIF_PLAYBACK);
-
-        mFrame = FreeImage_LockPage(mAnimation, 0);
-        FITAG* tagFrameTime {nullptr};
-
-        FreeImage_GetMetadata(FIMD_ANIMATION, mFrame, "FrameTime", &tagFrameTime);
-        if (tagFrameTime != nullptr) {
-            if (FreeImage_GetTagCount(tagFrameTime) == 1) {
-                const uint32_t frameTime {
-                    *static_cast<const uint32_t*>(FreeImage_GetTagValue(tagFrameTime))};
-                if (frameTime >= 20 && frameTime <= 1000)
-                    mFrameTime = frameTime;
-            }
-        }
-    }
-    else {
-        LOG(LogError) << "GIFAnimComponent::setAnimation(): Couldn't process file \"" << mPath
-                      << "\"";
-        return;
-    }
-
-    if (!mAnimation) {
-        LOG(LogError) << "GIFAnimComponent::setAnimation(): Couldn't load animation file \""
-                      << mPath << "\"";
-        return;
-    }
-
     size_t width {0};
     size_t height {0};
-
-    unsigned int filePitch {0};
-
-    mTotalFrames = static_cast<size_t>(FreeImage_GetPageCount(mAnimation));
-
-    mFileWidth = FreeImage_GetWidth(mFrame);
-    mFileHeight = FreeImage_GetHeight(mFrame);
-    filePitch = FreeImage_GetPitch(mFrame);
 
     if (mTargetIsMax || mSize.x == 0.0f || mSize.y == 0.0f) {
         const double sizeRatio {static_cast<double>(mFileWidth) / static_cast<double>(mFileHeight)};
 
         if (mTargetIsMax) {
-            // Just a precaution if FreeImage would return zero for some reason.
             if (mFileWidth == 0)
                 mFileWidth = 1;
             if (mFileHeight == 0)
@@ -220,67 +141,6 @@ void GIFAnimComponent::setAnimation(const std::string& path)
 
     if (!mTargetIsMax)
         mTargetSize = mSize;
-
-    FreeImage_PreMultiplyWithAlpha(mFrame);
-    mPictureRGBA.resize(mFileWidth * mFileHeight * 4);
-
-    FreeImage_ConvertToRawBits(reinterpret_cast<BYTE*>(&mPictureRGBA.at(0)), mFrame, filePitch, 32,
-                               FI_RGBA_BLUE, FI_RGBA_GREEN, FI_RGBA_RED, 1);
-
-    mTexture->initFromPixels(&mPictureRGBA.at(0), mFileWidth, mFileHeight);
-
-    FreeImage_UnlockPage(mAnimation, mFrame, false);
-    FreeImage_CloseMultiBitmap(mAnimation, 0);
-
-    mDirection = mStartDirection;
-    mFrameRate = 1000.0 / static_cast<double>(mFrameTime);
-    mFrameSize = mFileWidth * mFileHeight * 4;
-    mTargetPacing = static_cast<int>((1000.0 / mFrameRate) / static_cast<double>(mSpeedModifier));
-
-    if (mDirection == "reverse")
-        mFrameNum = mTotalFrames - 1;
-
-    if (DEBUG_ANIMATION) {
-        const int duration {mTargetPacing * mTotalFrames};
-        LOG(LogDebug) << "GIFAnimComponent::setAnimation(): Width: " << mFileWidth;
-        LOG(LogDebug) << "GIFAnimComponent::setAnimation(): Height: " << mFileHeight;
-        LOG(LogDebug) << "GIFAnimComponent::setAnimation(): Total number of frames: "
-                      << mTotalFrames;
-        LOG(LogDebug) << "GIFAnimComponent::setAnimation(): Frame rate: " << mFrameRate;
-        LOG(LogDebug) << "GIFAnimComponent::setAnimation(): Speed modifier: " << mSpeedModifier;
-        // This figure does not double if direction has been set to alternate or alternateReverse,
-        // it only tells the duration of a single playthrough of all frames.
-        LOG(LogDebug) << "GIFAnimComponent::setAnimation(): Target duration: " << duration << " ms";
-        LOG(LogDebug) << "GIFAnimComponent::setAnimation(): Frame size: " << mFrameSize
-                      << " bytes (" << std::fixed << std::setprecision(1)
-                      << static_cast<double>(mFrameSize) / 1024.0 / 1024.0 << " MiB)";
-        LOG(LogDebug) << "GIFAnimComponent::setAnimation(): Animation size: "
-                      << mFrameSize * mTotalFrames << " bytes (" << std::fixed
-                      << std::setprecision(1)
-                      << static_cast<double>(mFrameSize * mTotalFrames) / 1024.0 / 1024.0
-                      << " MiB)";
-    }
-
-    mAnimationStartTime = std::chrono::system_clock::now();
-}
-
-void GIFAnimComponent::resetComponent()
-{
-    mExternalPause = false;
-    mPlayCount = 0;
-    mTimeAccumulator = 0;
-    mDirection = mStartDirection;
-    mFrameNum = mStartDirection == "reverse" ? mTotalFrames - 1 : 0;
-
-    if (mAnimation != nullptr)
-        mLastRenderedFrame = static_cast<int>(mFrameNum);
-}
-
-void GIFAnimComponent::onSizeChanged()
-{
-    // Setting the animation again will completely reinitialize it.
-    if (mPath != "")
-        setAnimation(mPath);
 }
 
 void GIFAnimComponent::applyTheme(const std::shared_ptr<ThemeData>& theme,
@@ -369,8 +229,6 @@ void GIFAnimComponent::applyTheme(const std::shared_ptr<ThemeData>& theme,
 
     if (elem->has("iterationCount")) {
         mIterationCount = glm::clamp(elem->get<unsigned int>("iterationCount"), 0u, 10u);
-        if (mAlternate)
-            mIterationCount *= 2;
     }
 
     // Enable linear interpolation by default if element is arbitrarily rotated.
@@ -430,140 +288,38 @@ void GIFAnimComponent::applyTheme(const std::shared_ptr<ThemeData>& theme,
 
 void GIFAnimComponent::update(int deltaTime)
 {
-    if (mAnimation == nullptr || !isVisible() || mOpacity == 0.0f || mThemeOpacity == 0.0f)
+    if (!mLoaded || !isVisible() || mOpacity == 0.0f || mThemeOpacity == 0.0f)
         return;
-
-    if (mWindow->getAllowFileAnimation()) {
-        mPause = false;
-    }
-    else {
-        mPause = true;
-        mTimeAccumulator = 0;
-        return;
-    }
-
-    // Make sure no frames are advanced unless update() has been called.
-    mHoldFrame = false;
-
-    // If the time accumulator value is really high something must have happened such as the
-    // application having been suspended. Reset it to zero in this case as it would otherwise
-    // never recover.
-    if (mTimeAccumulator > deltaTime * 200)
-        mTimeAccumulator = 0;
-
-    // Prevent animation from playing too quickly.
-    if (mTimeAccumulator + deltaTime < mTargetPacing) {
-        mHoldFrame = true;
-        mTimeAccumulator += deltaTime;
-    }
-    else {
-        mHoldFrame = false;
-        mTimeAccumulator = mTimeAccumulator - mTargetPacing + deltaTime;
-    }
-
-    // Rudimentary frame skipping logic, not entirely accurate but probably good enough.
-    while (mTimeAccumulator - deltaTime > mTargetPacing) {
-        if (DEBUG_ANIMATION && 0) {
-            LOG(LogDebug) << "GIFAnimComponent::update(): Skipped Frame, mTimeAccumulator / "
-                             "mTargetPacing: "
-                          << mTimeAccumulator - deltaTime << " / " << mTargetPacing;
-        }
-
-        if (mDirection == "reverse")
-            --mFrameNum;
-        else
-            ++mFrameNum;
-
-        ++mSkippedFrames;
-        mTimeAccumulator -= mTargetPacing;
-    }
+    mPause = !mWindow->getAllowFileAnimation();
+    if (mPlayback.advance(deltaTime > 0 ? static_cast<uint32_t>(deltaTime) : 0,
+                          mPause || mExternalPause))
+        mFrameDirty = true;
 }
 
 void GIFAnimComponent::render(const glm::mat4& parentTrans)
 {
-    if (mAnimation == nullptr || !isVisible() || mOpacity == 0.0f || mThemeOpacity == 0.0f)
+    if (!mLoaded || !isVisible() || mOpacity == 0.0f || mThemeOpacity == 0.0f)
         return;
-
     glm::mat4 trans {parentTrans * getTransform()};
-
-    // This is necessary as there may otherwise be no texture to render when paused.
-    if ((mExternalPause || mPause) && mTexture->getSize().x == 0.0f) {
-        mTexture->initFromPixels(&mPictureRGBA.at(0), static_cast<size_t>(mSize.x),
-                                 static_cast<size_t>(mSize.y));
-    }
-
-    bool doRender {true};
-
-    // Don't render if a menu is open except if the cached background is getting invalidated.
-    if (mWindow->getGuiStackSize() > 1 && !mWindow->isInvalidatingCachedBackground())
-        doRender = false;
-
-    // Don't render any new frames if paused or if a menu is open (unless invalidating background).
-    if ((!mPause && !mExternalPause) && doRender) {
-        if ((mDirection == "normal" && mFrameNum >= mTotalFrames) ||
-            (mDirection == "reverse" && mFrameNum < 0)) {
-            if (DEBUG_ANIMATION) {
-                LOG(LogDebug) << "GIFAnimComponent::render(): Skipped frames: " << mSkippedFrames;
-                LOG(LogDebug) << "GIFAnimComponent::render(): Actual duration: "
-                              << std::chrono::duration_cast<std::chrono::milliseconds>(
-                                     std::chrono::system_clock::now() - mAnimationStartTime)
-                                     .count()
-                              << " ms";
-            }
-
-            if (mAlternate) {
-                if (mDirection == "normal")
-                    mDirection = "reverse";
-                else
-                    mDirection = "normal";
-            }
-
-            mTimeAccumulator = 0;
-            mSkippedFrames = 0;
-            ++mPlayCount;
-
-            if (mDirection == "reverse" && mAlternate)
-                mFrameNum = mTotalFrames - 2;
-            else if (mDirection == "reverse" && !mAlternate)
-                mFrameNum = mTotalFrames - 1;
-            else if (mDirection == "normal" && mAlternate)
-                mFrameNum = 1;
-            else
-                mFrameNum = 0;
-
-            if (mIterationCount != 0 && mPlayCount >= mIterationCount) {
-                mPlayCount = 0;
-                mExternalPause = true;
-                mFrameNum = mTotalFrames;
-            }
-
-            if (DEBUG_ANIMATION)
-                mAnimationStartTime = std::chrono::system_clock::now();
+    const bool doRender {mWindow->getGuiStackSize() <= 1 ||
+                         mWindow->isInvalidatingCachedBackground()};
+    if (mFrameDirty && doRender) {
+        std::string error;
+        if (!mDecoder.frame(mPlayback.index(), mPictureRGBA, error, mPlayback.reverse())) {
+            LOG(LogError) << "Couldn't decode GIF animation frame for \"" << mPath
+                          << "\": " << error;
+            mLoaded = false;
+            return;
         }
-
-        if (!mHoldFrame) {
-            mAnimation = FreeImage_OpenMultiBitmapFromHandle(
-                FIF_GIF, &mAnimIO, static_cast<fi_handle>(mAnimFile), GIF_PLAYBACK);
-
-            mFrame = FreeImage_LockPage(mAnimation, mFrameNum);
-            FreeImage_PreMultiplyWithAlpha(mFrame);
-            mPictureRGBA.clear();
-            mPictureRGBA.resize(mFrameSize);
-
-            FreeImage_ConvertToRawBits(reinterpret_cast<BYTE*>(&mPictureRGBA.at(0)), mFrame,
-                                       FreeImage_GetPitch(mFrame), 32, FI_RGBA_RED, FI_RGBA_GREEN,
-                                       FI_RGBA_BLUE, 1);
-
-            mTexture->initFromPixels(&mPictureRGBA.at(0), mFileWidth, mFileHeight);
-
-            FreeImage_UnlockPage(mAnimation, mFrame, false);
-            FreeImage_CloseMultiBitmap(mAnimation, 0);
-
-            if (mDirection == "reverse")
-                --mFrameNum;
-            else
-                ++mFrameNum;
+        // GIF textures use top-down premultiplied BGRA, matching these texture coordinates.
+        for (size_t i {0}; i < mPictureRGBA.size(); i += 4) {
+            const unsigned int alpha {mPictureRGBA[i + 3]};
+            for (size_t c {0}; c < 3; ++c)
+                mPictureRGBA[i + c] =
+                    static_cast<unsigned char>((mPictureRGBA[i + c] * alpha + 127) / 255);
         }
+        mTexture->initFromPixels(mPictureRGBA.data(), mFileWidth, mFileHeight);
+        mFrameDirty = false;
     }
 
     mRenderer->setMatrix(trans);
@@ -608,6 +364,4 @@ void GIFAnimComponent::render(const glm::mat4& parentTrans)
         // Render it.
         mRenderer->drawTriangleStrips(&vertices[0], 4);
     }
-
-    mHoldFrame = true;
 }

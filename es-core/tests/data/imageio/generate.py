@@ -40,8 +40,22 @@ for pixels in ([0, 1, 2, 3, 4, 5], [0, 1, 1, 3, 4, 5],
 gif_frames[0].save(HERE / "gif-disposals.gif", save_all=True,
                    append_images=gif_frames[1:], duration=[30, 70, 120, 200, 90],
                    disposal=[0, 1, 2, 3, 1], loop=0, transparency=0, optimize=True)
+for name, delays in [("gif-timed-partial.gif", [20, 40, 60, 80, 100]),
+                     ("gif-timed-uniform.gif", [20, 20, 20, 20, 20])]:
+    data = bytearray((HERE / "gif-disposals.gif").read_bytes())
+    offsets = []
+    position = 0
+    while (position := data.find(b"\x21\xf9\x04", position)) >= 0:
+        offsets.append(position)
+        position += 3
+    assert len(offsets) == len(delays)
+    for position, delay in zip(offsets, delays):
+        struct.pack_into("<H", data, position + 4, delay)
+    (HERE / name).write_bytes(data)
 single = io.BytesIO()
 gif_frames[0].save(single, format="GIF", transparency=0, optimize=False)
+(HERE / "gif-single-frame.gif").write_bytes(single.getvalue())
+(HERE / "gif-invalid.gif").write_bytes(b"GIF89a\x01")
 for name, width, height, x, y in [("gif-large-canvas.gif", 640, 480, 7, 9),
                                    ("gif-wide-canvas.gif", 2049, 2, 7, 0)]:
     canvas = bytearray(single.getvalue())
@@ -109,3 +123,11 @@ length = int.from_bytes(data[4:6], "big")
 image.save(HERE / "webp-animated-first.webp", save_all=True,
            append_images=[Image.new("RGBA", image.size, (255, 255, 255, 255))],
            duration=[80, 120], lossless=True, exact=True, loop=0)
+
+# Two structurally valid one-pixel frames; the second has invalid LZW codes.
+gif_header = bytes([*b"GIF89a", 3, 0, 2, 0, 0x80, 0, 0, 0, 0, 0, 255, 0, 0])
+gif_frame = bytes([0x21, 0xf9, 4, 0, 10, 0, 0, 0, 0x2c, 0, 0, 0, 0, 1, 0, 1, 0,
+                   0, 2, 2, 0x4c, 1, 0])
+gif_bad_frame = bytearray(gif_frame)
+gif_bad_frame[-3:-1] = b"\xff\xff"
+(HERE / "gif-corrupt-frame.gif").write_bytes(gif_header + gif_frame + gif_bad_frame + b"\x3b")

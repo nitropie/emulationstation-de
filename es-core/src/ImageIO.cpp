@@ -89,6 +89,8 @@ namespace
     struct JpegError {
         jpeg_error_mgr base;
         jmp_buf jump;
+        bool warned;
+        char warning[JMSG_LENGTH_MAX];
     };
 
     void jpegErrorExit(j_common_ptr common)
@@ -99,8 +101,11 @@ namespace
 
     void jpegDecodeMessage(j_common_ptr common, int level)
     {
-        if (level < 0)
-            jpegErrorExit(common);
+        auto* error {reinterpret_cast<JpegError*>(common->err)};
+        if (level < 0 && !error->warned) {
+            error->warned = true;
+            (*common->err->format_message)(common, error->warning);
+        }
     }
 
     bool encodeJpeg(const ImageBuffer& image,
@@ -165,7 +170,11 @@ namespace
         return true;
     }
 
-    bool decodeJpeg(const unsigned char* data, size_t size, ImageBuffer& image, std::string& error)
+    bool decodeJpeg(const unsigned char* data,
+                    size_t size,
+                    ImageBuffer& image,
+                    std::string& error,
+                    const std::string& context)
     {
         struct State {
             jpeg_decompress_struct jpeg;
@@ -195,7 +204,8 @@ namespace
         jpeg_create_decompress(&state->jpeg);
         state->jpeg.mem->max_memory_to_use = 64L * 1024L * 1024L;
         jpeg_mem_src(&state->jpeg, data, static_cast<unsigned long>(size));
-        jpeg_read_header(&state->jpeg, TRUE);
+        if (jpeg_read_header(&state->jpeg, TRUE) != JPEG_HEADER_OK)
+            longjmp(state->error.jump, 1);
         if (!validDimensions(state->jpeg.image_width, state->jpeg.image_height)) {
             jpeg_destroy_decompress(&state->jpeg);
             free(state);
@@ -205,7 +215,12 @@ namespace
         const bool cmyk {state->jpeg.jpeg_color_space == JCS_CMYK ||
                          state->jpeg.jpeg_color_space == JCS_YCCK};
         state->jpeg.out_color_space = cmyk ? JCS_CMYK : JCS_EXT_BGRA;
-        jpeg_start_decompress(&state->jpeg);
+        if (!jpeg_start_decompress(&state->jpeg) ||
+            state->jpeg.output_width != state->jpeg.image_width ||
+            state->jpeg.output_height != state->jpeg.image_height ||
+            state->jpeg.output_components != 4 ||
+            !validDimensions(state->jpeg.output_width, state->jpeg.output_height))
+            longjmp(state->error.jump, 1);
         const size_t width {state->jpeg.output_width}, height {state->jpeg.output_height};
         state->pixels = static_cast<unsigned char*>(malloc(width * height * 4));
         state->row = cmyk ? static_cast<unsigned char*>(malloc(width * 4)) : nullptr;
@@ -214,7 +229,8 @@ namespace
         while (state->jpeg.output_scanline < height) {
             const size_t y {state->jpeg.output_scanline};
             JSAMPROW row {cmyk ? state->row : state->pixels + y * width * 4};
-            jpeg_read_scanlines(&state->jpeg, &row, 1);
+            if (jpeg_read_scanlines(&state->jpeg, &row, 1) != 1)
+                longjmp(state->error.jump, 1);
             if (cmyk) {
                 for (size_t x {0}; x < width; ++x) {
                     const unsigned char* c {state->row + x * 4};
@@ -228,7 +244,8 @@ namespace
                 }
             }
         }
-        jpeg_finish_decompress(&state->jpeg);
+        if (!jpeg_finish_decompress(&state->jpeg))
+            longjmp(state->error.jump, 1);
         jpeg_destroy_decompress(&state->jpeg);
         try {
             image.pixels.assign(state->pixels, state->pixels + width * height * 4);
@@ -239,6 +256,11 @@ namespace
             free(state);
             error = "Cannot allocate JPEG output buffer";
             return false;
+        }
+        if (state->error.warned) {
+            LOG(LogWarning) << "JPEG decode warning"
+                            << (context.empty() ? "" : " for \"" + context + "\"") << ": "
+                            << state->error.warning;
         }
         free(state->pixels);
         free(state->row);
@@ -411,7 +433,7 @@ bool ImageIO::loadFromMemory(const unsigned char* data,
     if (format == ImageFormat::PNG)
         return decodePng(data, size, image, error);
     if (format == ImageFormat::JPEG)
-        return decodeJpeg(data, size, image, error);
+        return decodeJpeg(data, size, image, error, "");
     if (format == ImageFormat::GIF) {
         GifDecoder decoder;
         if (!decoder.open(data, size, error) || !decoder.frame(0, image.pixels, error))
@@ -530,7 +552,13 @@ bool ImageIO::loadFromFile(const std::string& path, ImageBuffer& image, std::str
         error = "Cannot close image file";
         ok = false;
     }
-    return ok && loadFromMemory(data.data(), data.size(), image, error);
+    if (!ok)
+        return false;
+    if (detectFormat(data.data(), data.size()) == ImageFormat::JPEG) {
+        error.clear();
+        return decodeJpeg(data.data(), data.size(), image, error, path);
+    }
+    return loadFromMemory(data.data(), data.size(), image, error);
 }
 
 bool ImageIO::rescale(

@@ -25,6 +25,7 @@
 #include "renderers/Renderer.h"
 #include "utils/PlatformUtil.h"
 #include "views/GamelistView.h"
+#include "views/SystemView.h"
 #include "views/ViewController.h"
 
 #if defined(USE_OPENGLES)
@@ -178,10 +179,14 @@ namespace
 
         if (std::getenv("ES_DE_UI_SAVE_FRAMES")) {
             std::ofstream out {name + ".ppm", std::ios::binary};
-            out << "P6\n" << width << " " << height << "\n255\n";
-            for (int y {height - 1}; y >= 0; --y)
-                for (int x {0}; x < width; ++x)
-                    out.write(reinterpret_cast<const char*>(pixels.data() + (y * width + x) * 4),
+            const bool gifCrop {std::getenv("CRA3_FIXED_TICK") && width == 1280 && height == 720};
+            const int left {gifCrop ? 320 : 0}, right {gifCrop ? 704 : width};
+            const int top {gifCrop ? 180 : 0}, bottom {gifCrop ? 396 : height};
+            out << "P6\n" << right - left << " " << bottom - top << "\n255\n";
+            for (int y {top}; y < bottom; ++y)
+                for (int x {left}; x < right; ++x)
+                    out.write(reinterpret_cast<const char*>(
+                                  pixels.data() + ((height - 1 - y) * width + x) * 4),
                               3);
         }
 
@@ -494,6 +499,34 @@ void UiTest::initialize()
         sFailed = true;
         pushQuit();
     }
+}
+
+bool UiTest::isEnabled() { return sEnabled; }
+
+int UiTest::adjustDeltaTime(int deltaTime)
+{
+    if (!sEnabled || !std::getenv("CRA3_FIXED_TICK"))
+        return deltaTime;
+    static int tick {0};
+    ++tick;
+    if (const char* replacement {std::getenv("CRA3_REPLACEMENT_GIF")};
+        replacement && tick == 45) {
+        const auto view {ViewController::getInstance()->getSystemListView()};
+        if (!view || !view->replaceGifForUiTest(replacement)) {
+            std::printf("[ui-test] FAIL cannot replace GIF animation\n");
+            sFailed = true;
+            pushQuit();
+        }
+    }
+    if (std::getenv("CRA3_WARMUP_PAUSE") || std::getenv("CRA3_PAUSE_TICKS")) {
+        const bool warmup {std::getenv("CRA3_WARMUP_PAUSE") && tick <= 20};
+        const bool paused {std::getenv("CRA3_PAUSE_TICKS") && tick >= 25 && tick <= 35};
+        Window::getInstance()->setAllowFileAnimation(!warmup && !paused);
+    }
+    const char* late {std::getenv("CRA3_LATE_TICK")};
+    const int value {(late && tick == 30) ? std::max(1, std::atoi(late)) : 20};
+    std::printf("[cra3-clock] tick=%d delta=%d\n", tick, value);
+    return value;
 }
 
 void UiTest::frame()

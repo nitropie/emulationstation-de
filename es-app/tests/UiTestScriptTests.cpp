@@ -10,7 +10,9 @@
 #include "TestHarness.h"
 
 #include "UiTestScript.h"
+#include "UiTestDriver.h"
 
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -185,3 +187,16 @@ TEST_CASE(scriptWithoutQuitIsAcceptedByTheParser)
     EXPECT(steps.size() == 1);
     EXPECT(steps[0].verb == UiTest::Verb::capture);
 }
+
+#if !defined(_WIN64)
+TEST_CASE(uiTestHooksStayDisabledInNormalRun)
+{
+    setenv("CRA3_FIXED_TICK", "1", 1);
+    setenv("CRA3_REPLACEMENT_GIF", "/invalid-test-only-path", 1);
+    EXPECT(!UiTest::isEnabled());
+    for (int i {0}; i < 50; ++i)
+        EXPECT(UiTest::adjustDeltaTime(37) == 37);
+    unsetenv("CRA3_FIXED_TICK");
+    unsetenv("CRA3_REPLACEMENT_GIF");
+}
+#endif

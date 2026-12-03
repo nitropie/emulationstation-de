@@ -1,0 +1,11 @@
+{
+  "fixture": "cra2-baseline",
+  "runs": 2,
+  "gifTest": {
+    "fixture": "gif-corrupt-frame.gif",
+    "direction": "normal"
+  },
+  "pixelChecker": "gif",
+  "logPresent": ["Couldn't decode GIF animation frame"],
+  "logCounts": {"Couldn't decode GIF animation frame": 1}
+}

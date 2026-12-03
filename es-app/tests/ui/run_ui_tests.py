@@ -1068,6 +1068,10 @@ def stage_gamelist_data(fixture_root, home, appdata, copy_profile_state=True):
         for name in os.listdir(target):
             os.chmod(os.path.join(target, name), 0o644)
 
+    media_source = os.path.join(fixture_root, "downloaded_media")
+    if os.path.isdir(media_source):
+        shutil.copytree(media_source, os.path.join(appdata, "downloaded_media"), dirs_exist_ok=True)
+
     if copy_profile_state:
         stage_profile_state(fixture_root, appdata)
 
@@ -3338,6 +3342,16 @@ def main():
                 home, appdata, extra_env = stage_gamelist(fixture_root, run_dir)
                 env = base_environment(home, appdata, run_dir)
             env.update(extra_env)
+            pixel_checker = expectations.get("pixelChecker")
+            pixel_checkers = {
+                "imageio": "check_imageio_frames.py",
+                "miximage": "check_miximage_frames.py",
+                "backcover": "check_backcover_frame.py",
+            }
+            if pixel_checker:
+                if pixel_checker not in pixel_checkers:
+                    fail(f"{name}: unknown pixel checker {pixel_checker!r}")
+                env["ES_DE_UI_SAVE_FRAMES"] = "1"
 
             # A `unchanged` database expectation compares the bytes against the staged seed, so
             # the snapshot has to be taken before the frontend runs.
@@ -3444,6 +3458,13 @@ def main():
                 check_different_frames(captures, frame_expectations.get("differentFrames", []),
                                        name)
                 check_control_free(captures, frame_expectations.get("sceneControlFree", []), name)
+            if pixel_checker:
+                checker = os.path.join(os.path.dirname(__file__), pixel_checkers[pixel_checker])
+                result = subprocess.run([sys.executable, checker, run_dir], capture_output=True,
+                                        text=True)
+                if result.returncode:
+                    fail(f"{name}: pixel checks failed: {result.stderr}")
+                print(result.stdout, end="")
 
             wifi_state = {}
             if wifi_backend == "required":

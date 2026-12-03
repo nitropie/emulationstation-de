@@ -1194,10 +1194,6 @@ int main(int argc, char* argv[])
         window->deinit();
         TextureResource::setExit();
 
-#if defined(FREEIMAGE_LIB)
-        FreeImage_DeInitialise();
-#endif
-
         Utils::Platform::processQuitMode();
         const int exitCode {
             ProfileSwitch::finalizeExitCode(Utils::Platform::quitExitCode(), true)};

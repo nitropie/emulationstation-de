@@ -21,7 +21,12 @@ public:
     GifDecoder& operator=(const GifDecoder&) = delete;
 
     bool open(const unsigned char* data, size_t size, std::string& error);
-    bool frame(size_t index, std::vector<unsigned char>& pixels, std::string& error);
+    bool openFile(const std::string& path, std::string& error);
+    bool frame(size_t index, std::vector<unsigned char>& pixels, std::string& error,
+               bool reverse = false);
+    size_t cachedFrames() const;
+    size_t cachedBytes() const;
+    bool lastFrameWasCacheHit() const;
     size_t width() const;
     size_t height() const;
     size_t frameCount() const;
@@ -30,6 +35,7 @@ public:
 private:
     struct Impl;
     std::unique_ptr<Impl> mImpl;
+    bool decodeFrame(size_t index, std::vector<unsigned char>& pixels, std::string& error);
 };
 
 #endif

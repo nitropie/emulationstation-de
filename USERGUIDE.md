@@ -3669,6 +3669,12 @@ Apart from this, hopefully the scraping process should be self-explanatory.
 
 If you already have a library of game media (images, videos and PDF manuals) you can manually copy these files into ES-DE. The same procedure applies if you want to add media for individual games, for instance when the scraper did not return any results or if you didn't like the media it provided.
 
+Raster game images support PNG, JPEG, WebP and GIF. Raster decoding identifies the format by its contents, even if a raster extension is misleading. Paths ending in `.svg` are handled separately as SVG images. BMP, TGA, TIFF, PSD, ICO and other unsupported raster formats must be converted to PNG or WebP. File discovery still uses the expected file extensions.
+
+PNG, JPEG and WebP images are limited to 8192 pixels on either side, 16,777,216 pixels total and 32 MiB of encoded data. GIF images are limited to 4096 pixels per side, 4,194,304 canvas pixels, 16 MiB encoded data, 4096 frames and 268,435,456 total frame-rectangle pixels. A GIF without its stream trailer is rejected. A damaged JPEG may still display if decoding completes; a diagnostic is written to the log.
+
+When a scraped image would exceed the scraper's resize limits, GIF and animated WebP files are kept byte-identical instead of being resized.
+
 The default media directory is `~/ES-DE/downloaded_media/<system name>/<media type>`
 
 This directory can however be changed using the _Game media directory_ setting in the _Other settings_ menu so make sure to check this setting before attempting to follow the instructions below. If the setting is blank, then the default directory is in use.

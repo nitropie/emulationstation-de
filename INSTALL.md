@@ -23,7 +23,7 @@ There are some dependencies that need to be fulfilled in order to build ES-DE. T
 All of the required packages can be installed with apt:
 
 ```
-sudo apt install build-essential clang-format git cmake gettext libharfbuzz-dev libicu-dev libsdl2-dev libavcodec-dev libavfilter-dev libavformat-dev libavutil-dev libfreeimage-dev libfreetype6-dev libgit2-dev libcurl4-openssl-dev libpugixml-dev libasound2-dev libbluetooth-dev libgl1-mesa-dev libpoppler-cpp-dev
+sudo apt install build-essential clang-format git cmake pkg-config gettext libharfbuzz-dev libicu-dev libsdl2-dev libavcodec-dev libavfilter-dev libavformat-dev libavutil-dev libpng-dev libjpeg-dev libwebp-dev libswscale-dev libfreetype6-dev libgit2-dev libcurl4-openssl-dev libpugixml-dev libasound2-dev libbluetooth-dev libgl1-mesa-dev libpoppler-cpp-dev
 ```
 
 ### Fedora
@@ -38,7 +38,7 @@ https://download1.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -
 
 Then you can use dnf to install all the required packages:
 ```
-sudo dnf install gcc-c++ clang-tools-extra cmake gettext harfbuzz-devel libicu-devel libasan rpm-build SDL2-devel ffmpeg-devel libavcodec-devel libavfilter-devel freeimage-devel freetype-devel libgit2-devel curl-devel pugixml-devel alsa-lib-devel bluez-libs-devel mesa-libGL-devel poppler-cpp-devel
+sudo dnf install gcc-c++ clang-tools-extra cmake gettext harfbuzz-devel libicu-devel libasan rpm-build SDL2-devel ffmpeg-devel libavcodec-devel libavfilter-devel libpng-devel libjpeg-turbo-devel libwebp-devel freetype-devel libgit2-devel curl-devel pugixml-devel alsa-lib-devel bluez-libs-devel mesa-libGL-devel poppler-cpp-devel
 ```
 
 Sometimes FFmpeg refuses to install, and in this case you may need to run the following as well:
@@ -52,14 +52,14 @@ sudo dnf install --allowerasing ffmpeg-devel
 Use pacman to install all the required packages:
 
 ```
-sudo pacman -S gcc clang make cmake gettext harfbuzz icu pkgconf sdl2 ffmpeg freeimage freetype2 libgit2 pugixml poppler
+sudo pacman -S gcc clang make cmake gettext harfbuzz icu pkgconf sdl2 ffmpeg libpng libjpeg-turbo libwebp freetype2 libgit2 pugixml poppler
 ```
 
 ### Raspberry Pi OS
 
 All of the required packages can be installed with apt:
 ```
-sudo apt install clang-format cmake gettext libharfbuzz-dev libicu-dev libsdl2-dev libavcodec-dev libavfilter-dev libavformat-dev libavutil-dev libfreeimage-dev libfreetype6-dev libgit2-dev libcurl4-gnutls-dev libpugixml-dev libbluetooth-dev libpoppler-cpp-dev
+sudo apt install clang-format cmake pkg-config gettext libharfbuzz-dev libicu-dev libsdl2-dev libavcodec-dev libavfilter-dev libavformat-dev libavutil-dev libpng-dev libjpeg-dev libwebp-dev libswscale-dev libfreetype6-dev libgit2-dev libcurl4-gnutls-dev libpugixml-dev libbluetooth-dev libpoppler-cpp-dev
 ```
 
 Note that low-level ALSA sound support has been removed from ES-DE which means that a sound server like PulseAudio or PipeWire is required. By default a display server (Xorg or Wayland) is also required but by using the DEINIT_ON_LAUNCH build option as explained later in this document KMS/direct framebuffer access can be used.
@@ -131,7 +131,7 @@ If you're using RetroArch you also need to add a core find rule entry for the RI
 
 Use pkg to install the dependencies:
 ```
-pkg install llvm-devel git pkgconf cmake gettext harfbuzz icu sdl2 ffmpeg freeimage libgit2 pugixml poppler
+pkg install llvm-devel git pkgconf cmake gettext harfbuzz icu sdl2 ffmpeg png jpeg-turbo webp libgit2 pugixml poppler
 ```
 
 Clang/LLVM and curl should already be included in the base OS installation.
@@ -471,7 +471,7 @@ If running Haiku in KVM/Qemu, make sure to use SATA storage intead of VirtIO sto
 
 Use pkgman to install the required dependencies:
 ```
-pkgman install cmake gettext curl_devel harfbuzz_devel freeimage_devel pugixml_devel libsdl2_devel libgit2_1.9_devel freetype_devel ffmpeg6_devel poppler24_devel
+pkgman install cmake gettext curl_devel harfbuzz_devel libpng16_devel libjpeg_turbo_devel libwebp_devel pugixml_devel libsdl2_devel libgit2_1.9_devel freetype_devel ffmpeg6_devel poppler24_devel
 ```
 
 To clone the ES-DE source repository, run the following:

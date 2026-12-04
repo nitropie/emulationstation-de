@@ -2564,6 +2564,43 @@ After creating the two scripts, you should have something like this on the files
 
 Don't forget to make the scripts executable (e.g. "chmod 755 ./set_resolution_1080p.sh").
 
+
+## Mobile codec build inputs
+
+The Android and iOS integration projects and artifact producers are outside this checkout. The
+producer, SDK and codec patch levels, and zlib provenance are not defined here; confirm them before
+packaging. `MOBILE_CODEC_INCLUDE_DIR` must contain matching `png.h`, `jpeglib.h`, `jconfig.h`, and
+the corresponding libpng and libjpeg configuration headers, plus `webp/decode.h`,
+`webp/encode.h`, `webp/demux.h` and their public dependencies.
+
+For Android, `MOBILE_CODEC_LIBRARY_DIR` defaults to `android/libs/<ABI>` and the header directory
+defaults to `external/codecs/android/<ABI>/include`. Supply matching `libpng16.so`, `libjpeg.so`,
+`libwebp.so`, `libwebpdemux.so` and `libsharpyuv.so` for each of the supported ABIs `arm64-v8a`,
+`armeabi-v7a` and `x86_64`. An existing libjpeg may be reused only with matching libjpeg-turbo
+headers providing `JCS_EXT_BGRA`, `jpeg_mem_src` and `jpeg_mem_dest`. Package these shared libraries
+and their runtime dependencies. CMake explicitly links `z` from the NDK system libraries. The
+producer must also verify whether its `libpng16.so` embeds zlib or requires a shared zlib at
+runtime, and package any non-system dependency. The vendored nsgif target supplies GIF.
+
+For iOS, the library directory defaults to `Frameworks` and headers to
+`external/codecs/ios/include`. Supply `libpng16.xcframework`, `libjpeg.xcframework`,
+`libwebpdemux.xcframework`, `libwebp.xcframework` and `libsharpyuv.xcframework` containing the
+slices required by the external integration. The repository does not define the produced slices.
+CMake explicitly links system zlib as `z` and links the vendored nsgif target separately; retain
+Poppler's OpenJPEG framework.
+
+With the missing integration inputs and toolchains installed, verify each Android ABI and iOS slice:
+
+```sh
+cmake -S . -B build-android -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM="$ANDROID_API" -DMOBILE_CODEC_INCLUDE_DIR="$ANDROID_CODEC_HEADERS" -DMOBILE_CODEC_LIBRARY_DIR="$ANDROID_CODEC_LIBS"
+cmake --build build-android
+cmake -S . -B build-ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DMOBILE_CODEC_INCLUDE_DIR="$IOS_CODEC_HEADERS" -DMOBILE_CODEC_LIBRARY_DIR="$IOS_CODEC_FRAMEWORKS"
+cmake --build build-ios --config Release
+```
+
+The external integration must also verify APK and iOS packaging, including the actual ABI/slice
+artifacts and their security provenance.
+
 ## Emscripten codec inputs
 
 Run `tools/Emscripten_dependencies_setup.sh` and `tools/Emscripten_dependencies_build.sh` from the

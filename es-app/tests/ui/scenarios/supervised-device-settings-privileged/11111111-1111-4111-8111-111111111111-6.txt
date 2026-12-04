@@ -12,7 +12,7 @@ key down up
 key return down
 key return up
 wait-text "CHANGE GUEST PASSCODE" 200
-assert-text "AllowGuestProfile   ON"
+assert-text "EnableGuestProfile   ON"
 key down down
 key down up
 key down down
@@ -26,7 +26,7 @@ key down up
 key return down
 key return up
 wait-text "Change Guest passcode" 200
-assert-text "Change AllowGuestProfile"
+assert-text "Change EnableGuestProfile"
 assert-text "CURRENT"
 capture privileged-history
 quit

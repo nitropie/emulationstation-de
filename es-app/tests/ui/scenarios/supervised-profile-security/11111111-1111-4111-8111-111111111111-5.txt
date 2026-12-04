@@ -18,4 +18,5 @@ key down down
 key down up
 key return down
 key return up
+capture action-11111111-1111-4111-8111-111111111111-5
 quit

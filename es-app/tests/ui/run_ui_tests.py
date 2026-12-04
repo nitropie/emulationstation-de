@@ -3047,8 +3047,11 @@ def wait_for_monitor(log_path, mode, pid):
          f"kept {log_path}")
 
 
-def check_touch_proof(staging, starts):
+def check_touch_proof(staging, starts, deleted_profiles=()):
     """Asserts the per-child read/write proof of one phase and returns a summary.
+
+    A live non-self deletion removes another profile's tree while the actor child runs; the
+    monitor sees the daemon's removal, so the named deleted profiles are outside the proof.
 
     A monitor that never fired would pass vacuously, so the armed line, the watch list, the exit
     marker and the post-exit snapshot are all required. An event on a watched path means ES-DE
@@ -3056,6 +3059,13 @@ def check_touch_proof(staging, starts):
     snapshots must also be identical between the child's start and exit.
     """
     touch = os.path.join(staging["runDir"], "touch")
+    deleted_prefixes = [os.path.join(staging["profilesRoot"], staging["keys"][name])
+                        for name in deleted_profiles if name in staging["keys"]]
+
+    def is_deleted(path):
+        return any(path == prefix or path.startswith(prefix + os.sep)
+                   for prefix in deleted_prefixes)
+
     summary = []
     for start in starts:
         if start.get("fault") == "start-failure":
@@ -3100,6 +3110,8 @@ def check_touch_proof(staging, starts):
         own_settings = os.path.join(start.get("home", ""), "ES-DE", "settings",
                                     "es_settings.xml")
         for event_path in sorted(observed):
+            if is_deleted(event_path):
+                continue
             masks = observed[event_path]
             if os.path.basename(event_path) == "profile.json":
                 fail(f"the {mode} child {pid} touched {event_path}: "
@@ -3114,6 +3126,8 @@ def check_touch_proof(staging, starts):
 
         state = json.loads(post[-1][len("post-exit "):])
         for event_path in pre:
+            if is_deleted(event_path):
+                continue
             if mode == "chooser" and event_path == staging["chooserSettings"]:
                 continue  # the chooser writes its own settings on exit
             if pre[event_path] != state.get(event_path):
@@ -3123,7 +3137,8 @@ def check_touch_proof(staging, starts):
         if mode != "chooser":
             recorded = {os.path.relpath(path, staging["runDir"]):
                         [hex(mask) for mask in masks]
-                        for path, masks in sorted(observed.items())}
+                        for path, masks in sorted(observed.items())
+                        if not is_deleted(path)}
         summary.append({"mode": mode, "watched": len(pre), "events": recorded})
     return summary
 
@@ -3279,7 +3294,7 @@ def check_phase(staging, expect, result, ledger, seen_nonces):
             fail(f"the {start.get('mode')} child got NITROPIE_PROFILE_SETTINGS "
                  f"{start.get('profileSettings')!r}, expected the session bundle "
                  f"{staging['sessionBundlePath']!r}")
-    touch = check_touch_proof(staging, ledger)
+    touch = check_touch_proof(staging, ledger, expect.get("deletedProfiles", []))
     guest = check_guest_tree(staging, expect.get("guest"))
 
     seen_nonces.extend(nonces)

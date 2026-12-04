@@ -23,6 +23,6 @@ key up up
 key return down
 key return up
 wait-text "CHANGE GUEST PASSCODE" 200
-assert-text "AllowGuestProfile   OFF"
+assert-text "EnableGuestProfile   OFF"
 capture privileged-final
 quit

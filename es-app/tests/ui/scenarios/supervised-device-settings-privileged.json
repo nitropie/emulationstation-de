@@ -530,7 +530,7 @@
         "lastProfile": "$signup",
         "deviceSettings": {
           "global_privileged": {
-            "AllowGuestProfile": {
+            "EnableGuestProfile": {
               "type": "bool",
               "value": "true"
             },

@@ -456,6 +456,40 @@ namespace
                    pixels[marker + 3] == 255);
         }
     }
+    void gifMissingTrailer()
+    {
+        const auto valid {fixture("gif-disposals.gif")};
+        EXPECT(!valid.empty() && valid.back() == 0x3b);
+        if (valid.empty() || valid.back() != 0x3b)
+            return;
+
+        std::string error;
+        ImageBuffer image;
+        GifDecoder control;
+        std::vector<unsigned char> pixels;
+        EXPECT(ImageIO::loadFromMemory(valid.data(), valid.size(), image, error));
+        EXPECT(image.width == 3 && image.height == 2 && image.pixels.size() == 24);
+        if (image.pixels.size() == 24)
+            EXPECT(image.pixels[4] == 80 && image.pixels[5] == 200 && image.pixels[6] == 8);
+        EXPECT(control.open(valid.data(), valid.size(), error));
+        EXPECT(control.frameCount() == 5 && control.frame(0, pixels, error));
+        EXPECT(pixels == image.pixels);
+
+        auto invalid {valid};
+        invalid.pop_back();
+        for (bool replaceTrailer : {false, true}) {
+            if (replaceTrailer)
+                invalid.push_back(0x00);
+            EXPECT(!ImageIO::loadFromMemory(invalid.data(), invalid.size(), image, error));
+            EXPECT(error == "Invalid or truncated GIF data");
+            EXPECT(image.width == 0 && image.height == 0 && image.pixels.empty());
+            GifDecoder decoder;
+            EXPECT(!decoder.open(invalid.data(), invalid.size(), error));
+            EXPECT(error == "Invalid or truncated GIF data" && decoder.frameCount() == 0);
+            pixels.clear();
+            EXPECT(!decoder.frame(0, pixels, error) && pixels.empty());
+        }
+    }
     void gifInvalid()
     {
         const unsigned char bytes[] {'G', 'I', 'F', '8', '9', 'a', 1};
@@ -973,6 +1007,7 @@ namespace
     const TestHarness::Registrar gifWindowBounds {"gif-reverse-window-bounds", gifReverseWindowBounds};
     const TestHarness::Registrar gifSingleCase {"gif-single-frame", gifSingleFrame};
     const TestHarness::Registrar gifInvalidCase {"gif-invalid", gifInvalid};
+    const TestHarness::Registrar gifMissingTrailerCase {"gif-missing-trailer", gifMissingTrailer};
     const TestHarness::Registrar gifStaticCase {"gif-static-transparent", gifStaticTransparent};
     const TestHarness::Registrar gifInterlacedCase {"gif-interlaced", gifInterlaced};
     const TestHarness::Registrar gifCanvasCase {"gif-logical-canvas", gifLogicalCanvas};

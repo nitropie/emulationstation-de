@@ -12,9 +12,6 @@
 
 namespace
 {
-    // UTF-8 for U+2022 BULLET, the masked digit.
-    constexpr const char* sBullet {"\xE2\x80\xA2"};
-
     constexpr std::array<const char*, PasscodeInput::sDigitCount> sActions {
         "leftshoulder", "up", "down", "left", "right", "a", "b", "x", "y", "rightshoulder"};
 
@@ -41,6 +38,17 @@ namespace PasscodeInput
                 return static_cast<char>('0' + digit);
         }
         return std::nullopt;
+    }
+
+    Control controlForAction(const std::string& action)
+    {
+        if (action == "lefttrigger")
+            return Control::Delete;
+        if (action == "back")
+            return Control::Back;
+        if (action == "start")
+            return Control::Submit;
+        return digitForAction(action).has_value() ? Control::Digit : Control::Ignore;
     }
 
     std::optional<char> digitForKey(const int keycode)
@@ -93,29 +101,6 @@ namespace PasscodeInput
         }
     }
 
-    std::string legendLine(const std::size_t line)
-    {
-        std::string text;
-        const std::size_t first {line == 0 ? 0 : 5};
-        const std::size_t last {line == 0 ? 5 : 10};
-        for (std::size_t digit {first}; digit < last; ++digit) {
-            if (!text.empty())
-                text += "    ";
-            text += static_cast<char>('0' + digit);
-            text += ' ';
-            text += sLabels[digit];
-        }
-        return text;
-    }
-
-    std::string masked(const std::size_t digits)
-    {
-        std::string text;
-        text.reserve(digits * 3);
-        for (std::size_t index {0}; index < digits; ++index)
-            text += sBullet;
-        return text;
-    }
 } // namespace PasscodeInput
 
 PasscodeEntry::PasscodeEntry(const bool confirmRequired)
@@ -146,6 +131,17 @@ bool PasscodeEntry::eraseDigit()
 void PasscodeEntry::clearEntry()
 {
     mDigits.clear();
+}
+
+bool PasscodeEntry::stepBack()
+{
+    if (mPhase != Phase::Confirm)
+        return false;
+    mPhase = Phase::Enter;
+    mDigits.clear();
+    mFirstDigits.clear();
+    mStatus = Status::None;
+    return true;
 }
 
 PasscodeEntry::Submit PasscodeEntry::submit()

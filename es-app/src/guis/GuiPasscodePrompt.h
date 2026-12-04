@@ -3,23 +3,28 @@
 //  ES-DE Frontend
 //  GuiPasscodePrompt.h
 //
-//  The unified ten-button passcode modal. Verify mode checks a passcode
-//  against a stored hash; set mode asks for the passcode twice and hands the
-//  formatted hash to the caller. The two collection modes never verify or hash
-//  locally: the login entry (Collect) hands the digits to the supervisor's
-//  login authority, and the first-login entry (CollectNew) sets and confirms
-//  them so the supervisor can commit them. The display is masked, the legend
-//  shows the ten gamepad buttons, Start/Enter submits, Select/Backspace deletes
-//  and L2/Escape cancels where the caller allows it.
+//  The unified passcode modal. Verify mode checks a passcode against a stored
+//  hash; set mode asks for the passcode twice and hands the formatted hash to
+//  the caller. The two collection modes never verify or hash locally: the login
+//  entry (Collect) hands the digits to the supervisor's login authority, and the
+//  first-login entry (CollectNew) sets and confirms them so the supervisor can
+//  commit them.
+//
+//  Digits are entered with the ten gamepad buttons in digit order (L1, Up,
+//  Down, Left, Right, A, B, X, Y, R1) or the keyboard digits. L2/Backspace
+//  deletes, START/Enter submits and SELECT/Escape goes back: on the
+//  confirmation it returns to the first entry, otherwise it cancels. The card
+//  has a fixed height and draws the entry as rings, so states never jump.
 //
 
 #ifndef ES_APP_GUIS_GUI_PASSCODE_PROMPT_H
 #define ES_APP_GUIS_GUI_PASSCODE_PROMPT_H
 
 #include "GuiComponent.h"
-#include "components/BackgroundComponent.h"
+#include "components/ImageComponent.h"
 #include "profiles/PasscodeEntry.h"
 
+#include <array>
 #include <functional>
 #include <memory>
 #include <string>
@@ -74,18 +79,31 @@ public:
 
     bool input(InputConfig* config, Input input) override;
     void textInput(const std::string& text, bool pasting = false) override;
+    void render(const glm::mat4& parentTrans) override;
     void onSizeChanged() override;
+    std::vector<HelpPrompt> getHelpPrompts() override;
+
+    // The UI test driver reads the state instead of the (drawn) rings.
+    std::string sceneState() const;
 
 private:
-    void buildUi(const std::string& title);
+    void buildUi();
     void calculateSize();
-    void layoutRows();
+    void layout();
     void refresh();
     void appendDigit(char digit);
     void eraseDigit();
     void submit();
+    void back();
     void cancel();
     void finish(std::function<void()> action);
+    void drawRings(const glm::mat4& trans);
+    void drawCircle(const glm::mat4& trans, float centerX, float centerY, float radius,
+                    float thickness, bool filled, unsigned int color);
+    void drawArc(const glm::mat4& trans, float centerX, float centerY, float radius, float from,
+                 float to, float thickness, unsigned int color);
+    void drawRounded(const glm::mat4& trans, float x, float y, float width, float height,
+                     float radius, unsigned int fill, unsigned int border);
 
     Renderer* mRenderer;
     Mode mMode {Mode::Verify};
@@ -98,13 +116,18 @@ private:
 
     PasscodeEntry mEntry {false};
 
-    BackgroundComponent mBackground;
     std::shared_ptr<TextComponent> mTitle;
-    std::shared_ptr<TextComponent> mMask;
+    std::shared_ptr<TextComponent> mStep;
     std::shared_ptr<TextComponent> mStatus;
-    std::shared_ptr<TextComponent> mLegendFirst;
-    std::shared_ptr<TextComponent> mLegendSecond;
-    std::shared_ptr<TextComponent> mHint;
+    std::array<std::shared_ptr<ImageComponent>, PasscodeInput::sDigitCount> mGlyphs;
+
+    // The ring box and the status row keep their height in every state.
+    float mRingBoxX {0.0f};
+    float mRingBoxY {0.0f};
+    float mRingBoxWidth {0.0f};
+    float mRingBoxHeight {0.0f};
+    std::array<glm::vec2, PasscodeInput::sDigitCount> mGlyphCenters;
+    float mHairlineY {0.0f};
 };
 
 #endif // ES_APP_GUIS_GUI_PASSCODE_PROMPT_H

@@ -3,9 +3,7 @@
 wait-text "Super Nintendo Entertainment System" 600
 passcode-verify
 wait-text "ENTER PASSCODE" 120
-assert-text "0 L1"
-assert-text "9 R1"
-assert-absent "•"
+assert-text "passcode-state=verify phase=enter count=0 status=none card=330,178 620x365"
 
 # Mixed input proves keyboard and gamepad digits share one entry:
 # 1 1 then Down Down Left Right Left Right then B A.
@@ -30,7 +28,7 @@ controller b up
 controller a down
 controller a up
 wait-frames 10
-assert-text "••••••••••"
+assert-text "count=10"
 assert-absent "1122343465"
 controller start down
 controller start up
@@ -64,9 +62,10 @@ controller b down
 controller b up
 controller start down
 controller start up
-wait-text "WRONG PASSCODE" 120
+wait-frames 20
+assert-text "passcode-state=verify phase=enter count=0 status=wrong card=330,178 620x365"
 assert-text "ENTER PASSCODE"
-assert-absent "•"
+assert-absent "WRONG PASSCODE"
 assert-absent "passcode-result=verified"
 capture passcode-wrong
 
@@ -77,10 +76,9 @@ wait-text "passcode-result=cancelled" 120
 assert-absent "ENTER PASSCODE"
 
 # A caller that forbids cancellation ignores Escape; the dialog stays and can
-# still complete. The cancel key is not advertised either.
+# still complete.
 passcode-verify-nocancel
 wait-text "ENTER PASSCODE" 120
-assert-absent "L2/ESCAPE CANCEL"
 key escape down
 key escape up
 wait-frames 20
@@ -110,11 +108,11 @@ controller start down
 controller start up
 wait-text "passcode-result=verified" 180
 
-# L2 is the gamepad cancel on a prompt that allows it.
+# SELECT is the gamepad back/cancel on a prompt that allows it; L2 deletes.
 passcode-verify
 wait-text "ENTER PASSCODE" 120
-controller lefttrigger down
-controller lefttrigger up
+controller back down
+controller back up
 wait-text "passcode-result=cancelled" 120
 assert-absent "ENTER PASSCODE"
 quit

@@ -26,7 +26,10 @@ key return up
 wait-text "step=avatar" 120
 key return down
 key return up
-wait-text "step=passcode" 120
-key delete down
-key delete up
+wait-text "PROTECT YOUR PROFILE?" 120
+# SKIP FOR NOW is the second button.
+key right down
+key right up
+key return down
+key return up
 expect-exit

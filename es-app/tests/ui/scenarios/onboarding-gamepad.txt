@@ -117,7 +117,8 @@ controller right up
 wait-text "avatarFocus=1" 120
 controller a down
 controller a up
-wait-text "onboarding step=passcode" 120
+wait-text "SET PASSCODE" 120
+wait-frames 30
 capture onboarding-passcode
 
 # 1 2 3 4 5 6 = Up, Down, Left, Right, A, B.

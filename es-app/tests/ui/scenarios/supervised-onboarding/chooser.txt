@@ -17,7 +17,7 @@ wait-text "step=avatar" 120
 capture onboarding-avatar
 key return down
 key return up
-wait-text "step=passcode" 120
+wait-text "SET PASSCODE" 120
 text "1122343465"
 wait-frames 3
 key return down

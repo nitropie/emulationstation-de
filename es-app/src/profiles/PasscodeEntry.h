@@ -25,19 +25,27 @@ namespace PasscodeInput
     constexpr std::size_t sMinDigits {6};
     constexpr std::size_t sMaxDigits {64};
 
+    // The non-digit controls. ES-DE calls the controller's Select button
+    // "back"; the face button "b" is only digit 6.
+    enum class Control {
+        Ignore,
+        Digit,
+        Delete,
+        Back,
+        Submit
+    };
+
+    Control controlForAction(const std::string& action);
+
     const std::array<const char*, sDigitCount>& actionsInDigitOrder();
 
-    // The short gamepad label for the compact legend: L1, UP, ... R1.
+    // The short gamepad label for the glyph grid: L1, UP, ... R1.
     const char* actionLabel(std::size_t digit);
 
     std::optional<char> digitForAction(const std::string& action);
 
     // Keyboard digits 0-9, including the numeric keypad.
     std::optional<char> digitForKey(int keycode);
-
-    std::string legendLine(std::size_t line);
-
-    std::string masked(std::size_t digits);
 } // namespace PasscodeInput
 
 // The entry state machine. A set flow requires a second matching entry.
@@ -69,6 +77,9 @@ public:
     bool appendDigit(char digit);
     bool eraseDigit();
     void clearEntry();
+    // Confirm -> Enter with both entries cleared. Returns false when there is
+    // no confirmation step to step back from.
+    bool stepBack();
 
     Submit submit();
 
@@ -78,8 +89,6 @@ public:
     bool confirmRequired() const { return mConfirmRequired; }
     Status status() const { return mStatus; }
     void setStatus(Status status) { mStatus = status; }
-
-    std::string mask() const { return PasscodeInput::masked(mDigits.size()); }
 
 private:
     bool mConfirmRequired {false};

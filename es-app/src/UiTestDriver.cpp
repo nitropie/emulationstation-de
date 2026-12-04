@@ -123,6 +123,8 @@ namespace
             // row is below the avatar grid, and a screenshot hash would not say why.
             if (auto* profile = dynamic_cast<GuiProfile*>(top))
                 sSceneText.push_back(profile->sceneState());
+            if (auto* prompt = dynamic_cast<GuiPasscodePrompt*>(top))
+                sSceneText.push_back(prompt->sceneState());
             if (!sPasscodeMode.empty())
                 sSceneText.push_back("passcode-mode=" + sPasscodeMode);
             if (!sPasscodeResult.empty())

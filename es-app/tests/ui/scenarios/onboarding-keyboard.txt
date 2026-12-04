@@ -28,7 +28,7 @@ assert-text "avatar=dog avatars=2"
 key return down
 key return up
 wait-text "SET PASSCODE" 120
-assert-text "onboarding step=passcode"
+assert-text "passcode-state=collect-new phase=enter"
 text "123456"
 wait-frames 5
 key return down

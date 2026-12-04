@@ -4,10 +4,11 @@
 //  GuiOnboarding.h
 //
 //  The first-boot wizard and the chooser's self-signup. Both walk the same
-//  steps (welcome, name, avatar, passcode) and submit `nitropie.session-request`:
+//  welcome, name and avatar steps and submit `nitropie.session-request`:
 //  create-admin from onboarding (a mandatory six-digit passcode) and create-user
-//  from the chooser (an optional passcode the user may skip). The supervisor
-//  owns validation, hashing and the new profile; the wizard only collects.
+//  from the chooser (an optional passcode chosen in the PROTECT YOUR PROFILE?
+//  dialog). The passcode itself is collected by the unified GuiPasscodePrompt;
+//  the supervisor owns validation, hashing and the new profile.
 //
 
 #ifndef ES_APP_GUIS_GUI_ONBOARDING_H
@@ -16,7 +17,6 @@
 #include "GuiComponent.h"
 #include "components/ImageComponent.h"
 #include "components/TextComponent.h"
-#include "profiles/PasscodeEntry.h"
 
 #include <memory>
 #include <string>
@@ -36,14 +36,13 @@ public:
 
     void render(const glm::mat4& parentTrans) override;
     bool input(InputConfig* config, Input input) override;
-    void textInput(const std::string& text, bool pasting = false) override;
     std::vector<HelpPrompt> getHelpPrompts() override;
 
     // The step and focus state as one line, for the native UI test driver.
     std::string sceneState() const;
 
 private:
-    enum class Step { Welcome, Name, Avatar, Passcode };
+    enum class Step { Welcome, Name, Avatar };
 
     void loadManifest();
     void buildTiles();
@@ -54,8 +53,8 @@ private:
     void advance();
     void back();
     void activateWelcome();
-    void submitPasscode();
-    void skipPasscode();
+    void openPasscodeStep();
+    void openPasscodePrompt();
     void publish(const std::string& passcode);
     void confirmPower(bool shutdown);
     void executePowerAction(bool shutdown);
@@ -86,8 +85,6 @@ private:
     std::vector<std::string> mAvatarFiles;
     std::vector<std::string> mAvatarLabels;
 
-    PasscodeEntry mEntry {true};
-
     float mWidth {1280.0f};
     float mHeight {720.0f};
 
@@ -96,10 +93,6 @@ private:
     std::shared_ptr<TextComponent> mNameRow;
     std::shared_ptr<TextComponent> mAvatarLabel;
     std::shared_ptr<TextComponent> mAvatarName;
-    std::shared_ptr<TextComponent> mMask;
-    std::shared_ptr<TextComponent> mStatus;
-    std::shared_ptr<TextComponent> mLegendFirst;
-    std::shared_ptr<TextComponent> mLegendSecond;
     std::shared_ptr<TextComponent> mMessage;
     std::shared_ptr<TextComponent> mHint;
     std::shared_ptr<TextComponent> mWelcomeStart;

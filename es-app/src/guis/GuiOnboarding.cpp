@@ -11,6 +11,8 @@
 #include "Settings.h"
 #include "Window.h"
 #include "guis/GuiMsgBox.h"
+#include "guis/GuiPasscodePrompt.h"
+#include "guis/GuiSignupPasscodeChoice.h"
 #include "guis/GuiTextEditKeyboardPopup.h"
 #include "guis/GuiTextEditPopup.h"
 #include "profiles/AvatarManifest.h"
@@ -43,7 +45,6 @@ namespace
     constexpr unsigned int sTextColor {0xF5F5F5FF};
     constexpr unsigned int sDimTextColor {0x9A9AA8FF};
     constexpr unsigned int sErrorColor {0xFF8A80FF};
-    constexpr unsigned int sMutedColor {0xB0B0B8FF};
     constexpr unsigned int sHintColor {0x8A8A92FF};
 
     const char* envOrEmpty(const char* name)
@@ -69,22 +70,6 @@ namespace
         renderer->drawRect(x + width - border, y, border, height, color, color);
     }
 
-    std::string statusText(const PasscodeEntry::Status status)
-    {
-        switch (status) {
-            case PasscodeEntry::Status::TooShort:
-                return _("AT LEAST 6 DIGITS");
-            case PasscodeEntry::Status::Mismatch:
-                return _("PASSCODES DO NOT MATCH");
-            case PasscodeEntry::Status::Wrong:
-                return _("WRONG PASSCODE");
-            case PasscodeEntry::Status::SaveFailed:
-                return _("THE PASSCODE COULD NOT BE SAVED");
-            case PasscodeEntry::Status::None:
-                break;
-        }
-        return "";
-    }
 } // namespace
 
 GuiOnboarding::GuiOnboarding(const Purpose purpose)
@@ -124,22 +109,6 @@ GuiOnboarding::GuiOnboarding(const Purpose purpose)
         "", Font::get(FONT_SIZE_SMALL), sDimTextColor, ALIGN_CENTER, ALIGN_CENTER,
         glm::ivec2 {0, 0}, glm::vec3 {0.0f, 500.0f * scale(), 0.0f},
         glm::vec2 {mWidth, 24.0f * scale()});
-    mMask = std::make_shared<TextComponent>(
-        "", Font::get(FONT_SIZE_LARGE), sTextColor, ALIGN_CENTER, ALIGN_CENTER,
-        glm::ivec2 {0, 0}, glm::vec3 {0.0f, 300.0f * scale(), 0.0f},
-        glm::vec2 {mWidth, 56.0f * scale()});
-    mStatus = std::make_shared<TextComponent>(
-        "", Font::get(FONT_SIZE_SMALL), sErrorColor, ALIGN_CENTER, ALIGN_CENTER,
-        glm::ivec2 {0, 0}, glm::vec3 {0.0f, 352.0f * scale(), 0.0f},
-        glm::vec2 {mWidth, 24.0f * scale()});
-    mLegendFirst = std::make_shared<TextComponent>(
-        PasscodeInput::legendLine(0), Font::get(FONT_SIZE_SMALL), sMutedColor, ALIGN_CENTER,
-        ALIGN_CENTER, glm::ivec2 {0, 0}, glm::vec3 {0.0f, 400.0f * scale(), 0.0f},
-        glm::vec2 {mWidth, 24.0f * scale()});
-    mLegendSecond = std::make_shared<TextComponent>(
-        PasscodeInput::legendLine(1), Font::get(FONT_SIZE_SMALL), sMutedColor, ALIGN_CENTER,
-        ALIGN_CENTER, glm::ivec2 {0, 0}, glm::vec3 {0.0f, 428.0f * scale(), 0.0f},
-        glm::vec2 {mWidth, 24.0f * scale()});
     mMessage = std::make_shared<TextComponent>(
         "", Font::get(FONT_SIZE_MEDIUM), sErrorColor, ALIGN_CENTER, ALIGN_CENTER,
         glm::ivec2 {0, 0}, glm::vec3 {0.0f, 560.0f * scale(), 0.0f},
@@ -159,8 +128,8 @@ GuiOnboarding::GuiOnboarding(const Purpose purpose)
         ALIGN_CENTER);
 
     for (const std::shared_ptr<TextComponent>& row :
-         {mTitle, mBody, mNameRow, mAvatarLabel, mAvatarName, mMask, mStatus, mLegendFirst,
-          mLegendSecond, mMessage, mHint, mWelcomeStart, mWelcomeShutdown, mWelcomeReboot}) {
+         {mTitle, mBody, mNameRow, mAvatarLabel, mAvatarName, mMessage, mHint, mWelcomeStart,
+          mWelcomeShutdown, mWelcomeReboot}) {
         addChild(row.get());
     }
 
@@ -230,7 +199,6 @@ void GuiOnboarding::refresh()
     const bool welcome {mStep == Step::Welcome};
     const bool name {mStep == Step::Name};
     const bool avatar {mStep == Step::Avatar};
-    const bool passcode {mStep == Step::Passcode};
 
     mWelcomeStart->setVisible(welcome);
     mWelcomeShutdown->setVisible(welcome && mPowerActionsEnabled);
@@ -239,10 +207,6 @@ void GuiOnboarding::refresh()
     mNameRow->setVisible(name);
     mAvatarLabel->setVisible(avatar);
     mAvatarName->setVisible(avatar);
-    mMask->setVisible(passcode);
-    mStatus->setVisible(passcode);
-    mLegendFirst->setVisible(passcode);
-    mLegendSecond->setVisible(passcode);
     for (const std::shared_ptr<ImageComponent>& tile : mTiles)
         tile->setVisible(avatar);
     mTitle->setVisible(true);
@@ -269,19 +233,6 @@ void GuiOnboarding::refresh()
                                                       mAvatarLabels[std::clamp(
                                                           mAvatarFocus, 0, avatarCount() - 1)]);
             mHint->setText(_("A: SELECT   B: BACK"));
-            break;
-        case Step::Passcode:
-            mTitle->setText(mEntry.phase() == PasscodeEntry::Phase::Confirm ?
-                                _("CONFIRM PASSCODE") :
-                                _("SET PASSCODE"));
-            mMask->setText(mEntry.mask());
-            mStatus->setText(statusText(mEntry.status()));
-            if (!onboarding)
-                mHint->setText(_("START/ENTER SUBMIT   SELECT/BACKSPACE DELETE   X: SKIP   "
-                                 "L2/ESCAPE BACK"));
-            else
-                mHint->setText(_("START/ENTER SUBMIT   SELECT/BACKSPACE DELETE   L2/ESCAPE "
-                                 "BACK"));
             break;
     }
 
@@ -326,9 +277,7 @@ void GuiOnboarding::advance()
             mStep = Step::Avatar;
             break;
         case Step::Avatar:
-            mStep = Step::Passcode;
-            break;
-        case Step::Passcode:
+            openPasscodeStep();
             return;
     }
     refresh();
@@ -349,10 +298,6 @@ void GuiOnboarding::back()
         case Step::Avatar:
             mStep = Step::Name;
             break;
-        case Step::Passcode:
-            mEntry.clearEntry();
-            mStep = Step::Avatar;
-            break;
     }
     setMessage("");
     refresh();
@@ -370,27 +315,31 @@ void GuiOnboarding::activateWelcome()
         confirmPower(false);
 }
 
-void GuiOnboarding::submitPasscode()
+void GuiOnboarding::openPasscodeStep()
 {
-    switch (mEntry.submit()) {
-        case PasscodeEntry::Submit::TooShort:
-        case PasscodeEntry::Submit::Mismatch:
-        case PasscodeEntry::Submit::Continue:
-            refresh();
-            return;
-        case PasscodeEntry::Submit::Complete:
-            break;
+    // Self-signup chooses first; the first admin has no skip and goes straight
+    // to the unified prompt in its set-and-confirm mode.
+    if (mPurpose == Purpose::Signup) {
+        mWindow->pushGui(new GuiSignupPasscodeChoice([this] { openPasscodePrompt(); },
+                                                     [this] { publish(std::string()); }));
+        return;
     }
-    publish(mEntry.digits());
+    openPasscodePrompt();
 }
 
-void GuiOnboarding::skipPasscode()
+void GuiOnboarding::openPasscodePrompt()
 {
-    // Only the chooser's self-signup has an optional passcode. The supervisor
-    // stores it with require_for_login = false and require_for_kiosk = false.
-    if (mPurpose == Purpose::Onboarding)
+    if (mSubmitted)
         return;
-    publish("");
+    mWindow->pushGui(new GuiPasscodePrompt(
+        GuiPasscodePrompt::Mode::CollectNew,
+        [this](const std::string& digits) { publish(digits); },
+        [this] {
+            // Cancelling returns to the avatar step; the wizard stays open.
+            mStep = Step::Avatar;
+            refresh();
+        },
+        mPurpose == Purpose::Signup));
 }
 
 void GuiOnboarding::publish(const std::string& passcode)
@@ -417,7 +366,6 @@ void GuiOnboarding::publish(const std::string& passcode)
     std::string error;
     if (!SessionAction::publish(request, error)) {
         // Nothing was written: stay on the wizard and let the user try again.
-        mEntry.setStatus(PasscodeEntry::Status::SaveFailed);
         setMessage(error);
         refresh();
         return;
@@ -514,80 +462,8 @@ bool GuiOnboarding::input(InputConfig* config, Input input)
             }
             return true;
         }
-        case Step::Passcode: {
-            if (config->getDeviceId() == DEVICE_KEYBOARD) {
-                if (input.type == TYPE_KEY) {
-                    if (const std::optional<char> digit {
-                            PasscodeInput::digitForKey(input.id)}) {
-                        if (mEntry.appendDigit(*digit))
-                            refresh();
-                        return true;
-                    }
-                }
-                if (config->isMappedTo("a", input)) {
-                    submitPasscode();
-                    return true;
-                }
-                if (config->isMappedTo("b", input)) {
-                    if (mEntry.eraseDigit())
-                        refresh();
-                    return true;
-                }
-                if (config->isMappedTo("x", input)) {
-                    skipPasscode();
-                    return true;
-                }
-                if (config->isMappedTo("start", input)) {
-                    back();
-                    return true;
-                }
-                return true;
-            }
-
-            if (config->isMappedTo("start", input)) {
-                submitPasscode();
-                return true;
-            }
-            if (config->isMappedTo("back", input)) {
-                if (mEntry.eraseDigit())
-                    refresh();
-                return true;
-            }
-            if (config->isMappedTo("x", input)) {
-                skipPasscode();
-                return true;
-            }
-            if (config->isMappedTo("lefttrigger", input)) {
-                back();
-                return true;
-            }
-            for (std::size_t digit {0}; digit < PasscodeInput::sDigitCount; ++digit) {
-                if (config->isMappedTo(PasscodeInput::actionsInDigitOrder()[digit], input)) {
-                    if (mEntry.appendDigit(static_cast<char>('0' + digit)))
-                        refresh();
-                    return true;
-                }
-            }
-            return true;
-        }
     }
     return true;
-}
-
-void GuiOnboarding::textInput(const std::string& text, const bool)
-{
-    if (mStep != Step::Passcode || mSubmitted)
-        return;
-    for (const char character : text) {
-        if (character == '\b') {
-            if (mEntry.eraseDigit())
-                refresh();
-        }
-        else if (character >= '0' && character <= '9') {
-            if (mEntry.appendDigit(character))
-                refresh();
-        }
-    }
 }
 
 void GuiOnboarding::setMessage(const std::string& text)
@@ -697,7 +573,7 @@ void GuiOnboarding::render(const glm::mat4& parentTrans)
 
 std::string GuiOnboarding::sceneState() const
 {
-    static const char* steps[] {"welcome", "name", "avatar", "passcode"};
+    static const char* steps[] {"welcome", "name", "avatar"};
     return "onboarding purpose=" +
            std::string {mPurpose == Purpose::Onboarding ? "onboarding" : "signup"} +
            " step=" + steps[static_cast<int>(mStep)] + " name=" +
@@ -711,6 +587,6 @@ std::string GuiOnboarding::sceneState() const
 std::vector<HelpPrompt> GuiOnboarding::getHelpPrompts()
 {
     std::vector<HelpPrompt> prompts;
-    prompts.emplace_back("a", mStep == Step::Passcode ? _("submit") : _("select"));
+    prompts.emplace_back("a", _("select"));
     return prompts;
 }

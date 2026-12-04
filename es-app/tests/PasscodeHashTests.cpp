@@ -259,13 +259,63 @@ TEST_CASE(passcodeTenButtonMappingIsExact)
     EXPECT(!PasscodeInput::digitForKey(SDLK_RETURN).has_value());
     EXPECT(!PasscodeInput::digitForKey(SDLK_a).has_value());
 
-    // The compact legend names every digit exactly once, in order.
-    const std::string legend {PasscodeInput::legendLine(0) + " " +
-                              PasscodeInput::legendLine(1)};
-    for (const char* digit : expected)
-        EXPECT(legend.find(digit) != std::string::npos);
-    EXPECT(legend.find("L1") != std::string::npos);
-    EXPECT(legend.find("R1") != std::string::npos);
+    // The glyph grid names every button exactly once, in digit order.
+    const char* labels[] {"L1", "UP", "DOWN", "LEFT", "RIGHT",
+                          "A", "B", "X", "Y", "R1"};
+    for (std::size_t digit {0}; digit < PasscodeInput::sDigitCount; ++digit)
+        EXPECT(std::string {PasscodeInput::actionLabel(digit)} == labels[digit]);
+    EXPECT(std::string {PasscodeInput::actionLabel(PasscodeInput::sDigitCount)}.empty());
+}
+
+TEST_CASE(passcodeFaceButtonIsDigitSixAndSelectCancels)
+{
+    // ES-DE names the controller's Select button "back"; B is only digit 6.
+    EXPECT(PasscodeInput::digitForAction("b").value_or('?') == '6');
+    EXPECT(PasscodeInput::controlForAction("b") == PasscodeInput::Control::Digit);
+    EXPECT(PasscodeInput::controlForAction("back") == PasscodeInput::Control::Back);
+
+    EXPECT(PasscodeInput::controlForAction("start") == PasscodeInput::Control::Submit);
+    EXPECT(PasscodeInput::controlForAction("lefttrigger") == PasscodeInput::Control::Delete);
+    for (const char* action : PasscodeInput::actionsInDigitOrder()) {
+        EXPECT(PasscodeInput::controlForAction(action) == PasscodeInput::Control::Digit);
+        EXPECT(std::string {action} != "back");
+    }
+}
+
+TEST_CASE(passcodeEntryStepsBackFromConfirmToEnter)
+{
+    PasscodeEntry entry {true};
+    for (const char digit : std::string {"123456"})
+        EXPECT(entry.appendDigit(digit));
+    EXPECT(entry.submit() == PasscodeEntry::Submit::Continue);
+    EXPECT(entry.phase() == PasscodeEntry::Phase::Confirm);
+    EXPECT(entry.digitCount() == 0);
+
+    EXPECT(entry.stepBack());
+    EXPECT(entry.phase() == PasscodeEntry::Phase::Enter);
+    EXPECT(entry.digitCount() == 0);
+    EXPECT(entry.status() == PasscodeEntry::Status::None);
+
+    // There is nothing to step back from on the first entry.
+    EXPECT(!entry.stepBack());
+}
+
+TEST_CASE(passcodeEntryStepsBackAfterAMismatch)
+{
+    PasscodeEntry entry {true};
+    for (const char digit : std::string {"123456"})
+        EXPECT(entry.appendDigit(digit));
+    EXPECT(entry.submit() == PasscodeEntry::Submit::Continue);
+    for (const char digit : std::string {"654321"})
+        EXPECT(entry.appendDigit(digit));
+    EXPECT(entry.submit() == PasscodeEntry::Submit::Mismatch);
+    EXPECT(entry.status() == PasscodeEntry::Status::Mismatch);
+    EXPECT(entry.phase() == PasscodeEntry::Phase::Confirm);
+    EXPECT(entry.digitCount() == 0);
+
+    EXPECT(entry.stepBack());
+    EXPECT(entry.phase() == PasscodeEntry::Phase::Enter);
+    EXPECT(entry.status() == PasscodeEntry::Status::None);
 }
 
 TEST_CASE(passcodeEntryEnforcesTheSixDigitMinimum)
@@ -274,9 +324,8 @@ TEST_CASE(passcodeEntryEnforcesTheSixDigitMinimum)
     for (const char digit : std::string {"12345"})
         EXPECT(entry.appendDigit(digit));
     EXPECT(entry.digitCount() == 5);
-    // The mask is one bullet per digit; it never reveals the digits.
-    EXPECT(entry.mask() == PasscodeInput::masked(5));
-    EXPECT(entry.mask().size() == 5 * 3);
+    // The count drives the drawn rings; the digits themselves are never text.
+    EXPECT(entry.digitCount() == 5);
 
     EXPECT(entry.submit() == PasscodeEntry::Submit::TooShort);
     EXPECT(entry.status() == PasscodeEntry::Status::TooShort);

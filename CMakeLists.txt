@@ -569,7 +569,11 @@ elseif(EMSCRIPTEN)
     set(COMMON_INCLUDE_DIRS ${COMMON_INCLUDE_DIRS}
                             ${CMAKE_CURRENT_SOURCE_DIR}/external/curl/include
                             ${CMAKE_CURRENT_SOURCE_DIR}/external/ffmpeg.wasm-core
-                            ${CMAKE_CURRENT_SOURCE_DIR}/external/FreeImage-CMake/FreeImage/Source
+                            ${CMAKE_CURRENT_SOURCE_DIR}/external/zlib/build
+                            ${CMAKE_CURRENT_SOURCE_DIR}/external/libpng
+                            ${CMAKE_CURRENT_SOURCE_DIR}/external/libjpeg-turbo
+                            ${CMAKE_CURRENT_SOURCE_DIR}/external/libjpeg-turbo/src
+                            ${CMAKE_CURRENT_SOURCE_DIR}/external/libwebp/src
                             ${CMAKE_CURRENT_SOURCE_DIR}/external/freetype/include
                             ${CMAKE_CURRENT_SOURCE_DIR}/external/pugixml/src)
 elseif(ANDROID)
@@ -735,7 +739,13 @@ elseif(EMSCRIPTEN)
                          ${PROJECT_SOURCE_DIR}/libz.a
                          # Other dependencies.
                          ${PROJECT_SOURCE_DIR}/libcurl.a
-                         ${PROJECT_SOURCE_DIR}/libFreeImage.a
+                         ${PROJECT_SOURCE_DIR}/libwebpdemux.a
+                         ${PROJECT_SOURCE_DIR}/libwebp.a
+                         ${PROJECT_SOURCE_DIR}/libsharpyuv.a
+                         ${PROJECT_SOURCE_DIR}/libpng16.a
+                         ${PROJECT_SOURCE_DIR}/libjpeg.a
+                         ${PROJECT_SOURCE_DIR}/libz.a
+                         nsgif
                          ${PROJECT_SOURCE_DIR}/libfreetype.a
                          ${PROJECT_SOURCE_DIR}/libpugixml.a)
 else()

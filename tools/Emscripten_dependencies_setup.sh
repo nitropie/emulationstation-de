@@ -74,48 +74,38 @@ cp -rp icu icu_native
 cp ../es-app/assets/icu_filters.json icu/icu4c/source/
 
 echo
+# Download each codec into a new directory and verify the exact release archive.
+fetch_codec() {
+  name=$1
+  url=$2
+  checksum=$3
+  download_dir=$(mktemp -d "${TMPDIR:-/tmp}/es-de-codec.XXXXXX") || return 1
+  if ! curl -fL "$url" -o "$download_dir/source.tar.gz" ||
+     ! echo "$checksum  $download_dir/source.tar.gz" | sha256sum -c -; then
+    rm -rf "$download_dir"
+    return 1
+  fi
+  rm -rf "$name"
+  mkdir "$name" || return 1
+  if ! tar -xzf "$download_dir/source.tar.gz" -C "$name" --strip-components=1; then
+    rm -rf "$download_dir"
+    return 1
+  fi
+  rm -rf "$download_dir"
+}
+
 echo "Setting up zlib"
-rm -rf zlib
-git clone https://github.com/madler/zlib
+fetch_codec zlib https://zlib.net/zlib-1.4.tar.gz 02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584 || exit 1
+mkdir zlib/build
 
-if [ ! -d zlib ]; then
-  echo "zlib directory is missing, aborting."
-  exit
-fi
-
-cd zlib
-git checkout v1.3.1
-mkdir build
-cd ..
-
-echo
 echo "Setting up libpng"
-rm -rf libpng code
-git clone https://git.code.sf.net/p/libpng/code.git
+fetch_codec libpng https://download.sourceforge.net/libpng/libpng-1.6.59.tar.gz 86a3e4b501f7f50e392c4e456ea158893e9a595b1c63eb88c7bb9f6cf8772dad || exit 1
 
-if [ ! -d code ]; then
-  echo "libpng directory is missing, aborting."
-  exit
-fi
-
-mv code libpng
-cd libpng
-git checkout v1.6.47
-cd ..
-
-echo
 echo "Setting up libjpeg-turbo"
-rm -rf libjpeg-turbo
-git clone https://github.com/libjpeg-turbo/libjpeg-turbo.git
+fetch_codec libjpeg-turbo https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.1.4.1/libjpeg-turbo-3.1.4.1.tar.gz ecae8008e2cc9ade2f2c1bb9d5e6d4fb73e7c433866a056bd82980741571a022 || exit 1
 
-if [ ! -d libjpeg-turbo ]; then
-  echo "libjpeg-turbo directory is missing, aborting."
-  exit
-fi
-
-cd libjpeg-turbo
-git checkout 3.0.1
-cd ..
+echo "Setting up libwebp"
+fetch_codec libwebp https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564 || exit 1
 
 echo
 echo "Setting up LibTIFF"
@@ -278,85 +268,6 @@ fi
 cd pugixml
 git checkout v1.15
 cd ..
-
-echo
-echo "Setting up FreeImage"
-
-rm -rf FreeImage-CMake
-git clone https://github.com/Max-ChenFei/FreeImage-CMake.git
-
-if [ ! -d FreeImage-CMake ]; then
-  echo "FreeImage-CMake directory is missing, aborting."
-  exit
-fi
-
-cd FreeImage-CMake/FreeImage
-chmod +x clean.sh
-
-tr -d '\r' < Source/LibJXR/jxrgluelib/JXRGlueJxr.c > Source/LibJXR/jxrgluelib/JXRGlueJxr.c_PATCH
-mv Source/LibJXR/jxrgluelib/JXRGlueJxr.c_PATCH Source/LibJXR/jxrgluelib/JXRGlueJxr.c
-
-cat << EOF | patch Source/LibJXR/jxrgluelib/JXRGlueJxr.c
---- JXRGlueJxr.c  2021-11-28 10:31:52.000000000 +0100
-+++ JXRGlueJxr.c_macOS  2021-11-30 16:56:40.000000000 +0100
-@@ -28,7 +28,7 @@
- //*@@@---@@@@******************************************************************
- #include <limits.h>
- #include <JXRGlue.h>
--
-+#include <wchar.h>
-
- static const char szHDPhotoFormat[] = "<dc:format>image/vnd.ms-photo</dc:format>";
- const U32 IFDEntryTypeSizes[] = { 0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8 };
-EOF
-
-tr -d '\r' < Source/LibJXR/image/decode/segdec.c > Source/LibJXR/image/decode/segdec.c_PATCH
-mv Source/LibJXR/image/decode/segdec.c_PATCH Source/LibJXR/image/decode/segdec.c
-
-cat << EOF | patch Source/LibJXR/image/decode/segdec.c
---- segdec.c    2021-11-30 15:52:10.000000000 +0100
-+++ segdec.c_macOS      2021-11-30 15:46:06.000000000 +0100
-@@ -52,6 +52,25 @@
- //================================================================
- // Memory access functions
- //================================================================
-+#if (defined(WIN32) && !defined(UNDER_CE) && (!defined(__MINGW32__) || defined(__MINGW64_TOOLCHAIN__))) || (defined(UNDER_CE) && defined(_ARM_))
-+// WinCE ARM and Desktop x86
-+#else
-+// other platform
-+#ifdef _BIG__ENDIAN_
-+#define _byteswap_ulong2(x)  (x)
-+#else // _BIG__ENDIAN_
-+U32 _byteswap_ulong2(U32 bits)
-+{
-+    U32 r = (bits & 0xffu) << 24;
-+    r |= (bits << 8) & 0xff0000u;
-+    r |= ((bits >> 8) & 0xff00u);
-+    r |= ((bits >> 24) & 0xffu);
-+
-+    return r;
-+}
-+#endif // _BIG__ENDIAN_
-+#endif
-+
- static U32 _FORCEINLINE _load4(void* pv)
- {
- #ifdef _BIG__ENDIAN_
-@@ -61,9 +80,9 @@
-     U32  v;
-     v = ((U16 *) pv)[0];
-     v |= ((U32)((U16 *) pv)[1]) << 16;
--    return _byteswap_ulong(v);
-+    return _byteswap_ulong2(v);
- #else // _M_IA64
--    return _byteswap_ulong(*(U32*)pv);
-+    return _byteswap_ulong2(*(U32*)pv);
- #endif // _M_IA64
- #endif // _BIG__ENDIAN_
- }
-EOF
-
-cd ../..
 
 echo
 echo "Setting up FFmpeg"

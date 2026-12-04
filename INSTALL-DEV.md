@@ -2563,3 +2563,13 @@ After creating the two scripts, you should have something like this on the files
 ```
 
 Don't forget to make the scripts executable (e.g. "chmod 755 ./set_resolution_1080p.sh").
+
+## Emscripten codec inputs
+
+Run `tools/Emscripten_dependencies_setup.sh` and `tools/Emscripten_dependencies_build.sh` from the
+frontend root with an initialized Emscripten SDK. The scripts use verified zlib 1.4, libpng 1.6.59,
+libjpeg-turbo 3.1.4.1 and libwebp 1.6.0 source archives. They build libwebp demux and sharpyuv
+alongside the codecs; OpenJPEG remains a separate Poppler dependency. The existing scripts list
+other unresolved WebAssembly dependency builds, so a codec-library build alone does not establish a
+working ES-DE WebAssembly build. Once the remaining dependencies are available, verify the frontend
+with `emcmake cmake -S . -B build-wasm && cmake --build build-wasm`.

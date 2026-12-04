@@ -131,12 +131,12 @@ fi
 cd zlib/build
 
 rm -f CMakeCache.txt
-emcmake cmake -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=off -S .. -B .
+emcmake cmake -DCMAKE_BUILD_TYPE=Release -DZLIB_BUILD_SHARED=OFF -DZLIB_BUILD_TESTING=OFF -S .. -B . || exit 1
 
 make clean
-make -j${JOBS}
-cp ../zlib.h .
-cp libz.a ../../..
+make -j${JOBS} || exit 1
+cp ../zlib.h . || exit 1
+cp libz.a ../../.. || exit 1
 cd ../..
 
 echo
@@ -150,10 +150,10 @@ fi
 cd libpng
 
 rm -f CMakeCache.txt
-emcmake cmake -DCMAKE_BUILD_TYPE=Release -DPNG_SHARED=off -DZLIB_INCLUDE_DIR=$(pwd)/../zlib/build -DZLIB_LIBRARY=$(pwd)/../zlib/build/libz.a .
+emcmake cmake -DCMAKE_BUILD_TYPE=Release -DPNG_SHARED=off -DPNG_TESTS=OFF -DPNG_TOOLS=OFF -DZLIB_INCLUDE_DIR=$(pwd)/../zlib/build -DZLIB_LIBRARY=$(pwd)/../zlib/build/libz.a . || exit 1
 make clean
-make -j${JOBS}
-cp libpng16.a ../..
+make -j${JOBS} || exit 1
+cp libpng16.a ../.. || exit 1
 cd ..
 
 echo
@@ -166,10 +166,11 @@ fi
 
 cd libjpeg-turbo
 rm -f CMakeCache.txt
-emcmake emcmake cmake -DCMAKE_BUILD_TYPE=Release -DENABLE_SHARED=off .
+emcmake cmake -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_BUILD_TYPE=Release -DENABLE_SHARED=off -DWITH_SIMD=off . || exit 1
 make clean
-make -j${JOBS}
-cp libjpeg.a ../..
+make -j${JOBS} || exit 1
+cp libjpeg.a ../.. || exit 1
+cp jconfig.h src/ || exit 1
 cd ..
 
 echo
@@ -280,7 +281,7 @@ emcmake cmake -DCMAKE_BUILD_TYPE=Release -DENABLE_UTILS=off -DBUILD_CPP_TESTS=of
 -DENABLE_NSS3=off -DENABLE_GPGME=off -DENABLE_LCMS=off \
 -DFREETYPE_INCLUDE_DIRS=$(pwd)/../../freetype/include -DFREETYPE_LIBRARY=$(pwd)/../../freetype/build/libfreetype.a \
 -DFontconfig_INCLUDE_DIR=$(pwd)/../../fontconfig -DFontconfig_LIBRARY=$(pwd)/../../fontconfig/builddir/src/libfontconfig.a \
--DJPEG_INCLUDE_DIR=$(pwd)/../../libjpeg-turbo -DJPEG_LIBRARY=$(pwd)/../../libjpeg-turbo/libjpeg.a \
+-DJPEG_INCLUDE_DIR=$(pwd)/../../libjpeg-turbo/src -DJPEG_LIBRARY=$(pwd)/../../libjpeg-turbo/libjpeg.a \
 -DTIFF_INCLUDE_DIR=$(pwd)/../../libtiff/libtiff -DTIFF_LIBRARY=$(pwd)/../../libtiff/build/libtiff/libtiff.a \
 -DIconv_INCLUDE_DIR=$(pwd)/../../libiconv/include -DIconv_LIBRARY=$(pwd)/../../libiconv//lib/libiconv.a \
 -DZLIB_INCLUDE_DIR=$(pwd)/../../zlib/build -DZLIB_LIBRARY=$(pwd)/../../zlib/build/libz.a \
@@ -373,23 +374,20 @@ cp libpugixml.a ../..
 cd ..
 
 echo
-echo "Building FreeImage"
+echo "Building libwebp"
 
-if [ ! -d FreeImage-CMake/FreeImage ]; then
-  echo "FreeImage-CMake directory is missing, aborting."
-  exit
+if [ ! -d libwebp ]; then
+  echo "libwebp directory is missing, aborting."
+  exit 1
 fi
 
-cd FreeImage-CMake/FreeImage
-
-./clean.sh
-rm -f *.a
-
-emcmake cmake -DCMAKE_BUILD_TYPE=Release .
-make clean
-make -j${JOBS}
-cp libFreeImage.a ../../..
-cd ../..
+emcmake cmake -S libwebp -B libwebp/build -DCMAKE_BUILD_TYPE=Release \
+  -DBUILD_SHARED_LIBS=OFF -DWEBP_BUILD_ANIM_UTILS=OFF -DWEBP_BUILD_CWEBP=OFF \
+  -DWEBP_BUILD_DWEBP=OFF -DWEBP_BUILD_GIF2WEBP=OFF -DWEBP_BUILD_IMG2WEBP=OFF \
+  -DWEBP_BUILD_VWEBP=OFF -DWEBP_BUILD_WEBPINFO=OFF -DWEBP_BUILD_WEBPMUX=OFF \
+  -DWEBP_BUILD_EXTRAS=OFF || exit 1
+cmake --build libwebp/build --parallel "${JOBS}" || exit 1
+cp libwebp/build/libwebp.a libwebp/build/libwebpdemux.a libwebp/build/libsharpyuv.a .. || exit 1
 
 echo
 echo "Building FFmpeg"

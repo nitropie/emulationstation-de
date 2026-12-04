@@ -23,6 +23,8 @@ assert-absent "QUIT"
 assert-absent "REBOOT SYSTEM"
 assert-absent "POWER OFF SYSTEM"
 assert-absent "SHUTDOWN SYSTEM"
+# The menu opens with a short scale-in animation; capture the settled frame.
+wait-frames 30
 capture guest-menu
 
 # Select in a Guest session must not open the gamelist options: the menu is a

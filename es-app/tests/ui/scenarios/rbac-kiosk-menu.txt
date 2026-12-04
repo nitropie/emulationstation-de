@@ -46,6 +46,8 @@ assert-absent "WI-FI"
 assert-absent "BLUETOOTH"
 assert-absent "LOGOUT"
 assert-absent "MAIN MENU"
+# The menu opens with a short scale-in animation; capture the settled frame.
+wait-frames 30
 capture kiosk-menu
 
 # Select in kiosk must not open the gamelist options.

@@ -133,11 +133,30 @@ elseif(WIN32)
 elseif(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
     find_package(CURL REQUIRED)
     find_package(FFmpeg REQUIRED)
-    find_package(FreeImage REQUIRED)
     find_package(PNG REQUIRED)
     find_package(JPEG REQUIRED)
+    include(CheckCXXSourceCompiles)
+    set(CMAKE_REQUIRED_LIBRARIES PNG::PNG)
+    check_cxx_source_compiles("#include <png.h>\nint main() { png_image image{}; png_alloc_size_t size = 0; png_set_chunk_malloc_max(nullptr, 0); png_set_user_limits(nullptr, 1, 1); png_read_info(nullptr, nullptr); png_get_image_width(nullptr, nullptr); png_get_image_height(nullptr, nullptr); return png_image_write_to_memory(&image, nullptr, &size, 0, nullptr, 0, nullptr); }"
+                              PNG_HAS_REQUIRED_IMAGEIO_APIS)
+    if(NOT PNG_HAS_REQUIRED_IMAGEIO_APIS)
+        message(FATAL_ERROR "ImageIO requires libpng png_image_write_to_memory and png_set_chunk_malloc_max APIs")
+    endif()
+    set(CMAKE_REQUIRED_LIBRARIES JPEG::JPEG)
+    check_cxx_source_compiles("#include <cstddef>\n#include <cstdio>\n#include <jpeglib.h>\nint main() { jpeg_decompress_struct decoder{}; jpeg_compress_struct encoder{}; unsigned char* data = nullptr; unsigned long size = 0; jpeg_mem_src(&decoder, data, size); jpeg_mem_dest(&encoder, &data, &size); J_COLOR_SPACE format = JCS_EXT_BGRA; return static_cast<int>(format); }"
+                              JPEG_HAS_IMAGEIO_APIS)
+    if(NOT JPEG_HAS_IMAGEIO_APIS)
+        message(FATAL_ERROR "ImageIO requires libjpeg-turbo JCS_EXT_BGRA, jpeg_mem_src and jpeg_mem_dest APIs")
+    endif()
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(WEBP REQUIRED IMPORTED_TARGET libwebp libwebpdemux)
+    set(CMAKE_REQUIRED_LIBRARIES PkgConfig::WEBP)
+    check_cxx_source_compiles("#include <webp/demux.h>\nint main() { WebPData data{}; WebPAnimDecoderOptions options{}; WebPAnimDecoderOptionsInit(&options); WebPAnimDecoder* decoder = WebPAnimDecoderNew(&data, &options); uint8_t* pixels = nullptr; int timestamp = 0; WebPAnimDecoderGetNext(decoder, &pixels, &timestamp); WebPAnimDecoderDelete(decoder); return 0; }"
+                              WEBP_HAS_ANIMATION_API)
+    unset(CMAKE_REQUIRED_LIBRARIES)
+    if(NOT WEBP_HAS_ANIMATION_API)
+        message(FATAL_ERROR "ImageIO requires libwebpdemux WebPAnimDecoder animation API")
+    endif()
     pkg_check_modules(SWSCALE REQUIRED IMPORTED_TARGET libswscale)
     find_package(Freetype REQUIRED)
     find_package(HarfBuzz REQUIRED)
@@ -525,7 +544,7 @@ if(IOS)
 elseif(APPLE)
     set(COMMON_INCLUDE_DIRS ${COMMON_INCLUDE_DIRS}
                             ${CMAKE_CURRENT_SOURCE_DIR}/external/FFmpeg
-                            ${CMAKE_CURRENT_SOURCE_DIR}/external/freeimage/FreeImage/Source
+                            ${CMAKE_CURRENT_SOURCE_DIR}/external/local_install/include
                             ${CMAKE_CURRENT_SOURCE_DIR}/external/freetype/include
                             ${CMAKE_CURRENT_SOURCE_DIR}/external/gettext/gettext-runtime/intl
                             ${CMAKE_CURRENT_SOURCE_DIR}/external/libgit2/include
@@ -538,7 +557,7 @@ elseif(WIN32)
                             ${CMAKE_CURRENT_SOURCE_DIR}/external/curl/include
                             ${CMAKE_CURRENT_SOURCE_DIR}/external/glew/include
                             ${CMAKE_CURRENT_SOURCE_DIR}/external/ffmpeg/include
-                            ${CMAKE_CURRENT_SOURCE_DIR}/external/FreeImage/Dist/x64
+                            ${CMAKE_CURRENT_SOURCE_DIR}/external/codecs/$<IF:$<CONFIG:Debug>,Debug,Release>/include
                             ${CMAKE_CURRENT_SOURCE_DIR}/external/freetype/include
                             ${CMAKE_CURRENT_SOURCE_DIR}/external/gettext/include
                             ${CMAKE_CURRENT_SOURCE_DIR}/external/harfbuzz/src
@@ -569,7 +588,6 @@ else()
     set(COMMON_INCLUDE_DIRS ${COMMON_INCLUDE_DIRS}
                             ${BLUEZ_INCLUDE_DIRS}
                             ${FFMPEG_INCLUDE_DIRS}
-                            ${FreeImage_INCLUDE_DIRS}
                             ${FREETYPE_INCLUDE_DIRS}
                             ${GIT2_INCLUDE_PATH}
                             ${HarfBuzz_INCLUDE_DIRS}
@@ -619,7 +637,13 @@ elseif(APPLE)
                          ${PROJECT_SOURCE_DIR}/libavutil.60.dylib
                          ${PROJECT_SOURCE_DIR}/libswresample.6.dylib
                          ${PROJECT_SOURCE_DIR}/libswscale.9.dylib
-                         ${PROJECT_SOURCE_DIR}/libfreeimage.a
+                         ${PROJECT_SOURCE_DIR}/external/local_install/lib/libwebpdemux.a
+                         ${PROJECT_SOURCE_DIR}/external/local_install/lib/libwebp.a
+                         ${PROJECT_SOURCE_DIR}/external/local_install/lib/libsharpyuv.a
+                         ${PROJECT_SOURCE_DIR}/external/local_install/lib/libpng16.a
+                         ${PROJECT_SOURCE_DIR}/libjpeg.62.dylib
+                         z
+                         nsgif
                          ${PROJECT_SOURCE_DIR}/libfreetype.6.dylib
                          ${PROJECT_SOURCE_DIR}/libgit2.1.9.dylib
                          ${PROJECT_SOURCE_DIR}/libharfbuzz.dylib
@@ -636,7 +660,13 @@ elseif(WIN32)
                             ${PROJECT_SOURCE_DIR}/avutil.lib
                             ${PROJECT_SOURCE_DIR}/swresample.lib
                             ${PROJECT_SOURCE_DIR}/swscale.lib
-                            ${PROJECT_SOURCE_DIR}/FreeImage.lib
+                            ${PROJECT_SOURCE_DIR}/external/codecs/$<IF:$<CONFIG:Debug>,Debug,Release>/lib/libwebpdemux.lib
+                            ${PROJECT_SOURCE_DIR}/external/codecs/$<IF:$<CONFIG:Debug>,Debug,Release>/lib/libwebp.lib
+                            ${PROJECT_SOURCE_DIR}/external/codecs/$<IF:$<CONFIG:Debug>,Debug,Release>/lib/libsharpyuv.lib
+                            ${PROJECT_SOURCE_DIR}/external/codecs/$<IF:$<CONFIG:Debug>,Debug,Release>/lib/libpng16_static$<$<CONFIG:Debug>:d>.lib
+                            ${PROJECT_SOURCE_DIR}/external/codecs/$<IF:$<CONFIG:Debug>,Debug,Release>/lib/jpeg-static.lib
+                            ${PROJECT_SOURCE_DIR}/external/codecs/$<IF:$<CONFIG:Debug>,Debug,Release>/lib/libzs$<$<CONFIG:Debug>:d>.lib
+                            nsgif
                             ${PROJECT_SOURCE_DIR}/git2.lib
                             ${PROJECT_SOURCE_DIR}/glew32.lib
                             ${PROJECT_SOURCE_DIR}/harfbuzz.lib
@@ -712,7 +742,6 @@ else()
     set(COMMON_LIBRARIES ${BLUEZ_LIBRARIES}
                          ${CURL_LIBRARIES}
                          ${FFMPEG_LIBRARIES}
-                         ${FreeImage_LIBRARIES}
                          ${FREETYPE_LIBRARIES}
                          ${GIT2_LIBRARY}
                          ${HarfBuzz_LIBRARIES}

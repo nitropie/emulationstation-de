@@ -312,7 +312,6 @@ if(WIN32)
                   ../avutil-60.dll
                   ../swresample-6.dll
                   ../swscale-9.dll
-                  ../FreeImage.dll
                   ../freetype.dll
                   ../git2.dll
                   ../glew32.dll

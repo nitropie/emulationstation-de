@@ -6,9 +6,9 @@ HOMEPAGE="https://es-de.org"
 COPYRIGHT="2024-2026 Northwestern Software AB"
 LICENSE="MIT"
 REVISION="1"
-srcGitRev="50e4b600ae533d772bae3ff880d11a09b05dbe84"
-SOURCE_URI="https://gitlab.com/es-de/emulationstation-de/-/archive/$srcGitRev/emulationstation-de-$srcGitRev.tar.gz"
-CHECKSUM_SHA256="75e345a9ee51b5906322e3a24ead70def1b5a03a0c0bfbe01ba2f5768845081f"
+srcGitRev="851f7223394d91cb5bd1d0c7ce3ffd16f468e02a"
+SOURCE_URI="https://github.com/nitropie/emulationstation-de/archive/$srcGitRev.tar.gz"
+CHECKSUM_SHA256="4a69328e8c206c7f5715babea77021921eb70aa2548dbc260bde825900ca40dd"
 SOURCE_FILENAME="emulationstation-de-$portVersion-$srcGitRev.tar.gz"
 SOURCE_DIR="emulationstation-de-$srcGitRev"
 ADDITIONAL_FILES="es-de.rdef.in"
@@ -28,7 +28,6 @@ REQUIRES="
 	lib:libavformat$secondaryArchSuffix
 	lib:libavutil$secondaryArchSuffix
 	lib:libcurl$secondaryArchSuffix
-	lib:libfreeimage$secondaryArchSuffix
 	lib:libjpeg$secondaryArchSuffix
 	libjpeg_turbo$secondaryArchSuffix
 	libpng16$secondaryArchSuffix
@@ -54,7 +53,6 @@ BUILD_REQUIRES="
 	devel:libavformat$secondaryArchSuffix >= 60
 	devel:libavutil$secondaryArchSuffix >= 58
 	devel:libcurl$secondaryArchSuffix
-	devel:libfreeimage$secondaryArchSuffix
 	devel:libjpeg$secondaryArchSuffix
 	libjpeg_turbo${secondaryArchSuffix}_devel
 	libpng16${secondaryArchSuffix}_devel

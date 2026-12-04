@@ -13,9 +13,11 @@
   "launch": [
     "first-login-passcode.txt"
   ],
-  "exitStatus": 42,
+  "exitStatus": 0,
   "request": {
-    "expect": "bytes",
-    "golden": "session-request-set-passcode.golden.json"
+    "expect": "absent"
+  },
+  "daemonRequest": {
+    "golden": "session-request-set-passcode-rpc.golden.json"
   }
 }

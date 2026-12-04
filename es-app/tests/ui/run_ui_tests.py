@@ -16,12 +16,15 @@ import json
 import os
 import re
 import select
+import socket
 import shutil
 import sqlite3
 import stat
 import struct
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 import urllib.parse
 import xml.etree.ElementTree as ET
@@ -1718,6 +1721,77 @@ def check_request(run_dir, fixture_root, request, nonce):
     return {"expect": "bytes", "bytes": normalized}
 
 
+def start_daemon_server(path):
+    """A one-shot nitropied stand-in for a non-supervised launch that performs a live action.
+
+    It accepts one framed request, records the body for the golden and replies ok with an empty
+    result. The UI test driver never talks to it; only the frontend client does.
+    """
+    captured = {}
+    ready = threading.Event()
+
+    def recv_exact(connection, count):
+        data = b""
+        while len(data) < count:
+            chunk = connection.recv(count - len(data))
+            if not chunk:
+                raise RuntimeError("the client closed before the frame was complete")
+            data += chunk
+        return data
+
+    def serve():
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        server.bind(path)
+        server.listen(1)
+        ready.set()
+        connection, _ = server.accept()
+        try:
+            header = recv_exact(connection, 4)
+            body = recv_exact(connection, int.from_bytes(header, "big"))
+            captured["body"] = body
+            request = json.loads(body)
+            response = {
+                "schema": "nitropie.rpc-response",
+                "version": 1,
+                "requestId": request["requestId"],
+                "status": "ok",
+                "result": {},
+            }
+            data = json.dumps(response, separators=(",", ":")).encode()
+            connection.sendall(len(data).to_bytes(4, "big") + data)
+        finally:
+            connection.close()
+            server.close()
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    if not ready.wait(5):
+        fail("the fake daemon did not start")
+    return {"path": path, "thread": thread, "captured": captured}
+
+
+def check_daemon_request(server, golden_path, nonce):
+    server["thread"].join(10)
+    body = server["captured"].get("body")
+    if body is None:
+        fail("the frontend did not send a request to the session daemon")
+    text = body.decode("utf-8", "replace")
+    nonce_field = f'"sessionNonce":"{nonce}"'
+    if text.count(nonce_field) != 1:
+        fail("the daemon request does not carry the run's session nonce exactly once")
+    if len(REQUEST_ID_RE.findall(text)) != 1:
+        fail("the daemon request does not carry exactly one 32-hex requestId")
+    normalized = text.replace(nonce_field, '"sessionNonce":"<nonce>"')
+    normalized = REQUEST_ID_RE.sub('"requestId":"<requestId>"', normalized)
+    with open(golden_path, "rb") as handle:
+        expected = handle.read().decode("utf-8", "replace")
+    if normalized != expected:
+        print(normalized)
+        fail(f"the daemon request does not match {golden_path} with only the requestId and "
+             "nonce substituted")
+    return normalized
+
+
 def stage_switch(fixture_root, run_dir, profile, switch):
     """Stages a two-profile profile-mode run with the session switch environment.
 
@@ -2031,6 +2105,8 @@ import signal
 import sqlite3
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 import urllib.parse
 
@@ -4080,6 +4156,11 @@ def main():
                     scenarios.insert(0, baseline["scenario"])
 
     os.makedirs(args.work_dir, exist_ok=True)
+    # A Unix socket path is limited to ~104 bytes. The build-tree work directory
+    # is longer than that for several names, so keep every run under a short
+    # per-process root; the tests only read their own run_dir.
+    short_work = os.path.join(tempfile.gettempdir(), f"esde-ui-{os.getpid()}")
+    os.makedirs(short_work, exist_ok=True)
     if args.jobs > 1 and args.scenario is None and len(scenarios) > 1:
         run_parallel(args, scenarios)
         return
@@ -4152,7 +4233,7 @@ def main():
 
         observed = []
         for index in range(runs):
-            run_dir = os.path.join(args.work_dir, f"{name}-run-{index}")
+            run_dir = os.path.join(short_work, str(index))
             remove_tree(run_dir)
 
             global CURRENT_RUN_DIR
@@ -4268,6 +4349,19 @@ def main():
                     expected_shutdown = expectations.get("shutdownCommand", "none")
                     if expected_shutdown not in ("none", "poweroff", "reboot"):
                         fail(f"{name}: shutdownCommand must be none, poweroff or reboot")
+                    daemon_server = None
+                    daemon_request = expectations.get("daemonRequest")
+                    if daemon_request is not None:
+                        if set(daemon_request) != {"golden"}:
+                            fail(f"{name}: daemonRequest must be an object with only golden")
+                        socket_path = os.path.join(
+                            "/tmp", f"esde-daemon-{os.getpid()}-{index}.sock")
+                        try:
+                            os.unlink(socket_path)
+                        except FileNotFoundError:
+                            pass
+                        daemon_server = start_daemon_server(socket_path)
+                        env["NITROPIE_DAEMON_SOCKET"] = socket_path
                     for script_name in script_names:
                         script = os.path.join(args.scenarios, script_name)
                         if not os.path.isfile(script):
@@ -4279,6 +4373,15 @@ def main():
                                                expectations.get("sceneTextMasks", {}),
                                                name)
                         launch_captures.append(captures)
+                        if daemon_server is not None:
+                            check_daemon_request(
+                                daemon_server,
+                                os.path.join(fixture_root, daemon_request["golden"]), nonce)
+                            try:
+                                os.unlink(daemon_server["path"])
+                            except FileNotFoundError:
+                                pass
+                            daemon_server = None
                         if expected_shutdown == "none":
                             if shutdown_commands:
                                 fail(f"{name}: unexpected shutdown command "

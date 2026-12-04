@@ -12,4 +12,5 @@ text "1122343465"
 wait-frames 3
 key return down
 key return up
+capture action-11111111-1111-4111-8111-111111111111-1
 quit

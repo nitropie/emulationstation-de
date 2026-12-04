@@ -198,27 +198,71 @@ mkdir build
 cd ..
 
 echo:
-echo Setting up FreeImage
+echo Setting up direct image codecs
 
-if exist FreeImage\ (
-  rmdir /S /Q FreeImage
+if exist codec_downloads\ rmdir /S /Q codec_downloads
+if exist codecs\ rmdir /S /Q codecs
+mkdir codec_downloads
+if exist zlib\ rmdir /S /Q zlib
+mkdir codec_downloads\zlib
+curl -fL -o codec_downloads\zlib\source.tar.gz https://zlib.net/zlib-1.4.tar.gz
+if errorlevel 1 exit /b 1
+powershell -NoProfile -Command "if ((Get-FileHash 'codec_downloads\zlib\source.tar.gz' -Algorithm SHA256).Hash -ne '02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584') { exit 1 }"
+if errorlevel 1 exit /b 1
+mkdir zlib
+tar -xzf codec_downloads\zlib\source.tar.gz -C zlib --strip-components=1
+if errorlevel 1 exit /b 1
+if exist libpng\ rmdir /S /Q libpng
+mkdir codec_downloads\libpng
+curl -fL -o codec_downloads\libpng\source.tar.gz https://download.sourceforge.net/libpng/libpng-1.6.59.tar.gz
+if errorlevel 1 exit /b 1
+powershell -NoProfile -Command "if ((Get-FileHash 'codec_downloads\libpng\source.tar.gz' -Algorithm SHA256).Hash -ne '86a3e4b501f7f50e392c4e456ea158893e9a595b1c63eb88c7bb9f6cf8772dad') { exit 1 }"
+if errorlevel 1 exit /b 1
+mkdir libpng
+tar -xzf codec_downloads\libpng\source.tar.gz -C libpng --strip-components=1
+if errorlevel 1 exit /b 1
+if exist libjpeg-turbo\ rmdir /S /Q libjpeg-turbo
+mkdir codec_downloads\libjpeg-turbo
+curl -fL -o codec_downloads\libjpeg-turbo\source.tar.gz https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.1.4.1/libjpeg-turbo-3.1.4.1.tar.gz
+if errorlevel 1 exit /b 1
+powershell -NoProfile -Command "if ((Get-FileHash 'codec_downloads\libjpeg-turbo\source.tar.gz' -Algorithm SHA256).Hash -ne 'ecae8008e2cc9ade2f2c1bb9d5e6d4fb73e7c433866a056bd82980741571a022') { exit 1 }"
+if errorlevel 1 exit /b 1
+mkdir libjpeg-turbo
+tar -xzf codec_downloads\libjpeg-turbo\source.tar.gz -C libjpeg-turbo --strip-components=1
+if errorlevel 1 exit /b 1
+if exist libwebp\ rmdir /S /Q libwebp
+mkdir codec_downloads\libwebp
+curl -fL -o codec_downloads\libwebp\source.tar.gz https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz
+if errorlevel 1 exit /b 1
+powershell -NoProfile -Command "if ((Get-FileHash 'codec_downloads\libwebp\source.tar.gz' -Algorithm SHA256).Hash -ne 'e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564') { exit 1 }"
+if errorlevel 1 exit /b 1
+mkdir libwebp
+tar -xzf codec_downloads\libwebp\source.tar.gz -C libwebp --strip-components=1
+if errorlevel 1 exit /b 1
+
+:: Build both configurations with the same MSVC runtime selection as the application.
+for %%C in (Debug Release) do (
+  cmake -G "NMake Makefiles" -S zlib -B zlib\build-%%C -DCMAKE_BUILD_TYPE=%%C -DZLIB_BUILD_SHARED=OFF -DZLIB_BUILD_TESTING=OFF "-DCMAKE_INSTALL_PREFIX=%CD%\codecs\%%C"
+  if errorlevel 1 exit /b 1
+  cmake --build zlib\build-%%C --target install
+  if errorlevel 1 exit /b 1
+  if "%%C"=="Debug" (
+    cmake -G "NMake Makefiles" -S libpng -B libpng\build-%%C -DCMAKE_BUILD_TYPE=%%C -DPNG_SHARED=OFF -DPNG_TESTS=OFF -DPNG_TOOLS=OFF "-DZLIB_INCLUDE_DIR=%CD%\codecs\%%C\include" "-DZLIB_LIBRARY=%CD%\codecs\%%C\lib\libzsd.lib" "-DCMAKE_INSTALL_PREFIX=%CD%\codecs\%%C"
+  ) else (
+    cmake -G "NMake Makefiles" -S libpng -B libpng\build-%%C -DCMAKE_BUILD_TYPE=%%C -DPNG_SHARED=OFF -DPNG_TESTS=OFF -DPNG_TOOLS=OFF "-DZLIB_INCLUDE_DIR=%CD%\codecs\%%C\include" "-DZLIB_LIBRARY=%CD%\codecs\%%C\lib\libzs.lib" "-DCMAKE_INSTALL_PREFIX=%CD%\codecs\%%C"
+  )
+  if errorlevel 1 exit /b 1
+  cmake --build libpng\build-%%C --target install
+  if errorlevel 1 exit /b 1
+  cmake -G "NMake Makefiles" -S libjpeg-turbo -B libjpeg-turbo\build-%%C -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_BUILD_TYPE=%%C -DENABLE_SHARED=OFF -DWITH_TURBOJPEG=OFF -DWITH_SIMD=OFF -DWITH_CRT_DLL=ON "-DCMAKE_INSTALL_PREFIX=%CD%\codecs\%%C"
+  if errorlevel 1 exit /b 1
+  cmake --build libjpeg-turbo\build-%%C --target install
+  if errorlevel 1 exit /b 1
+  cmake -G "NMake Makefiles" -S libwebp -B libwebp\build-%%C -DCMAKE_BUILD_TYPE=%%C -DBUILD_SHARED_LIBS=OFF -DWEBP_BUILD_ANIM_UTILS=OFF -DWEBP_BUILD_CWEBP=OFF -DWEBP_BUILD_DWEBP=OFF -DWEBP_BUILD_GIF2WEBP=OFF -DWEBP_BUILD_IMG2WEBP=OFF -DWEBP_BUILD_VWEBP=OFF -DWEBP_BUILD_WEBPINFO=OFF -DWEBP_BUILD_WEBPMUX=OFF -DWEBP_BUILD_EXTRAS=OFF "-DCMAKE_INSTALL_PREFIX=%CD%\codecs\%%C"
+  if errorlevel 1 exit /b 1
+  cmake --build libwebp\build-%%C --target install
+  if errorlevel 1 exit /b 1
 )
-
-if exist FreeImage3180Win32Win64.zip (
-  del FreeImage3180Win32Win64.zip
-)
-
-curl -LO https://downloads.sourceforge.net/project/freeimage/Binary%%20Distribution/3.18.0/FreeImage3180Win32Win64.zip
-7z x FreeImage3180Win32Win64.zip
-
-if not exist FreeImage\ (
-  echo FreeImage directory is missing, aborting.
-  cd ..
-  goto end
-)
-
-copy /Y FreeImage\Dist\x64\FreeImage.dll ..
-copy /Y FreeImage\Dist\x64\FreeImage.lib ..
 
 echo:
 echo Setting up libgit2

@@ -64,6 +64,13 @@ void Screensaver::startScreensaver(bool generateMediaList)
         mScreensaverType != "slideshow" && mScreensaverType != "video") {
         mScreensaverType = "dim";
     }
+    // The chooser and the onboarding wizard run with no game systems loaded. There is no
+    // media list to build, so a slideshow or video setting falls back to the dim screensaver
+    // instead of a black screen or an empty fallback.
+    if (SystemData::sSystemVector.empty() &&
+        (mScreensaverType == "slideshow" || mScreensaverType == "video")) {
+        mScreensaverType = "dim";
+    }
     std::string path;
     mScreensaverActive = true;
     mHasMediaFiles = false;

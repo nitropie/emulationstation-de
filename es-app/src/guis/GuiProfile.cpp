@@ -11,7 +11,9 @@
 #include "guis/GuiHistory.h"
 
 #include "Window.h"
+#include "Settings.h"
 #include "guis/GuiTextEditKeyboardPopup.h"
+#include "guis/GuiTextEditPopup.h"
 #include "profiles/ProfileLayout.h"
 #include "profiles/ProfileMode.h"
 #include "profiles/SessionAction.h"
@@ -263,9 +265,13 @@ void GuiProfile::openNameEditor()
     if (mReadOnly || metadata == nullptr)
         return;
 
-    mWindow->pushGui(new GuiTextEditKeyboardPopup(
-        0.5f, _("PROFILE NAME"), metadata->displayName(),
-        [this](const std::string& value) { applyName(value); }, false));
+    auto ok = [this](const std::string& value) { applyName(value); };
+    if (Settings::getInstance()->getBool("VirtualKeyboard"))
+        mWindow->pushGui(new GuiTextEditKeyboardPopup(
+            0.0f, _("PROFILE NAME"), metadata->displayName(), ok, false));
+    else
+        mWindow->pushGui(
+            new GuiTextEditPopup(_("PROFILE NAME"), metadata->displayName(), ok, false));
 }
 
 void GuiProfile::applyName(const std::string& value)

@@ -561,7 +561,8 @@ void Window::render()
         bool renderBottom {true};
         if (mRenderMediaViewer || mRenderPDFViewer)
             renderBottom = false;
-        else if (mRenderScreensaver && mScreensaver->isFallbackScreensaver())
+        else if (mRenderScreensaver && mScreensaver != nullptr &&
+                 mScreensaver->isFallbackScreensaver())
             renderBottom = true;
         else if (mRenderScreensaver &&
                  Settings::getInstance()->getString("ScreensaverType") == "video")
@@ -741,7 +742,8 @@ void Window::render()
         // the screensaver in the background when running a game.
         else if (mGameLaunchedState)
             mTimeSinceLastInput = 0;
-        else if (!isProcessing() && !mScreensaver->isScreensaverActive())
+        else if (!isProcessing() && mScreensaver != nullptr &&
+                 !mScreensaver->isScreensaverActive())
             startScreensaver(true);
     }
 

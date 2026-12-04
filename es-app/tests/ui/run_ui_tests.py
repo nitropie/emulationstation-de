@@ -8,6 +8,7 @@
 #  results. See README.md in this directory.
 
 import argparse
+import atexit
 import base64
 import binascii
 import fcntl
@@ -860,15 +861,18 @@ def remove_tree(path):
     shutil.rmtree(path)
 
 
-def preserve_failure_tree(work_dir, name):
-    """Moves a failed worker's run tree aside before any later invocation can delete it.
+def preserve_failure_tree(work_dir, name, temp_root=None):
+    """Moves a failed worker's run tree and short temp root aside before anything deletes them.
 
     A monitor log that lost the post-exit race is the primary evidence of the failure; keeping the
-    whole tree also preserves supervisor stderr, ledgers and scene captures. Nothing is retried or
-    resubmitted here.
+    whole tree also preserves supervisor stderr, ledgers and scene captures. Since the run
+    directories live under a short per-process temp root, that root is the only place the scene
+    captures and staged fixture trees survive, so a failure moves it under `run/` in the same
+    preserved tree. Nothing is retried or resubmitted here.
     """
     source = os.path.join(work_dir, "parallel", name)
-    if not os.path.exists(source):
+    has_temp_root = temp_root is not None and os.path.exists(temp_root)
+    if not os.path.exists(source) and not has_temp_root:
         return
     root = os.path.join(work_dir, "failures")
     os.makedirs(root, exist_ok=True)
@@ -878,8 +882,25 @@ def preserve_failure_tree(work_dir, name):
     while os.path.exists(target):
         target = os.path.join(root, f"{stamp}-{name}-{suffix}")
         suffix += 1
-    shutil.move(source, target)
+    os.makedirs(target)
+    if has_temp_root:
+        shutil.move(temp_root, os.path.join(target, "run"))
+    if os.path.exists(source):
+        shutil.move(source, os.path.join(target, "worker"))
     print(f"[ui-runner] kept failed scenario tree {target}")
+
+
+def finish_temp_root(short_work, ok, owned, work_dir, name):
+    """Ends one process's short temp root.
+
+    Success deletes it. A failure preserves it in the work directory's failure tree, but only
+    when this process owns the root: a parallel worker's root belongs to its parent, which moves
+    the run directories itself.
+    """
+    if ok:
+        remove_tree(short_work)
+    elif owned:
+        preserve_failure_tree(work_dir, name, short_work)
 
 
 # The nine names modules/home/es-de/default.nix keeps out of the settings seed.
@@ -907,6 +928,7 @@ SETTING_DEFAULTS = {
     "CollectionSystemsAuto": ("string", ""),
     "CollectionSystemsCustom": ("string", ""),
     "MaxPlayTimeTracking": ("int", "8"),
+    "InputDeviceNotifications": ("bool", "true"),
     "LaunchScreenDuration": ("string", "normal"),
     "EnableMenuKidMode": ("bool", "false"),
     "ThemeColorScheme": ("string", ""),
@@ -1348,7 +1370,7 @@ def stage_chooser(fixture_root, run_dir, chooser, nonce):
     settings = chooser.get("settings", {})
     if settings:
         if not isinstance(settings, dict):
-            fail("chooser.settings must be an object of boolean settings")
+            fail("chooser.settings must be an object of boolean or integer settings")
         settings_dir = os.path.join(home, "ES-DE", "settings")
         os.makedirs(settings_dir, exist_ok=True)
         with open(os.path.join(settings_dir, "es_settings.xml"), "w", encoding="utf-8") as handle:
@@ -1356,9 +1378,12 @@ def stage_chooser(fixture_root, run_dir, chooser, nonce):
             for name, value in sorted(settings.items()):
                 if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9]+", name):
                     fail(f"chooser.settings has an invalid name {name!r}")
-                if not isinstance(value, bool):
-                    fail(f"chooser.settings[{name!r}] must be a boolean")
-                handle.write(f'    <bool name="{name}" value="{str(value).lower()}" />\n')
+                if isinstance(value, bool):
+                    handle.write(f'    <bool name="{name}" value="{str(value).lower()}" />\n')
+                elif isinstance(value, int):
+                    handle.write(f'    <int name="{name}" value="{value}" />\n')
+                else:
+                    fail(f"chooser.settings[{name!r}] must be a boolean or an integer")
             handle.write("</settings>\n")
 
     manifest_path = stage_avatar_manifest(fixture_root, profiles_root)
@@ -4000,12 +4025,16 @@ def check_gamelist(gamelist, expected):
             for path, game in games.items() if path in expected}
 
 
-def run_worker(args, name):
+def run_worker(args, name, index):
     """Runs one scenario in its own process so independent scenarios can overlap.
 
     Each worker keeps the normal single-scenario path, including the sceneBaseline dependency
-    resolution, and writes its run directories below the parallel work directory.
+    resolution, and writes its run directories below the parallel work directory. The short temp
+    root is owned by this parent: a successful worker removes it, and a failed one has it moved
+    into the preserved failure tree before the next invocation can reuse the path.
     """
+    worker_root = os.path.join(tempfile.gettempdir(), f"esde-ui-{os.getpid()}-{index}")
+    remove_tree(worker_root)
     command = [
         sys.executable, os.path.abspath(__file__),
         "--binary", args.binary,
@@ -4015,14 +4044,19 @@ def run_worker(args, name):
         "--scenario", name,
         "--timeout", str(args.timeout),
         "--jobs", "1",
+        "--temp-root", worker_root,
     ]
+    if args.capture_dir:
+        command += ["--capture-dir", args.capture_dir]
     if args.wifi_server:
         command += ["--wifi-server", args.wifi_server]
     if args.supervisor:
         command += ["--supervisor", args.supervisor]
     completed = subprocess.run(command, capture_output=True, text=True)
     if completed.returncode != 0:
-        preserve_failure_tree(args.work_dir, name)
+        preserve_failure_tree(args.work_dir, name, worker_root)
+    else:
+        remove_tree(worker_root)
     if completed.stdout:
         sys.stdout.write(completed.stdout)
     if completed.stderr:
@@ -4100,13 +4134,14 @@ def run_parallel(args, scenarios):
 
     # The baseline runs first so a broken base fails fast and the sample directory is warm.
     for name in [n for n in ordered if n == "chooser-boot"]:
-        code, output = run_worker(args, name)
+        code, output = run_worker(args, name, 0)
         collect(name, code, output)
 
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        futures = {pool.submit(run_worker, args, name): name for name in parallel}
+        futures = {pool.submit(run_worker, args, name, index): name
+                   for index, name in enumerate(parallel, start=1)}
         for future in as_completed(futures):
             name = futures[future]
             code, output = future.result()
@@ -4114,8 +4149,8 @@ def run_parallel(args, scenarios):
 
     # Wi-Fi scenarios own the shared session-bus name, and the es-core WifiManager tests in the
     # same ctest invocation can own it for their first ~30 s. Run them one at a time, last.
-    for name in sequential:
-        code, output = run_worker(args, name)
+    for offset, name in enumerate(sequential, start=len(parallel) + 1):
+        code, output = run_worker(args, name, offset)
         collect(name, code, output)
 
     with open(os.path.join(args.work_dir, "results.json"), "w", encoding="utf-8") as handle:
@@ -4148,6 +4183,11 @@ def main():
     # Bounded parallel execution for independent scenarios. Wi-Fi scenarios always run
     # sequentially because they own the shared session D-Bus name.
     parser.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1))
+    # Opt-in PNG dump. Each scenario gets <capture-dir>/<scenario>/<NAME>.png from the frontend;
+    # the write happens only when this option is given, so ordinary runs are unaffected.
+    parser.add_argument("--capture-dir")
+    # Used by run_worker to hand a child the short root its parent will clean up or preserve.
+    parser.add_argument("--temp-root", help=argparse.SUPPRESS)
     args = parser.parse_args()
 
     if not os.access(args.binary, os.X_OK):
@@ -4171,14 +4211,30 @@ def main():
                     scenarios.insert(0, baseline["scenario"])
 
     os.makedirs(args.work_dir, exist_ok=True)
-    # A Unix socket path is limited to ~104 bytes. The build-tree work directory
-    # is longer than that for several names, so keep every run under a short
-    # per-process root; the tests only read their own run_dir.
-    short_work = os.path.join(tempfile.gettempdir(), f"esde-ui-{os.getpid()}")
-    os.makedirs(short_work, exist_ok=True)
     if args.jobs > 1 and args.scenario is None and len(scenarios) > 1:
         run_parallel(args, scenarios)
         return
+    # A Unix socket path is limited to ~104 bytes. The build-tree work directory
+    # is longer than that for several names, so keep every run under a short
+    # per-process root; the tests only read their own run_dir. A parallel worker
+    # receives the root it must use from its parent.
+    short_work = args.temp_root or os.path.join(tempfile.gettempdir(), f"esde-ui-{os.getpid()}")
+    os.makedirs(short_work, exist_ok=True)
+    capture_root = os.path.abspath(args.capture_dir) if args.capture_dir else None
+    if capture_root is not None and (capture_root == short_work or
+                                     capture_root.startswith(short_work + os.sep)):
+        fail("--capture-dir must not be inside the runner temp root")
+    # `fail()` exits the process, so an end-of-function cleanup would be skipped. This hook
+    # runs on every exit: a successful process removes its temp root, a direct run preserves it
+    # in the failure tree, and a worker's root is left to its parent, which preserves it.
+    finished = {"ok": False}
+
+    def finish_temp_root_hook():
+        finish_temp_root(short_work, finished["ok"], args.temp_root is None, args.work_dir,
+                         args.scenario or "suite")
+
+    atexit.register(finish_temp_root_hook)
+
     results = {}
     scenes = {}
 
@@ -4289,6 +4345,11 @@ def main():
                 env = base_environment(home, appdata, run_dir)
             env.update(extra_env)
 
+            # Only the first determinism run writes PNGs: the second only proves the same
+            # frames, so a second set would overwrite the reference set with identical bytes.
+            if args.capture_dir and index == 0:
+                env["ES_DE_UI_TEST_CAPTURE_DIR"] = os.path.join(args.capture_dir, name)
+
             passcode = expectations.get("passcode")
             if passcode is not None:
                 if not isinstance(passcode, dict) or set(passcode) != {"hash"}:
@@ -4370,7 +4431,8 @@ def main():
                         if set(daemon_request) != {"golden"}:
                             fail(f"{name}: daemonRequest must be an object with only golden")
                         socket_path = os.path.join(
-                            "/tmp", f"esde-daemon-{os.getpid()}-{index}.sock")
+                            tempfile.gettempdir(),
+                            f"esde-daemon-{os.getpid()}-{index}.sock")
                         try:
                             os.unlink(socket_path)
                         except FileNotFoundError:
@@ -4610,6 +4672,7 @@ def main():
 
     with open(os.path.join(args.work_dir, "results.json"), "w", encoding="utf-8") as handle:
         json.dump(results, handle, indent=2, sort_keys=True)
+    finished["ok"] = True
 
 
 if __name__ == "__main__":

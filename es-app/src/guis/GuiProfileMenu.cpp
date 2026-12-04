@@ -16,6 +16,7 @@
 #include "guis/GuiProfile.h"
 #include "guis/GuiProfileSecurity.h"
 #include "profiles/HistoryRefresh.h"
+#include "profiles/HistoryRefreshApply.h"
 #include "profiles/ProfileMode.h"
 #include "profiles/ProfileRbac.h"
 #include "profiles/SessionAction.h"
@@ -47,6 +48,11 @@ GuiProfileMenu::GuiProfileMenu()
     : GuiSettings(_("PROFILE"))
     , mWindow {Window::getInstance()}
 {
+    // GuiSettings::save() applies carried needs-flags only when at least one save function is
+    // registered. This menu writes nothing itself, so the reset's reload has to reach the close
+    // handler through a no-op; the same mechanic GuiHistory uses.
+    addSaveFunc([] {});
+
     const ProfileRbac::State rbac {ProfileRbac::current()};
 
     addActionRow(*this, _("NAME AND AVATAR"), [this] { mWindow->pushGui(new GuiProfile()); },
@@ -131,6 +137,10 @@ void GuiProfileMenu::resetToSeedConfirmed()
     refresh.reloadAll = []() { ViewController::getInstance()->reloadAll(); };
     refresh.invalidateBackground = []() { Window::getInstance()->invalidateCachedBackground(); };
     ProfileHistory::applyDirectEffects(refresh, effects);
+    // The direct effects cover the theme transitions, menu colours and the reload; the flags
+    // cover the theme's reload/navigation bits, which would otherwise be dropped and leave the
+    // old theme on screen until the settings menu is reopened.
+    ProfileHistory::applyScreenFlags(*this, effects);
 
     mWindow->pushGui(new GuiMsgBox(_("RESET TO DEVICE DEFAULTS")));
 }

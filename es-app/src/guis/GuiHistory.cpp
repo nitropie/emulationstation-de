@@ -18,6 +18,7 @@
 #include "components/OptionListComponent.h"
 #include "guis/GuiMsgBox.h"
 #include "guis/GuiTextEditKeyboardPopup.h"
+#include "profiles/HistoryRefreshApply.h"
 #include "profiles/ProfileMode.h"
 #include "profiles/ProfileStateSqliteStore.h"
 #include "utils/LocalizationUtil.h"
@@ -37,45 +38,6 @@ namespace
         char buffer[8];
         std::snprintf(buffer, sizeof(buffer), "%02d", value);
         return buffer;
-    }
-
-    // The needs-flags a restore produced must live on the screen that survives the reopen: this
-    // instance is destroyed, and GuiSettings applies the flags only from the screen it closes.
-    void applyScreenFlags(GuiSettings& screen, const ProfileHistory::Effects& effects)
-    {
-        ProfileHistory::ScreenFlags flags;
-        ProfileHistory::applyFlags(effects.flags, flags);
-        if (flags.reloading)
-            screen.setNeedsReloading();
-        if (flags.sorting)
-            screen.setNeedsSorting();
-        if (flags.sortingCollections)
-            screen.setNeedsSortingCollections();
-        if (flags.collectionsUpdate)
-            screen.setNeedsCollectionsUpdate();
-        if (flags.resetFilters)
-            screen.setNeedsResetFilters();
-        if (flags.goToStart)
-            screen.setNeedsGoToStart();
-        if (flags.rescanROMDirectory)
-            screen.setNeedsRescanROMDirectory();
-        if (flags.updateStatusComponents)
-            screen.setNeedsUpdateStatusComponents();
-        if (flags.clearHelpPromptsImageCache)
-            screen.setNeedsClearHelpPromptsImageCache();
-        if (flags.goToSystem || flags.goToGroupedCollections) {
-            // Both flags read mGoToSystem on close; a null target is not safe.
-            SystemData* current {ViewController::getInstance()->getState().getSystem()};
-            SystemData* target {ProfileHistory::goToSystemTarget(current, SystemData::sSystemVector)};
-            if (target != nullptr) {
-                screen.setNeedsGoToSystem(target);
-                if (flags.goToGroupedCollections)
-                    screen.setNeedsGoToGroupedCollections();
-            }
-            else {
-                LOG(LogWarning) << "GuiHistory: no system for the go-to-system flag; dropped";
-            }
-        }
     }
 
     // The history stores the record path relative to the system's root; FileData paths are
@@ -302,7 +264,7 @@ void GuiSettingsHistory::label(sqlite3_int64 revId)
         return;
     }
     mWindow->pushGui(new GuiTextEditKeyboardPopup(
-        0.5f, _("LABEL"), record->label,
+        0.0f, _("LABEL"), record->label,
         [this, revId, pinned = record->pinned](const std::string& value) {
             std::string labelError;
             RevisionStore* store {ProfileMode::revisions()};
@@ -777,7 +739,7 @@ void GuiConfigurationHistory::label(const RevisionRecord& record)
         return;
     }
     mWindow->pushGui(new GuiTextEditKeyboardPopup(
-        0.5f, _("LABEL"), record.label,
+        0.0f, _("LABEL"), record.label,
         [this, record](const std::string& value) {
             std::string labelError;
             RevisionStore* store {ProfileMode::revisions()};

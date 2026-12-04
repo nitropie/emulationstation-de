@@ -10,6 +10,7 @@
 
 #include "FileData.h"
 #include "GuiComponent.h"
+#include "UiTestCapture.h"
 #include "UiTestScript.h"
 #include "Window.h"
 #include "guis/GuiPasscodePrompt.h"
@@ -33,7 +34,9 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -151,7 +154,7 @@ namespace
         return false;
     }
 
-    void printScene(const std::string& name)
+    bool printScene(const std::string& name)
     {
         const int width {static_cast<int>(Renderer::getScreenWidth())};
         const int height {static_cast<int>(Renderer::getScreenHeight())};
@@ -174,6 +177,25 @@ namespace
         std::printf("[ui-test] capture %s text-count %zu\n", name.c_str(), text.size());
         for (const std::string& line : text)
             std::printf("[ui-test] capture %s text %s\n", name.c_str(), line.c_str());
+
+        // Opt-in: with ES_DE_UI_TEST_CAPTURE_DIR unset this block does nothing and
+        // the output above is unchanged. The name is a scenario constant, so a
+        // later capture with the same name in one run overwrites the earlier file.
+        const char* captureDir {getenv("ES_DE_UI_TEST_CAPTURE_DIR")};
+        if (captureDir != nullptr && *captureDir != '\0') {
+            const std::filesystem::path target {
+                std::filesystem::path {captureDir} / (UiTestCapture::sanitizeName(name) + ".png")};
+            const bool existed {std::filesystem::exists(target)};
+            std::string error;
+            if (!UiTestCapture::writePng(target.string(), pixels.data(), width, height, error)) {
+                std::printf("[ui-test] FAIL could not write the capture %s: %s\n",
+                            target.string().c_str(), error.c_str());
+                return false;
+            }
+            std::printf("[ui-test] capture %s png %s%s\n", name.c_str(), target.string().c_str(),
+                        existed ? " (overwrote)" : "");
+        }
+        return true;
     }
 
     bool pushKey(const std::string& name, const bool down)
@@ -519,7 +541,10 @@ void UiTest::frame()
                 break;
             }
             case Verb::capture: {
-                printScene(step.text);
+                if (!printScene(step.text)) {
+                    fail(step, "could not write the capture \"" + step.text + "\"");
+                    return;
+                }
                 ++sIndex;
                 break;
             }

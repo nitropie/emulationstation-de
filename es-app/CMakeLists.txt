@@ -27,6 +27,7 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/SystemData.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/UIModeController.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/UiTestDriver.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/UiTestCapture.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/UiTestScript.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/VolumeControl.h
 
@@ -91,6 +92,7 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileStateSqliteStore.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileStateStore.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/HistoryRefresh.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/HistoryRefreshApply.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileLayout.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSwitch.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSwitchUi.h
@@ -117,6 +119,7 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/SystemData.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/UIModeController.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/UiTestDriver.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/UiTestCapture.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/UiTestScript.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/VolumeControl.cpp
 
@@ -574,7 +577,8 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/SessionActionTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileChooserModelTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileChooserControllerTests.cpp
-                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/UiTestScriptTests.cpp)
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/UiTestScriptTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/UiTestCaptureTests.cpp)
     target_include_directories(es-app-tests PRIVATE
                                ${CMAKE_CURRENT_SOURCE_DIR}/src
                                ${CMAKE_CURRENT_SOURCE_DIR}/tests
@@ -618,6 +622,11 @@ if(BUILD_TESTS)
                          --work-dir ${CMAKE_CURRENT_BINARY_DIR}/ui-tests
                          ${UI_TEST_WIFI_ARGS})
         set_tests_properties(es-ui-tests PROPERTIES TIMEOUT 600)
+        # No frontend or display: only the runner's temp-root cleanup and preservation helpers.
+        add_test(NAME es-ui-runner-check
+                 COMMAND ${PYTHON3_EXECUTABLE}
+                         ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/runner_temp_root_check.py)
+        set_tests_properties(es-ui-runner-check PROPERTIES TIMEOUT 60)
     endif()
 endif()
 

@@ -1153,7 +1153,9 @@ int main(int argc, char* argv[])
 
     renderer = Renderer::getInstance();
     window = Window::getInstance();
-
+    // Declared before the chooser branch: the chooser and the onboarding wizard idle behind the
+    // same timer, and a gamelist-free screensaver must exist there too.
+    Screensaver screensaver;
     // Chooser mode: a neutral screen before any library state exists. Branch before
     // ViewController, CollectionSystemsManager, the theme list, SystemData and every gamelist or
     // personal-state store, so nothing outside the session catalog and metadata files is read.
@@ -1202,7 +1204,6 @@ int main(int argc, char* argv[])
 
     ViewController::getInstance()->setMenuColors();
     CollectionSystemsManager::getInstance();
-    Screensaver screensaver;
     MediaViewer mediaViewer;
     PDFViewer pdfViewer;
     GuiLaunchScreen guiLaunchScreen;

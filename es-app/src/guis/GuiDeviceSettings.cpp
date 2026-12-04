@@ -153,7 +153,7 @@ void GuiDeviceSettingsScope::addHistoryRow()
 void GuiDeviceSettingsScope::openValueEditor(const DeviceSettings::Setting& setting)
 {
     mWindow->pushGui(new GuiTextEditKeyboardPopup(
-        0.5f, _("SETTING VALUE"), setting.value,
+        0.0f, _("SETTING VALUE"), setting.value,
         [this, setting](const std::string& value) {
             submitSetting(DeviceSettings::Setting {setting.name, setting.type, value});
         },

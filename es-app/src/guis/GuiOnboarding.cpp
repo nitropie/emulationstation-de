@@ -296,7 +296,7 @@ void GuiOnboarding::openNameEditor()
 
     auto ok = [this](const std::string& value) { applyName(value); };
     if (Settings::getInstance()->getBool("VirtualKeyboard"))
-        mWindow->pushGui(new GuiTextEditKeyboardPopup(0.5f, _("YOUR NAME"), mName, ok, false,
+        mWindow->pushGui(new GuiTextEditKeyboardPopup(0.0f, _("YOUR NAME"), mName, ok, false,
                                                       _("SAVE"), _("SAVE CHANGES?")));
     else
         mWindow->pushGui(

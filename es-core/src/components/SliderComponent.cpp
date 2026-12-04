@@ -11,6 +11,8 @@
 #include "Window.h"
 #include "utils/LocalizationUtil.h"
 
+#include <algorithm>
+
 #define MOVE_REPEAT_DELAY 500
 #define MOVE_REPEAT_RATE 40
 
@@ -32,8 +34,17 @@ SliderComponent::SliderComponent(float min, float max, float increment, const st
 
     mSliderText = std::make_unique<TextComponent>("", Font::get(FONT_SIZE_SMALL, FONT_PATH_LIGHT),
                                                   mMenuColorPrimary);
-    setSize(mWindow->peekGui()->getSize().x * 0.26f,
-            Font::get(FONT_SIZE_MEDIUM)->getLetterHeight());
+    // A menu constructed while ViewController is the top GUI has no width yet (the kiosk and
+    // guest menus are pushed straight over the view). Fall back to the width such a menu will
+    // get from MenuComponent, so the SYSTEM VOLUME slider draws like Sound Settings instead of
+    // a zero-width, inverted bar.
+    float containerWidth {mWindow->peekGui() != nullptr ? mWindow->peekGui()->getSize().x : 0.0f};
+    if (containerWidth <= 0.0f) {
+        containerWidth = std::min(mRenderer->getScreenHeight() * 1.05f,
+                                  mRenderer->getScreenWidth() *
+                                      (mRenderer->getIsVerticalOrientation() ? 0.94f : 0.90f));
+    }
+    setSize(containerWidth * 0.26f, Font::get(FONT_SIZE_MEDIUM)->getLetterHeight());
 
     // Some reasonable default value.
     mValue = (max + min) / 2.0f;

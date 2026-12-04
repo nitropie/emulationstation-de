@@ -98,12 +98,6 @@ private:
     void cancel();
     void finish(std::function<void()> action);
     void drawRings(const glm::mat4& trans);
-    void drawCircle(const glm::mat4& trans, float centerX, float centerY, float radius,
-                    float thickness, bool filled, unsigned int color);
-    void drawArc(const glm::mat4& trans, float centerX, float centerY, float radius, float from,
-                 float to, float thickness, unsigned int color);
-    void drawRounded(const glm::mat4& trans, float x, float y, float width, float height,
-                     float radius, unsigned int fill, unsigned int border);
 
     Renderer* mRenderer;
     Mode mMode {Mode::Verify};

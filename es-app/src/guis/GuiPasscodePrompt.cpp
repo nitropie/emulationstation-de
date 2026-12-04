@@ -10,6 +10,7 @@
 #include "guis/GuiPasscodePrompt.h"
 
 #include "components/TextComponent.h"
+#include "guis/CardDraw.h"
 #include "profiles/PasscodeHash.h"
 #include "renderers/Renderer.h"
 #include "resources/Font.h"
@@ -27,15 +28,19 @@ namespace
     constexpr float sReferenceWidth {1280.0f};
     constexpr float sCardWidth {620.0f};
     constexpr float sCardHeight {365.0f};
-    constexpr float sPadding {28.0f};
-    constexpr float sTitleSlot {50.0f};
-    constexpr float sTitleGap {4.0f};
-    constexpr float sStepSlot {22.0f};
-    constexpr float sStepGap {16.0f};
-    constexpr float sBoxHeight {90.0f};
-    constexpr float sBoxGap {12.0f};
-    constexpr float sHairlineGap {14.0f};
-    constexpr float sGridHeight {100.0f};
+    constexpr float sBoxInset {44.0f};
+    constexpr float sCardRadius {8.0f};
+    // Row positions are measured from the top of the card at 1280x720, as in the approved mock.
+    constexpr float sTitleCenter {54.0f};
+    constexpr float sStepCenter {89.0f};
+    constexpr float sBoxTop {122.0f};
+    constexpr float sBoxHeight {59.0f};
+    constexpr float sStatusCenter {194.0f};
+    constexpr float sHairlineTop {205.0f};
+    constexpr float sGridTop {231.0f};
+    constexpr float sTitleFontSize {34.0f};
+    constexpr float sStepFontSize {15.0f};
+    constexpr float sStatusFontSize {15.0f};
     constexpr float sCellWidth {74.0f};
     constexpr float sCellHeight {44.0f};
     constexpr float sColumnGap {22.0f};
@@ -43,13 +48,13 @@ namespace
     constexpr int sMinimumRings {6};
     constexpr int sMaximumDrawnRings {24};
 
-    constexpr unsigned int sCardFill {0x16161CFF};
-    constexpr unsigned int sCardBorder {0x6A6A75FF};
-    constexpr unsigned int sBoxFill {0x1C1C24FF};
-    constexpr unsigned int sBoxBorder {0x5C5C68FF};
-    constexpr unsigned int sHairlineColor {0x4C4C57FF};
-    constexpr unsigned int sShapeFill {0x262630FF};
-    constexpr unsigned int sShapeBorder {0x6E6E7CFF};
+    constexpr unsigned int sCardFill {0x26262BFF};
+    constexpr unsigned int sCardBorder {0x505059FF};
+    constexpr unsigned int sBoxFill {0x1D1D22FF};
+    constexpr unsigned int sBoxBorder {0x45454DFF};
+    constexpr unsigned int sHairlineColor {0x37373EFF};
+    constexpr unsigned int sShapeFill {0x34343CFF};
+    constexpr unsigned int sShapeBorder {0x4C4C56FF};
     constexpr unsigned int sRingColor {0xE8E8EEFF};
     constexpr unsigned int sErrorColor {0xE05252FF};
     constexpr unsigned int sErrorFill {0x2A1416FF};
@@ -132,12 +137,13 @@ GuiPasscodePrompt::GuiPasscodePrompt(Mode mode,
 
 void GuiPasscodePrompt::buildUi()
 {
-    mTitle = std::make_shared<TextComponent>("", Font::get(FONT_SIZE_LARGE), sTitleColor,
-                                             ALIGN_CENTER, ALIGN_CENTER);
-    mStep = std::make_shared<TextComponent>("", Font::get(FONT_SIZE_SMALL), sMutedColor,
+    const float fontScale {mRenderer->getScreenWidth() / sReferenceWidth};
+    mTitle = std::make_shared<TextComponent>("", Font::get(sTitleFontSize * fontScale),
+                                             sTitleColor, ALIGN_CENTER, ALIGN_CENTER);
+    mStep = std::make_shared<TextComponent>("", Font::get(sStepFontSize * fontScale), sMutedColor,
                                             ALIGN_CENTER, ALIGN_CENTER);
-    mStatus = std::make_shared<TextComponent>("", Font::get(FONT_SIZE_SMALL), sMutedColor,
-                                              ALIGN_CENTER, ALIGN_CENTER);
+    mStatus = std::make_shared<TextComponent>("", Font::get(sStatusFontSize * fontScale),
+                                              sMutedColor, ALIGN_CENTER, ALIGN_CENTER);
     // The native help glyphs give the pads their real shapes; the face buttons
     // follow the configured controller type and the swap setting.
     const std::string controller {Settings::getInstance()->getString("InputControllerType")};
@@ -196,29 +202,25 @@ void GuiPasscodePrompt::calculateSize()
 void GuiPasscodePrompt::layout()
 {
     const float scale {mRenderer->getScreenWidth() / sReferenceWidth};
-    const float padding {sPadding * scale};
-    float y {padding};
+    // The entry box and the hairline are inset from the card edge by 44px at 1280x720.
+    const float inset {sBoxInset * scale};
 
     mTitle->setPosition(std::round((mSize.x - mTitle->getSize().x) / 2.0f),
-                        std::round(y + (sTitleSlot * scale - mTitle->getSize().y) / 2.0f));
-    y += sTitleSlot * scale + sTitleGap * scale;
-
+                        std::round(sTitleCenter * scale - mTitle->getSize().y / 2.0f));
     mStep->setPosition(std::round((mSize.x - mStep->getSize().x) / 2.0f),
-                       std::round(y + (sStepSlot * scale - mStep->getSize().y) / 2.0f));
-    y += sStepSlot * scale + sStepGap * scale;
+                       std::round(sStepCenter * scale - mStep->getSize().y / 2.0f));
 
-    mRingBoxX = padding;
-    mRingBoxY = y;
-    mRingBoxWidth = mSize.x - padding * 2.0f;
+    mRingBoxX = inset;
+    mRingBoxY = sBoxTop * scale;
+    mRingBoxWidth = mSize.x - inset * 2.0f;
     mRingBoxHeight = sBoxHeight * scale;
-    y += mRingBoxHeight + sBoxGap * scale;
 
     mStatus->setPosition(std::round((mSize.x - mStatus->getSize().x) / 2.0f),
-                         std::round(y - sBoxGap * scale + 1.0f * scale));
+                         std::round(sStatusCenter * scale - mStatus->getSize().y / 2.0f));
 
     // The hairline separates the entry from the glyph grid.
-    mHairlineY = y;
-    y += 1.0f * scale + sHairlineGap * scale;
+    mHairlineY = sHairlineTop * scale;
+    const float y {sGridTop * scale};
 
     // Five columns by two rows, 74x44 cells with 22px between columns and 12px
     // between rows, grouped under the hairline.
@@ -441,22 +443,19 @@ void GuiPasscodePrompt::render(const glm::mat4& parentTrans)
     const float scale {mRenderer->getScreenWidth() / sReferenceWidth};
     mRenderer->setMatrix(trans);
 
-    // Very dark card with a thin light border.
-    mRenderer->drawRect(0.0f, 0.0f, mSize.x, mSize.y, sCardFill, sCardFill);
-    const float border {std::max(1.0f, 1.0f * scale)};
-    mRenderer->drawRect(0.0f, 0.0f, mSize.x, border, sCardBorder, sCardBorder);
-    mRenderer->drawRect(0.0f, mSize.y - border, mSize.x, border, sCardBorder, sCardBorder);
-    mRenderer->drawRect(0.0f, 0.0f, border, mSize.y, sCardBorder, sCardBorder);
-    mRenderer->drawRect(mSize.x - border, 0.0f, border, mSize.y, sCardBorder, sCardBorder);
+    // Dark rounded card with a thin light border.
+    CardDraw::rounded(mRenderer, 0.0f, 0.0f, mSize.x, mSize.y, sCardRadius * scale,
+                      std::max(1.0f, 1.0f * scale), sCardFill, sCardBorder);
 
     const bool error {mEntry.status() == PasscodeEntry::Status::Mismatch ||
                       mEntry.status() == PasscodeEntry::Status::Wrong};
-    drawRounded(trans, mRingBoxX, mRingBoxY, mRingBoxWidth, mRingBoxHeight, 8.0f * scale,
-                error ? sErrorFill : sBoxFill, error ? sErrorColor : sBoxBorder);
+    CardDraw::rounded(mRenderer, mRingBoxX, mRingBoxY, mRingBoxWidth, mRingBoxHeight,
+                      6.0f * scale, std::max(1.0f, 1.0f * scale), error ? sErrorFill : sBoxFill,
+                      error ? sErrorColor : sBoxBorder);
     drawRings(trans);
 
-    const float padding {sPadding * scale};
-    mRenderer->drawRect(padding, mHairlineY, mSize.x - padding * 2.0f, 1.0f * scale,
+    const float inset {sBoxInset * scale};
+    mRenderer->drawRect(inset, mHairlineY, mSize.x - inset * 2.0f, std::max(1.0f, 1.0f * scale),
                         sHairlineColor, sHairlineColor);
 
     mTitle->render(trans);
@@ -471,9 +470,10 @@ void GuiPasscodePrompt::render(const glm::mat4& parentTrans)
         const float width {sCellWidth * scale};
         const float height {sCellHeight * scale};
         const float radius {pill ? height / 2.0f : 6.0f * scale};
-        drawRounded(trans, mGlyphCenters[index].x - width / 2.0f,
-                    mGlyphCenters[index].y - height / 2.0f, width, height, radius, sShapeFill,
-                    sShapeBorder);
+        mRenderer->setMatrix(trans);
+        CardDraw::rounded(mRenderer, mGlyphCenters[index].x - width / 2.0f,
+                          mGlyphCenters[index].y - height / 2.0f, width, height, radius,
+                          std::max(1.0f, 1.0f * scale), sShapeFill, sShapeBorder);
     }
     for (const std::shared_ptr<ImageComponent>& glyph : mGlyphs)
         glyph->render(trans);
@@ -498,91 +498,14 @@ void GuiPasscodePrompt::drawRings(const glm::mat4& trans)
     const float total {shown * radius * 2.0f + (shown - 1) * gap};
     float x {mRingBoxX + (mRingBoxWidth - total) / 2.0f + radius};
     const float y {mRingBoxY + mRingBoxHeight / 2.0f};
-    const float thickness {std::max(1.2f, 1.6f * scale)};
+    const float thickness {std::max(1.0f, 1.25f * scale)};
     const unsigned int color {error ? sErrorColor : sRingColor};
 
     for (int index {0}; index < shown; ++index) {
         const bool filled {!error && index < digits};
-        drawCircle(trans, x, y, radius, thickness, filled, color);
+        CardDraw::circle(mRenderer, x, y, radius, thickness, filled, color);
         x += radius * 2.0f + gap;
     }
-}
-
-void GuiPasscodePrompt::drawCircle(const glm::mat4& trans,
-                                   const float centerX,
-                                   const float centerY,
-                                   const float radius,
-                                   const float thickness,
-                                   const bool filled,
-                                   const unsigned int color)
-{
-    mRenderer->setMatrix(trans);
-    const int rows {static_cast<int>(std::ceil(radius * 2.0f))};
-    for (int row {0}; row <= rows; ++row) {
-        const float offset {static_cast<float>(row) - radius};
-        if (std::abs(offset) > radius)
-            continue;
-        const float half {std::sqrt(std::max(0.0f, radius * radius - offset * offset))};
-        const float y {centerY + offset};
-        if (filled || std::abs(offset) >= radius - thickness) {
-            mRenderer->drawRect(centerX - half, y, half * 2.0f, 1.0f, color, color);
-        }
-        else {
-            mRenderer->drawRect(centerX - half, y, thickness, 1.0f, color, color);
-            mRenderer->drawRect(centerX + half - thickness, y, thickness, 1.0f, color, color);
-        }
-    }
-}
-
-void GuiPasscodePrompt::drawArc(const glm::mat4& trans,
-                                const float centerX,
-                                const float centerY,
-                                const float radius,
-                                const float from,
-                                const float to,
-                                const float thickness,
-                                const unsigned int color)
-{
-    constexpr int sSteps {10};
-    for (int step {0}; step <= sSteps; ++step) {
-        const float angle {from + (to - from) * step / sSteps};
-        const float radians {angle * 3.14159265358979f / 180.0f};
-        drawCircle(trans, centerX + std::cos(radians) * radius,
-                   centerY + std::sin(radians) * radius, thickness / 2.0f, thickness, true,
-                   color);
-    }
-}
-
-void GuiPasscodePrompt::drawRounded(const glm::mat4& trans,
-                                    const float x,
-                                    const float y,
-                                    const float width,
-                                    const float height,
-                                    const float radius,
-                                    const unsigned int fill,
-                                    const unsigned int border)
-{
-    const float corner {std::min(radius, height / 2.0f)};
-    mRenderer->setMatrix(trans);
-    mRenderer->drawRect(x + corner, y, width - corner * 2.0f, height, fill, fill);
-    mRenderer->drawRect(x, y + corner, width, height - corner * 2.0f, fill, fill);
-    drawCircle(trans, x + corner, y + corner, corner, 0.0f, true, fill);
-    drawCircle(trans, x + width - corner, y + corner, corner, 0.0f, true, fill);
-    drawCircle(trans, x + corner, y + height - corner, corner, 0.0f, true, fill);
-    drawCircle(trans, x + width - corner, y + height - corner, corner, 0.0f, true, fill);
-
-    const float thickness {std::max(1.0f, 1.0f * mRenderer->getScreenWidth() / sReferenceWidth)};
-    mRenderer->drawRect(x + corner, y, width - corner * 2.0f, thickness, border, border);
-    mRenderer->drawRect(x + corner, y + height - thickness, width - corner * 2.0f, thickness,
-                        border, border);
-    mRenderer->drawRect(x, y + corner, thickness, height - corner * 2.0f, border, border);
-    mRenderer->drawRect(x + width - thickness, y + corner, thickness, height - corner * 2.0f,
-                        border, border);
-    drawArc(trans, x + corner, y + corner, corner, 180.0f, 270.0f, thickness, border);
-    drawArc(trans, x + width - corner, y + corner, corner, 270.0f, 360.0f, thickness, border);
-    drawArc(trans, x + width - corner, y + height - corner, corner, 0.0f, 90.0f, thickness,
-            border);
-    drawArc(trans, x + corner, y + height - corner, corner, 90.0f, 180.0f, thickness, border);
 }
 
 void GuiPasscodePrompt::onSizeChanged()
@@ -593,7 +516,7 @@ void GuiPasscodePrompt::onSizeChanged()
 std::vector<HelpPrompt> GuiPasscodePrompt::getHelpPrompts()
 {
     return {HelpPrompt("start", _("Submit")), HelpPrompt("lt", _("Delete")),
-            HelpPrompt("b", _("Back"))};
+            HelpPrompt("back", _("Back"))};
 }
 
 std::string GuiPasscodePrompt::sceneState() const

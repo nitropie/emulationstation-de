@@ -29,7 +29,7 @@ key return up
 wait-text "PROTECT YOUR PROFILE?" 120
 key return down
 key return up
-wait-text "SET PASSCODE" 120
+wait-text "STEP 1 OF 2" 120
 text "1122343465"
 wait-frames 3
 key return down

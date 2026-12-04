@@ -320,8 +320,11 @@ void GuiOnboarding::openPasscodeStep()
     // Self-signup chooses first; the first admin has no skip and goes straight
     // to the unified prompt in its set-and-confirm mode.
     if (mPurpose == Purpose::Signup) {
+        // B closes the dialog and leaves the avatar step on screen, like Back everywhere else;
+        // only SKIP FOR NOW creates the profile without a passcode.
         mWindow->pushGui(new GuiSignupPasscodeChoice([this] { openPasscodePrompt(); },
-                                                     [this] { publish(std::string()); }));
+                                                     [this] { publish(std::string()); },
+                                                     [] {}));
         return;
     }
     openPasscodePrompt();

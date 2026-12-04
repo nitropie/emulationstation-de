@@ -28,6 +28,4 @@ key down up
 key return down
 key return up
 wait-text "ROLL BACK THIS REVISION?" 200
-expect-exit
-key return down
-key return up
+quit

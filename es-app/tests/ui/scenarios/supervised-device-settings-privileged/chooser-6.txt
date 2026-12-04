@@ -1,8 +1,9 @@
 wait-text "SELECT PROFILE" 300
-assert-text "chooser focus=2 entries=David|Second|Robin|GUEST|NEW PROFILE"
-key right down
-key right up
-wait-text "chooser focus=3" 60
+key return down
+key return up
+wait-text "ENTER PASSCODE" 120
+text "000000"
+wait-frames 3
 key return down
 key return up
 expect-exit

@@ -17,4 +17,4 @@ key return up
 wait-text "REMOVE THE PASSCODE?" 200
 key return down
 key return up
-expect-exit
+quit

@@ -26,4 +26,4 @@ wait-text "DEMOTE TO USER" 200
 key return down
 key return up
 capture manage-demote
-expect-exit
+quit

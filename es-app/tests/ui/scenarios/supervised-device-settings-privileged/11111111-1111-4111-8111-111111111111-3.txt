@@ -34,6 +34,4 @@ controller leftshoulder down
 controller leftshoulder up
 wait-frames 3
 text "large"
-expect-exit
-key return down
-key return up
+quit

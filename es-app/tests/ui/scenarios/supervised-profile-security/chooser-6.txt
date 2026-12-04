@@ -1,0 +1,4 @@
+wait-text "SELECT PROFILE" 300
+key return down
+key return up
+expect-exit

@@ -326,9 +326,8 @@ and capped at 160 characters plus `...`. The notice scenarios are
 `chooser-notice-invalid` (no banner, `session notice ignored` in the log) and
 `chooser-notice-long-message`.
 
-`chooser.settings` may set `ShowChooserPowerMenu` to false, which hides the SHUTDOWN SYSTEM and
-REBOOT SYSTEM buttons below the grid. `chooser-power-disabled`, `chooser-power-shutdown` and
-`chooser-power-reboot` cover the setting and both actions. A scenario declares the expected
+The chooser always offers the SHUTDOWN SYSTEM and REBOOT SYSTEM buttons below the grid.
+`chooser-power-shutdown` and `chooser-power-reboot` cover both actions. A scenario declares the expected
 platform command as `shutdownCommand` (`poweroff`, `reboot` or `none`); the UI test driver
 records the command instead of running it, so a scenario never shuts the build host down.
 
@@ -343,7 +342,7 @@ frame. `sceneControlFree` fails when a captured scene line contains a control ch
 A scenario with a `supervised` block runs the compiled `nitropie-session` supervisor, which
 starts the real frontend as its children. The supervisor is passed with `--supervisor`; when it
 is absent the runner fails the scenario instead of skipping it. The packaged check supplies the
-path through `NITROPIE_SESSION_BIN`, because ctest owns the runner's command line.
+path through `NITROPIE_DAEMON_BIN`, because ctest owns the runner's command line.
 
 The runner stages the production shape: four disjoint roots (`L` library, `P` profiles, `R`
 session, `B` backups) with the canonical per-profile layout, the catalog and the

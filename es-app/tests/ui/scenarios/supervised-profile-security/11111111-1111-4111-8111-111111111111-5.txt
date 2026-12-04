@@ -18,4 +18,4 @@ key down down
 key down up
 key return down
 key return up
-expect-exit
+quit

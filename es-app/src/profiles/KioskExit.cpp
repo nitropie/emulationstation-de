@@ -65,6 +65,25 @@ namespace KioskExit
         return sHash;
     }
 
+    void applyGate(const bool required, const std::string& stored, std::string& error)
+    {
+        error.clear();
+        sInitialized = true;
+        sRequired = required;
+        sHash.clear();
+        sValid = false;
+        if (!required)
+            return;
+        std::vector<unsigned char> salt;
+        std::vector<unsigned char> derivedKey;
+        if (!PasscodeHash::parseStored(stored, salt, derivedKey, error)) {
+            error = error.empty() ? "the live kiosk passcode hash is not usable" : error;
+            return;
+        }
+        sHash = stored;
+        sValid = true;
+    }
+
     void resetForTesting()
     {
         sInitialized = false;

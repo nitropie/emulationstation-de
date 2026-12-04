@@ -383,9 +383,6 @@ void Settings::setDefaults()
     mBoolMap["DebugMode"] = {false, false};
     mBoolMap["DisplayGPUStatistics"] = {false, false};
     mBoolMap["EnableMenuKidMode"] = {false, false};
-    // The boot chooser offers the two confirmed power buttons. Appliance-wide and on by
-    // default; the platform power actions themselves are Linux-only.
-    mBoolMap["ShowChooserPowerMenu"] = {true, true};
 // macOS requires root privileges to reboot and power off so it doesn't make much
 // sense to enable this setting and menu entry for that operating system.
 #if !defined(__APPLE__) && !defined(__ANDROID__)

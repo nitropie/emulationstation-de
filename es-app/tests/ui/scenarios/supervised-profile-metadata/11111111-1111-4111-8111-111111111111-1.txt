@@ -51,4 +51,4 @@ controller up up
 wait-frames 2
 controller a down
 controller a up
-expect-exit
+quit

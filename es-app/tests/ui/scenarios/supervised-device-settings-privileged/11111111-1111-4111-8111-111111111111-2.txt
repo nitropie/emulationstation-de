@@ -23,6 +23,4 @@ key return up
 wait-text "CONFIRM PASSCODE" 200
 text "654321"
 wait-frames 3
-expect-exit
-key return down
-key return up
+quit

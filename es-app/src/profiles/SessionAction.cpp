@@ -7,18 +7,31 @@
 #include "profiles/SessionAction.h"
 
 #include "Log.h"
+#include "profiles/KioskExit.h"
 #include "profiles/PasscodeHash.h"
 #include "utils/PlatformUtil.h"
 
+#include "rapidjson/document.h"
+
 #include <algorithm>
+#include <cerrno>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <random>
 #include <string>
 #include <system_error>
 #include <vector>
+
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <sys/un.h>
+#include <unistd.h>
 
 namespace
 {
@@ -37,6 +50,7 @@ namespace
     std::string sMode;
     bool sOnboarding {false};
     std::string sProfileId;
+    std::string sSocketPath;
     std::string sRequestIdOverride;
 
     ProfileState::FileOperations* sFiles {nullptr};
@@ -147,15 +161,14 @@ namespace
 
     bool isPrivilegedKey(const std::string& key)
     {
-        return key == "AllowGuestProfile" || key == "GuestRequirePasscode" ||
-               key == "GuestPasscodeHash" || key == "AllowSelfSignup" ||
-               key == "ShowChooserPowerMenu";
+        return key == "EnableGuestProfile" || key == "GuestRequirePasscode" ||
+               key == "GuestPasscodeHash" || key == "AllowSelfSignup";
     }
 
     bool isPrivilegedBooleanKey(const std::string& key)
     {
-        return key == "AllowGuestProfile" || key == "GuestRequirePasscode" ||
-               key == "AllowSelfSignup" || key == "ShowChooserPowerMenu";
+        return key == "EnableGuestProfile" || key == "GuestRequirePasscode" ||
+               key == "AllowSelfSignup";
     }
 
     std::string randomHex(const std::size_t bytes)
@@ -225,6 +238,7 @@ namespace
         sEnabledResolved = true;
         sNonce = envOrEmpty("NITROPIE_SESSION_NONCE");
         sRequestPath = envOrEmpty("NITROPIE_SWITCH_REQUEST");
+        sSocketPath = envOrEmpty("NITROPIE_DAEMON_SOCKET");
         sMode = envOrEmpty("NITROPIE_SESSION_MODE");
         sOnboarding = std::string {envOrEmpty("NITROPIE_ONBOARDING")} == "1";
         sProfileId = envOrEmpty("NITROPIE_PROFILE_ID");
@@ -273,6 +287,210 @@ namespace
             ops.removeFile(request);
             error = "cannot sync the session directory";
             return false;
+        }
+        return true;
+    }
+    bool isLiveKind(const SessionAction::Kind kind,
+                    const SessionAction::Request& request,
+                    const std::string& sourceId)
+    {
+        switch (kind) {
+            case SessionAction::Kind::SetPasscode:
+            case SessionAction::Kind::UpdateProfile:
+            case SessionAction::Kind::UpdateDeviceSettings:
+            case SessionAction::Kind::RollbackDeviceSettings:
+            case SessionAction::Kind::UpdateUserRole:
+                return true;
+            case SessionAction::Kind::DeleteUser:
+                return !request.targetUserId.empty() && request.targetUserId != sourceId;
+            default:
+                return false;
+        }
+    }
+
+    std::string stringMember(const rapidjson::Value& object, const char* name)
+    {
+        if (!object.IsObject() || !object.HasMember(name) || !object[name].IsString())
+            return "";
+        return object[name].GetString();
+    }
+
+    bool boolMember(const rapidjson::Value& object, const char* name)
+    {
+        return object.IsObject() && object.HasMember(name) && object[name].IsBool() &&
+               object[name].GetBool();
+    }
+
+    // One framed request to the live daemon. Every wait is bounded by the
+    // three-second socket timeout: this runs on the UI thread.
+    bool sendRpc(const std::string& socketPath,
+                 const std::string& body,
+                 std::string& reply,
+                 std::string& error)
+    {
+        if (socketPath.empty()) {
+            error = "the session daemon socket is not set";
+            return false;
+        }
+        sockaddr_un address {};
+        address.sun_family = AF_UNIX;
+#if defined(__APPLE__)
+        address.sun_len = static_cast<unsigned char>(sizeof(address));
+#endif
+        if (socketPath.size() >= sizeof(address.sun_path)) {
+            error = "the session daemon socket path is too long";
+            return false;
+        }
+        std::memcpy(address.sun_path, socketPath.c_str(), socketPath.size() + 1);
+
+        const int fd {::socket(AF_UNIX, SOCK_STREAM, 0)};
+        if (fd < 0) {
+            error = "cannot create the session client socket";
+            return false;
+        }
+        struct CloseFd {
+            int fd;
+            ~CloseFd() { ::close(fd); }
+        } guard {fd};
+        ::fcntl(fd, F_SETFD, FD_CLOEXEC);
+
+        const int flags {::fcntl(fd, F_GETFL, 0)};
+        ::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+        int status {::connect(fd, reinterpret_cast<const sockaddr*>(&address),
+                              sizeof(address))};
+        if (status != 0 && errno != EINPROGRESS) {
+            error = "cannot connect to the session daemon";
+            return false;
+        }
+        if (status != 0) {
+            pollfd descriptor {fd, POLLOUT, 0};
+            if (::poll(&descriptor, 1, 3000) <= 0) {
+                error = "the session daemon did not answer within 3 seconds";
+                return false;
+            }
+            int socketError {0};
+            socklen_t length {sizeof(socketError)};
+            if (::getsockopt(fd, SOL_SOCKET, SO_ERROR, &socketError, &length) != 0 ||
+                socketError != 0) {
+                error = "cannot connect to the session daemon";
+                return false;
+            }
+        }
+        ::fcntl(fd, F_SETFL, flags);
+        const timeval timeout {3, 0};
+        ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+        ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
+
+        const std::uint32_t length {static_cast<std::uint32_t>(body.size())};
+        std::string frame;
+        frame.reserve(4 + body.size());
+        for (int shift {24}; shift >= 0; shift -= 8)
+            frame.push_back(static_cast<char>((length >> shift) & 0xffU));
+        frame += body;
+
+        std::size_t sent {0};
+        while (sent < frame.size()) {
+            const ssize_t written {
+                ::send(fd, frame.data() + sent, frame.size() - sent, MSG_NOSIGNAL)};
+            if (written < 0) {
+                if (errno == EINTR)
+                    continue;
+                error = (errno == EAGAIN || errno == EWOULDBLOCK) ?
+                            "the session daemon did not answer within 3 seconds" :
+                            "cannot send the session request";
+                return false;
+            }
+            sent += static_cast<std::size_t>(written);
+        }
+
+        const auto receive = [&](char* into, const std::size_t count) {
+            std::size_t got {0};
+            while (got < count) {
+                const ssize_t read {::recv(fd, into + got, count - got, 0)};
+                if (read == 0) {
+                    error = "the session daemon closed the connection";
+                    return false;
+                }
+                if (read < 0) {
+                    if (errno == EINTR)
+                        continue;
+                    error = (errno == EAGAIN || errno == EWOULDBLOCK) ?
+                                "the session daemon did not answer within 3 seconds" :
+                                "cannot read the session reply";
+                    return false;
+                }
+                got += static_cast<std::size_t>(read);
+            }
+            return true;
+        };
+
+        unsigned char header[4] {};
+        if (!receive(reinterpret_cast<char*>(header), sizeof(header)))
+            return false;
+        const std::uint32_t replyLength {(static_cast<std::uint32_t>(header[0]) << 24) |
+                                         (static_cast<std::uint32_t>(header[1]) << 16) |
+                                         (static_cast<std::uint32_t>(header[2]) << 8) |
+                                         static_cast<std::uint32_t>(header[3])};
+        if (replyLength == 0 || replyLength > 1024U * 1024U) {
+            error = "the session daemon returned an invalid reply";
+            return false;
+        }
+        reply.resize(replyLength);
+        return receive(reply.data(), reply.size());
+    }
+
+    bool parseRpcReply(const std::string& reply,
+                       const std::string& requestId,
+                       SessionAction::Result& result,
+                       std::string& error)
+    {
+        rapidjson::Document document;
+        document.Parse(reply.c_str(), reply.size());
+        if (document.HasParseError() || !document.IsObject()) {
+            error = "the session daemon returned an unreadable reply";
+            return false;
+        }
+        if (!document.HasMember("requestId") || !document["requestId"].IsString() ||
+            requestId != document["requestId"].GetString()) {
+            error = "the session daemon reply does not match the request";
+            return false;
+        }
+        if (!document.HasMember("status") || !document["status"].IsString()) {
+            error = "the session daemon reply has no status";
+            return false;
+        }
+        const std::string status {document["status"].GetString()};
+        if (status != "ok") {
+            if (document.HasMember("error") && document["error"].IsString())
+                error = document["error"].GetString();
+            else
+                error = status == "fatal" ? "the session daemon failed" :
+                                            "the session request was refused";
+            return false;
+        }
+        if (!document.HasMember("result") || !document["result"].IsObject()) {
+            error = "the session daemon returned no result";
+            return false;
+        }
+        const rapidjson::Value& value {document["result"]};
+        if (value.HasMember("profile") && value["profile"].IsObject()) {
+            const rapidjson::Value& profile {value["profile"]};
+            result.hasProfile = true;
+            result.profileId = stringMember(profile, "id");
+            result.displayName = stringMember(profile, "displayName");
+            result.role = stringMember(profile, "role");
+            result.profileRequireForLogin = boolMember(profile, "requireForLogin");
+            result.profileRequireForKiosk = boolMember(profile, "requireForKiosk");
+            result.profileHasPasscode = boolMember(profile, "hasPasscode");
+        }
+        if (value.HasMember("gates") && value["gates"].IsObject()) {
+            const rapidjson::Value& gates {value["gates"]};
+            result.hasGates = true;
+            result.gateRequireForLogin = boolMember(gates, "requireForLogin");
+            result.gateRequireForKiosk = boolMember(gates, "requireForKiosk");
+            result.gateHasPasscode = boolMember(gates, "hasPasscode");
+            if (gates.HasMember("passcodeHash") && gates["passcodeHash"].IsString())
+                result.passcodeHash = gates["passcodeHash"].GetString();
         }
         return true;
     }
@@ -428,6 +646,122 @@ namespace SessionAction
         }
         out += ",\"version\":" + std::to_string(sActionVersion);
         out += "}\n";
+        return out;
+    }
+
+    std::string buildRpcRequest(const Request& request,
+                                const std::string& requestId,
+                                const std::string& nonce,
+                                const std::string& sourceId)
+    {
+        std::string payload;
+        const auto comma = [&payload]() {
+            if (!payload.empty())
+                payload += ",";
+        };
+        if (!request.avatar.empty()) {
+            comma();
+            payload += "\"avatar\":";
+            appendJsonString(payload, request.avatar);
+        }
+        if (request.hasClearPasscode) {
+            comma();
+            payload += "\"clearPasscode\":";
+            payload += request.clearPasscode ? "true" : "false";
+        }
+        if (!request.displayName.empty()) {
+            comma();
+            payload += "\"displayName\":";
+            appendJsonString(payload, request.displayName);
+        }
+        if (!request.guestPasscode.empty()) {
+            comma();
+            payload += "\"guestPasscode\":";
+            appendJsonString(payload, request.guestPasscode);
+        }
+        if (!request.passcode.empty()) {
+            comma();
+            payload += "\"passcode\":";
+            appendJsonString(payload, request.passcode);
+        }
+        if (!request.powerAction.empty()) {
+            comma();
+            payload += "\"powerAction\":";
+            appendJsonString(payload, request.powerAction);
+        }
+        if (request.hasRequireForKiosk) {
+            comma();
+            payload += "\"requireForKiosk\":";
+            payload += request.requireForKiosk ? "true" : "false";
+        }
+        if (request.hasRequireForLogin) {
+            comma();
+            payload += "\"requireForLogin\":";
+            payload += request.requireForLogin ? "true" : "false";
+        }
+        if (!request.role.empty()) {
+            comma();
+            payload += "\"role\":";
+            appendJsonString(payload, request.role);
+        }
+        if (!request.scope.empty()) {
+            comma();
+            payload += "\"scope\":";
+            appendJsonString(payload, request.scope);
+        }
+        if (!request.settings.empty()) {
+            comma();
+            payload += "\"settings\":[";
+            for (std::size_t index {0}; index < request.settings.size(); ++index) {
+                if (index != 0)
+                    payload += ",";
+                payload += "{\"name\":";
+                appendJsonString(payload, request.settings[index].name);
+                payload += ",\"type\":";
+                appendJsonString(payload, request.settings[index].type);
+                payload += ",\"value\":";
+                appendJsonString(payload, request.settings[index].value);
+                payload += "}";
+            }
+            payload += "]";
+        }
+        if (!request.summary.empty()) {
+            comma();
+            payload += "\"summary\":";
+            appendJsonString(payload, request.summary);
+        }
+        if (request.hasTargetRevision) {
+            comma();
+            payload += "\"targetRevisionId\":" + std::to_string(request.targetRevisionId);
+        }
+        if (!request.targetUserId.empty()) {
+            comma();
+            payload += "\"targetUserId\":";
+            appendJsonString(payload, request.targetUserId);
+        }
+        if (!request.unsetKeys.empty()) {
+            comma();
+            payload += "\"unsetKeys\":[";
+            for (std::size_t index {0}; index < request.unsetKeys.size(); ++index) {
+                if (index != 0)
+                    payload += ",";
+                appendJsonString(payload, request.unsetKeys[index]);
+            }
+            payload += "]";
+        }
+
+        std::string out {"{"};
+        out += "\"action\":";
+        appendJsonString(out, actionName(request.kind));
+        out += ",\"payload\":{" + payload + "}";
+        out += ",\"requestId\":";
+        appendJsonString(out, requestId);
+        out += ",\"schema\":\"nitropie.rpc-request\"";
+        out += ",\"sessionNonce\":";
+        appendJsonString(out, nonce);
+        out += ",\"sourceProfileId\":";
+        appendJsonString(out, sourceId);
+        out += ",\"version\":1}\n";
         return out;
     }
 
@@ -728,7 +1062,7 @@ namespace SessionAction
         return false;
     }
 
-    bool publish(const Request& request, std::string& error)
+    bool publish(const Request& request, std::string& error, Result* result)
     {
         error.clear();
         resolve();
@@ -741,7 +1075,29 @@ namespace SessionAction
 
         const std::string requestId {sRequestIdOverride.empty() ? randomHex(16) :
                                                                   sRequestIdOverride};
-        const std::string bytes {buildRequest(request, requestId, sNonce, source())};
+        const std::string sourceId {source()};
+        if (isLiveKind(request.kind, request, sourceId)) {
+            std::string reply;
+            if (!sendRpc(sSocketPath,
+                         buildRpcRequest(request, requestId, sNonce, sourceId), reply, error))
+                return false;
+            Result parsed;
+            if (!parseRpcReply(reply, requestId, parsed, error))
+                return false;
+            if (parsed.hasGates) {
+                std::string gateError;
+                KioskExit::applyGate(parsed.gateRequireForKiosk, parsed.passcodeHash,
+                                     gateError);
+                if (!gateError.empty())
+                    LOG(LogError) << "SessionAction: the live kiosk gate was not updated: "
+                                  << gateError;
+            }
+            if (result != nullptr)
+                *result = parsed;
+            return true;
+        }
+
+        const std::string bytes {buildRequest(request, requestId, sNonce, sourceId)};
         if (!publishAtomically(bytes, error))
             return false;
 
@@ -750,6 +1106,16 @@ namespace SessionAction
         else
             Utils::Platform::quitES(Utils::Platform::QuitMode::SWITCH_PROFILE);
         return true;
+    }
+
+    void scrubForEmulators()
+    {
+        // Cache the credentials this process still needs, then drop them so a
+        // launched emulator cannot write the request file or speak on the
+        // socket as the live child.
+        resolve();
+        unsetenv("NITROPIE_SESSION_NONCE");
+        unsetenv("NITROPIE_DAEMON_SOCKET");
     }
 
     void resetForTesting()
@@ -762,6 +1128,7 @@ namespace SessionAction
         sMode.clear();
         sOnboarding = false;
         sProfileId.clear();
+        sSocketPath.clear();
         sRequestIdOverride.clear();
         sFiles = nullptr;
         sQuitHandler = nullptr;

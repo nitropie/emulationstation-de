@@ -16,6 +16,4 @@ assert-text "AllowGuestProfile   ON"
 assert-absent "GuestPasscodeHash"
 key down down
 key down up
-expect-exit
-key return down
-key return up
+quit

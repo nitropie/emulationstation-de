@@ -1,4 +1,4 @@
-# AllowGuestProfile exposes the ephemeral Guest tile; AllowSelfSignup stays off,
+# EnableGuestProfile exposes the ephemeral Guest tile; AllowSelfSignup stays off,
 # so neither the signup wizard nor a catalog Guest entry may appear.
 wait-text "SELECT PROFILE" 300
 assert-text "chooser focus=0 entries=David|Dolly|Unresolved profile|GUEST"

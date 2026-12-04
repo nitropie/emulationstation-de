@@ -23,89 +23,116 @@
         "value": "true"
       }
     ],
-    "expect": {
-      "events": [
-        {
-          "event": "child-started",
-          "mode": "chooser"
+    "phases": [
+      {
+        "events": [
+          {
+            "event": "child-started",
+            "mode": "chooser"
+          },
+          {
+            "event": "child-ready",
+            "mode": "chooser"
+          },
+          {
+            "event": "action-accepted",
+            "source": "chooser",
+            "action": "select-profile"
+          },
+          {
+            "event": "child-started",
+            "mode": "profile",
+            "profileId": "david"
+          },
+          {
+            "event": "child-ready",
+            "mode": "profile",
+            "profileId": "david"
+          },
+          {
+            "event": "rpc-accepted",
+            "source": "david",
+            "action": "update-device-settings"
+          }
+        ],
+        "starts": [
+          {
+            "mode": "chooser",
+            "profileId": null,
+            "script": "chooser-1.txt"
+          },
+          {
+            "mode": "profile",
+            "profileId": "david",
+            "script": "11111111-1111-4111-8111-111111111111-1.txt"
+          }
+        ],
+        "exit": 0
+      },
+      {
+        "events": [
+          {
+            "event": "child-started",
+            "mode": "chooser"
+          },
+          {
+            "event": "child-ready",
+            "mode": "chooser"
+          },
+          {
+            "event": "action-accepted",
+            "action": "select-profile",
+            "source": "chooser"
+          },
+          {
+            "event": "child-started",
+            "mode": "profile",
+            "profileId": "david"
+          },
+          {
+            "event": "child-ready",
+            "mode": "profile",
+            "profileId": "david"
+          }
+        ],
+        "starts": [
+          {
+            "mode": "chooser",
+            "profileId": null,
+            "script": "chooser-2.txt"
+          },
+          {
+            "mode": "profile",
+            "profileId": "david",
+            "script": "11111111-1111-4111-8111-111111111111-2.txt"
+          }
+        ],
+        "exit": 0,
+        "lastProfile": "david",
+        "phase": "stopped",
+        "deviceSettings": {
+          "global_unprivileged": {
+            "DisplayEnabled": {
+              "type": "bool",
+              "value": "false"
+            }
+          }
         },
-        {
-          "event": "child-ready",
-          "mode": "chooser"
+        "deviceRevisions": {
+          "global_unprivileged": {
+            "count": 2
+          }
         },
-        {
-          "event": "action-accepted",
-          "source": "chooser",
-          "action": "select-profile"
-        },
-        {
-          "event": "child-started",
-          "mode": "profile",
-          "profileId": "david"
-        },
-        {
-          "event": "child-ready",
-          "mode": "profile",
-          "profileId": "david"
-        },
-        {
-          "event": "action-accepted",
-          "source": "david",
-          "action": "update-device-settings"
-        },
-        {
-          "event": "child-started",
-          "mode": "profile",
-          "profileId": "david"
-        },
-        {
-          "event": "child-ready",
-          "mode": "profile",
-          "profileId": "david"
-        }
-      ],
-      "starts": [
-        {
-          "mode": "chooser",
-          "profileId": null,
-          "script": "chooser-1.txt"
-        },
-        {
-          "mode": "profile",
-          "profileId": "david",
-          "script": "11111111-1111-4111-8111-111111111111-1.txt"
-        },
-        {
-          "mode": "profile",
-          "profileId": "david",
-          "script": "11111111-1111-4111-8111-111111111111-2.txt"
-        }
-      ],
-      "exit": 0,
-      "lastProfile": "david",
-      "phase": "stopped",
-      "deviceSettings": {
-        "global_unprivileged": {
-          "DisplayEnabled": {
-            "type": "bool",
-            "value": "false"
+        "users": {
+          "david": {
+            "role": "user",
+            "requireForLogin": false,
+            "requireForKiosk": false,
+            "mustSetPassword": false,
+            "passcodeHash": "absent"
           }
         }
-      },
-      "deviceRevisions": {
-        "global_unprivileged": {
-          "count": 2
-        }
-      },
-      "users": {
-        "david": {
-          "role": "user",
-          "requireForLogin": false,
-          "requireForKiosk": false,
-          "mustSetPassword": false,
-          "passcodeHash": "absent"
-        }
       }
-    }
+    ]
   }
 }

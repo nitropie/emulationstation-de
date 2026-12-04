@@ -1,0 +1,2 @@
+wait-text "SELECT PROFILE" 300
+quit

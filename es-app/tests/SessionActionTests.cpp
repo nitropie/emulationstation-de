@@ -98,6 +98,44 @@ TEST_CASE(sessionActionBuildsTheExactCreateAdminRequest)
     EXPECT(error.empty());
 }
 
+TEST_CASE(sessionActionBuildsTheRpcEnvelopeForLiveMutations)
+{
+    SessionAction::Request request;
+    request.kind = SessionAction::Kind::UpdateProfile;
+    request.displayName = "New Name";
+    request.avatar = "cat";
+
+    const std::string bytes {SessionAction::buildRpcRequest(request, sRequestId, sNonce, sUserA)};
+    EXPECT(bytes ==
+           "{\"action\":\"update-profile\",\"payload\":{\"avatar\":\"cat\","
+           "\"displayName\":\"New Name\"},\"requestId\":\"00112233445566778899aabbccddeeff\","
+           "\"schema\":\"nitropie.rpc-request\","
+           "\"sessionNonce\":\"aaaabbbbccccddddeeeeffff00001111\","
+           "\"sourceProfileId\":\"11111111-1111-4111-8111-111111111111\",\"version\":1}\n");
+}
+
+TEST_CASE(sessionActionScrubsTheEmulatorCredentialsAndKeepsWorking)
+{
+    setenv("NITROPIE_SESSION_NONCE", sNonce, 1);
+    setenv("NITROPIE_DAEMON_SOCKET", "/run/nitropied.sock", 1);
+    setenv("NITROPIE_SWITCH_REQUEST", "/tmp/es-de-test/session-request.json", 1);
+    setenv("NITROPIE_SESSION_MODE", "profile", 1);
+    setenv("NITROPIE_PROFILE_ID", sUserA, 1);
+    SessionAction::resetForTesting();
+    EXPECT(SessionAction::isAvailable());
+    SessionAction::scrubForEmulators();
+    EXPECT(getenv("NITROPIE_SESSION_NONCE") == nullptr);
+    EXPECT(getenv("NITROPIE_DAEMON_SOCKET") == nullptr);
+    // The cached session still accepts a transition after the scrub.
+    EXPECT(SessionAction::isAvailable());
+    unsetenv("NITROPIE_SESSION_NONCE");
+    unsetenv("NITROPIE_DAEMON_SOCKET");
+    unsetenv("NITROPIE_SWITCH_REQUEST");
+    unsetenv("NITROPIE_SESSION_MODE");
+    unsetenv("NITROPIE_PROFILE_ID");
+    SessionAction::resetForTesting();
+}
+
 TEST_CASE(sessionActionOmitsEmptyOptionalFields)
 {
     SessionAction::Request request;
@@ -327,7 +365,7 @@ TEST_CASE(sessionActionValidatesDeviceSettingsRequests)
     rollback.hasTargetRevision = true;
     EXPECT(SessionAction::validate(rollback, error));
     rollback.settings.push_back(
-        SessionAction::Request::Setting {"AllowGuestProfile", "bool", "false"});
+        SessionAction::Request::Setting {"EnableGuestProfile", "bool", "false"});
     EXPECT(!SessionAction::validate(rollback, error));
 
     SessionAction::Request logout = SessionAction::Request {};

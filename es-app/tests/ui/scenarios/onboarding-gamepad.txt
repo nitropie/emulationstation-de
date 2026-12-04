@@ -5,11 +5,10 @@
 # avatar, and enters the passcode with the ten-button digit mapping.
 wait-text "WELCOME" 300
 assert-text "onboarding purpose=onboarding step=welcome"
-# ShowChooserPowerMenu is off for this run: the wizard must not offer the
-# power bar that the keyboard scenario asserts when it is on.
-assert-absent "SHUTDOWN SYSTEM"
-assert-absent "REBOOT SYSTEM"
-assert-text "power=false"
+# The wizard always offers the two confirmed power buttons.
+assert-text "SHUTDOWN SYSTEM"
+assert-text "REBOOT SYSTEM"
+assert-text "power=true"
 
 # A starts; A opens the on-screen keyboard.
 controller a down

@@ -16,4 +16,4 @@ wait-text "DisplayEnabled   ON" 200
 capture user-device-scope
 key return down
 key return up
-expect-exit
+quit

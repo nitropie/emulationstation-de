@@ -15,4 +15,4 @@ key right up
 wait-frames 10
 key return down
 key return up
-expect-exit
+quit

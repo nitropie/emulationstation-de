@@ -1293,16 +1293,6 @@ def stage_avatar_manifest(fixture_root, profiles_root):
     return os.path.join(avatars_dir, "avatars.json")
 
 
-def chooser_power_menu_env(chooser):
-    """The appliance-wide power-button policy the supervisor forwards as an environment value."""
-    if "powerMenu" not in chooser:
-        return None
-    value = chooser["powerMenu"]
-    if not isinstance(value, bool):
-        fail("chooser.powerMenu must be a boolean")
-    return "true" if value else "false"
-
-
 def chooser_login_facts(chooser, ids):
     """The per-profile login facts an O1-lite catalog carries, keyed by profile id."""
     facts = chooser.get("loginFacts", {})
@@ -1382,9 +1372,6 @@ def stage_chooser(fixture_root, run_dir, chooser, nonce):
             "NITROPIE_ONBOARDING": "1",
             "NITROPIE_AVATAR_MANIFEST": manifest_path,
         }
-        power_menu = chooser_power_menu_env(chooser)
-        if power_menu is not None:
-            env["NITROPIE_CHOOSER_POWER_MENU"] = power_menu
         return home, appdata, env
 
     # A scenario may add profiles by display name, so the six-entry row variant reuses this
@@ -1491,10 +1478,6 @@ def stage_chooser(fixture_root, run_dir, chooser, nonce):
         "NITROPIE_PROFILE_CATALOG": catalog_path,
         "NITROPIE_AVATAR_MANIFEST": manifest_path,
     }
-    power_menu = chooser_power_menu_env(chooser)
-    if power_menu is not None:
-        env["NITROPIE_CHOOSER_POWER_MENU"] = power_menu
-
     notice = chooser.get("notice")
     invalid_notice = chooser.get("invalidNotice")
     notice_path = os.path.join(session_root, "session-notice.json")
@@ -1847,10 +1830,10 @@ def stage_switch(fixture_root, run_dir, profile, switch):
 SUPERVISED_EVENT_KEYS = ("event", "mode", "profileId", "source", "target", "kind",
                          "action")
 SUPERVISED_LIFECYCLE = ("child-started", "child-ready", "switch-accepted", "action-accepted",
-                        "notice", "notice-cleared", "child-crashed", "migration-failed",
-                        "migration-fallback-chooser")
+                        "rpc-accepted", "notice", "notice-cleared", "child-crashed",
+                        "migration-failed", "migration-fallback-chooser")
 SUPERVISED_FORBIDDEN = ("notice", "ready-rejected", "ready-timeout", "switch-rejected",
-                        "child-crashed", "residue", "stragglers")
+                        "child-crashed", "residue", "stragglers", "rpc-refused")
 SUPERVISED_STATE_SCHEMA = "nitropie.profile-session-state"
 SUPERVISED_LAST_SCHEMA = "nitropie.profile-last"
 UUID4_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
@@ -2230,7 +2213,7 @@ os.kill(os.getpid(), signal.SIGKILL)
     return wrapper
 
 
-# Device database schema v1 (pkgs/nitropie-session/src/device.rs). The harness writes the same
+# Device database schema v2 (pkgs/nitropied/src/device.rs). The harness writes the same
 # tables, CHECK constraints and seeded scopes the supervisor owns, so a supervised scenario starts
 # from the authoritative store instead of a declarative catalog.
 DEVICE_SCHEMA = """
@@ -2296,7 +2279,7 @@ DEVICE_ADMIN_PASSCODE_HASH = (
 
 def seed_device_database(path, entries, seed_defaults, admin_id, guest_require_passcode=True,
                          guest_passcode_hash=DEVICE_GUEST_PASSCODE_HASH, unprivileged=()):
-    """Writes R/device.db with schema v1, the fixture users and the seeded scopes.
+    """Writes R/device.db with schema v2, the fixture users and the seeded scopes.
 
     The default profile is an admin (login required, passcode already set) and every other
     profile is a plain user, unless the scenario declares role/requireForLogin/requireForKiosk/
@@ -2309,18 +2292,17 @@ def seed_device_database(path, entries, seed_defaults, admin_id, guest_require_p
         connection.execute("PRAGMA journal_mode = WAL")
         connection.execute("PRAGMA foreign_keys = ON")
         connection.executescript(DEVICE_SCHEMA)
-        connection.execute("PRAGMA user_version = 1")
+        connection.execute("PRAGMA user_version = 2")
         connection.execute("BEGIN IMMEDIATE")
         scopes = {
             "global_unprivileged": list(unprivileged),
             "global_privileged": [
-                {"name": "AllowGuestProfile", "type": "bool", "value": "true"},
+                {"name": "EnableGuestProfile", "type": "bool", "value": "true"},
                 {"name": "AllowSelfSignup", "type": "bool", "value": "true"},
                 {"name": "GuestPasscodeHash", "type": "string",
                  "value": guest_passcode_hash},
                 {"name": "GuestRequirePasscode", "type": "bool",
                  "value": "true" if guest_require_passcode else "false"},
-                {"name": "ShowChooserPowerMenu", "type": "bool", "value": "true"},
             ],
             "seed_defaults": seed_defaults,
         }
@@ -4071,7 +4053,7 @@ def main():
     # The compiled session supervisor. Supervised scenarios never skip: without it they fail.
     # ctest owns the command line of the packaged check, so it supplies the path through the
     # environment instead.
-    parser.add_argument("--supervisor", default=os.environ.get("NITROPIE_SESSION_BIN"))
+    parser.add_argument("--supervisor", default=os.environ.get("NITROPIE_DAEMON_BIN"))
     # Bounded parallel execution for independent scenarios. Wi-Fi scenarios always run
     # sequentially because they own the shared session D-Bus name.
     parser.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1))

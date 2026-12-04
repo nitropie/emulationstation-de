@@ -95,10 +95,10 @@ GuiOnboarding::GuiOnboarding(const Purpose purpose)
     setPosition(0.0f, 0.0f);
     setSize(mWidth, mHeight);
 
-    // The welcome screen offers the same power actions as the chooser. They are
-    // pointless where ES-DE cannot reboot or power off the machine.
+    // The welcome screen offers the same always-available power actions as the
+    // chooser. They are pointless where ES-DE cannot reboot or power off.
 #if !defined(__APPLE__) && !defined(__ANDROID__)
-    mPowerActionsEnabled = Settings::getInstance()->getBool("ShowChooserPowerMenu");
+    mPowerActionsEnabled = true;
 #endif
 
     loadManifest();

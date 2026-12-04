@@ -25,4 +25,4 @@ wait-text "PROMOTE TO ADMIN" 200
 key return down
 key return up
 capture manage-promote
-expect-exit
+quit

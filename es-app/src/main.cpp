@@ -1164,17 +1164,6 @@ int main(int argc, char* argv[])
             return 1;
         }
 
-        // The supervisor forwards the appliance-wide policy for the chooser power buttons. An
-        // absent variable leaves the compiled default (enabled); an unusable value is ignored.
-        const char* chooserPowerMenu {std::getenv("NITROPIE_CHOOSER_POWER_MENU")};
-        if (chooserPowerMenu != nullptr) {
-            const std::string value {chooserPowerMenu};
-            if (value == "false" || value == "0")
-                Settings::getInstance()->setBool("ShowChooserPowerMenu", false);
-            else if (value == "true" || value == "1")
-                Settings::getInstance()->setBool("ShowChooserPowerMenu", true);
-        }
-
         const char* onboarding {std::getenv("NITROPIE_ONBOARDING")};
         if (onboarding != nullptr && std::string {onboarding} == "1") {
             // A device with no profile: the wizard has no catalog and gets the

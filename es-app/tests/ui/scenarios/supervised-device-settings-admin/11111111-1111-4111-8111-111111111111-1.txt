@@ -26,4 +26,4 @@ text "60"
 wait-frames 5
 key return down
 key return up
-expect-exit
+quit

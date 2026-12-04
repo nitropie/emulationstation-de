@@ -42,6 +42,7 @@ namespace
         sqlite3* database {nullptr};
         EXPECT(sqlite3_open(path.c_str(), &database) == SQLITE_OK);
         exec(database,
+             "PRAGMA user_version = 2;"
              "CREATE TABLE global_settings ("
              " scope TEXT NOT NULL, key TEXT NOT NULL, value_type TEXT NOT NULL,"
              " value_text TEXT NOT NULL, PRIMARY KEY (scope, key));"
@@ -52,7 +53,7 @@ namespace
              "CREATE TABLE scope_heads (scope TEXT PRIMARY KEY, revision_id INTEGER NOT NULL);"
              "INSERT INTO global_settings VALUES"
              " ('global_unprivileged', 'DisplayBrightness', 'int', '50'),"
-             " ('global_privileged', 'AllowGuestProfile', 'bool', 'false');"
+             " ('global_privileged', 'EnableGuestProfile', 'bool', 'false');"
              "INSERT INTO revisions (id, scope, parent_id, actor_id, summary, created_at, snapshot)"
              " VALUES (1, 'global_unprivileged', NULL, 'system', 'factory defaults',"
              " '2026-12-01T00:00:00Z', '{}'),"
@@ -118,6 +119,12 @@ TEST_CASE(deviceSettingsStoreReadsScopesAndRemovesTheEnvironment)
         EXPECT(fresh.size() == 1);
         EXPECT(fresh[0].value == "60");
     }
+
+    std::vector<DeviceSettings::Setting> privileged;
+    EXPECT(DeviceSettings::readScope("global_privileged", privileged, error));
+    EXPECT(privileged.size() == 1);
+    EXPECT(privileged[0].name == "EnableGuestProfile");
+    EXPECT(privileged[0].value == "false");
 
     std::vector<DeviceSettings::Revision> revisions;
     EXPECT(DeviceSettings::readRevisions("global_unprivileged", revisions, error));

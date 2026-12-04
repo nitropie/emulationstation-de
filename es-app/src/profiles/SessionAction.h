@@ -78,6 +78,25 @@ namespace SessionAction
         std::string powerAction;
     };
 
+    // The live RPC reply, when the caller needs the committed state (the
+    // security screen and the kiosk exit gate). The passcode hash is present
+    // only for a successful set-passcode and is never logged or persisted.
+    struct Result {
+        bool hasProfile {false};
+        std::string profileId;
+        std::string displayName;
+        std::string role;
+        bool profileRequireForLogin {false};
+        bool profileRequireForKiosk {false};
+        bool profileHasPasscode {false};
+
+        bool hasGates {false};
+        bool gateRequireForLogin {false};
+        bool gateRequireForKiosk {false};
+        bool gateHasPasscode {false};
+        std::string passcodeHash;
+    };
+
     const char* actionName(Kind kind);
 
     // The source the supervisor expects from this child: "onboarding", "chooser"
@@ -94,13 +113,25 @@ namespace SessionAction
                              const std::string& nonce,
                              const std::string& sourceId);
 
+    // The same fields as buildRequest, nested under the RPC envelope.
+    std::string buildRpcRequest(const Request& request,
+                                const std::string& requestId,
+                                const std::string& nonce,
+                                const std::string& sourceId);
+
     // Mirrors the supervisor's per-action field rules, so the UI cannot produce
     // a request the authority must refuse for shape reasons.
     bool validate(const Request& request, std::string& error);
 
-    // Validates, publishes atomically and asks the frontend to exit. False with
-    // a reason leaves the session untouched: nothing was written.
-    bool publish(const Request& request, std::string& error);
+    // Live mutations go to the daemon socket and keep the frontend running;
+    // transitions still publish the switch-request file and ask it to exit.
+    // False with a reason leaves the session untouched.
+    bool publish(const Request& request, std::string& error, Result* result = nullptr);
+
+    // Removes the session credentials from the environment before an emulator
+    // is spawned. The values are cached first, so later live mutations and
+    // switches keep working in this process.
+    void scrubForEmulators();
 
     void resetForTesting();
     void setFileOperationsForTesting(ProfileState::FileOperations& files);

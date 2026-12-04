@@ -35,4 +35,4 @@ wait-frames 3
 key return down
 key return up
 capture manage-delete
-expect-exit
+quit

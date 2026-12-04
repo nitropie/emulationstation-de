@@ -24,4 +24,4 @@ text "654321"
 wait-frames 3
 key return down
 key return up
-expect-exit
+quit

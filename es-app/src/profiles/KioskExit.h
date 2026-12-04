@@ -33,6 +33,11 @@ namespace KioskExit
     // parse.
     const std::string& hash();
 
+    // Applies the gate the live daemon returned from a set-passcode call, so
+    // the running session can honour the new requirement without a relaunch.
+    // An empty or malformed hash leaves the gate unavailable (fail closed).
+    void applyGate(bool required, const std::string& stored, std::string& error);
+
     // Test seam.
     void resetForTesting();
 } // namespace KioskExit

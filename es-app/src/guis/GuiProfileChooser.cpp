@@ -72,10 +72,10 @@ GuiProfileChooser::GuiProfileChooser(ProfileChooser::Model model)
     setPosition(0.0f, 0.0f);
     setSize(mWidth, mHeight);
 
-    // The power buttons are an appliance-wide setting. They are pointless where ES-DE cannot
-    // reboot or power off the machine, so those platforms never offer them.
+    // The chooser Start menu always offers the two confirmed power buttons. They
+    // are pointless where ES-DE cannot reboot or power off the machine.
 #if !defined(__APPLE__) && !defined(__ANDROID__)
-    mPowerActionsEnabled = Settings::getInstance()->getBool("ShowChooserPowerMenu");
+    mPowerActionsEnabled = true;
 #endif
     mController = ProfileChooser::Controller::fromModel(mModel, mPowerActionsEnabled);
 

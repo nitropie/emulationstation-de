@@ -488,6 +488,32 @@ if(ANDROID)
     message("-- Building with Android version code " ${ANDROID_VERSION_CODE})
 endif()
 
+# Mobile codec artifacts are supplied by the external platform integration.
+if(ANDROID OR IOS)
+    if(ANDROID)
+        set(_codec_include_default "${PROJECT_SOURCE_DIR}/external/codecs/android/${ANDROID_CPU_ARCH}/include")
+        set(_codec_library_default "${PROJECT_SOURCE_DIR}/android/libs/${ANDROID_CPU_ARCH}")
+        set(_codec_suffix ".so")
+    else()
+        set(_codec_include_default "${PROJECT_SOURCE_DIR}/external/codecs/ios/include")
+        set(_codec_library_default "${PROJECT_SOURCE_DIR}/Frameworks")
+        set(_codec_suffix ".xcframework")
+    endif()
+    set(MOBILE_CODEC_INCLUDE_DIR "${_codec_include_default}" CACHE PATH "Mobile codec public headers")
+    set(MOBILE_CODEC_LIBRARY_DIR "${_codec_library_default}" CACHE PATH "Mobile codec libraries")
+    foreach(_codec_header png.h pngconf.h pnglibconf.h jpeglib.h jconfig.h jmorecfg.h
+                          webp/decode.h webp/encode.h webp/demux.h webp/mux_types.h webp/types.h)
+        if(NOT EXISTS "${MOBILE_CODEC_INCLUDE_DIR}/${_codec_header}")
+            message(FATAL_ERROR "MOBILE_CODEC_INCLUDE_DIR is missing ${_codec_header}: ${MOBILE_CODEC_INCLUDE_DIR}")
+        endif()
+    endforeach()
+    foreach(_codec_name png16 jpeg webpdemux webp sharpyuv)
+        if(NOT EXISTS "${MOBILE_CODEC_LIBRARY_DIR}/lib${_codec_name}${_codec_suffix}")
+            message(FATAL_ERROR "MOBILE_CODEC_LIBRARY_DIR is missing lib${_codec_name}${_codec_suffix}: ${MOBILE_CODEC_LIBRARY_DIR}")
+        endif()
+    endforeach()
+endif()
+
 # Affects the application updater and is used for displaying version info in the main menu.
 if(ES_VERSION MATCHES alpha OR ES_VERSION MATCHES beta OR ES_VERSION MATCHES dev)
     add_compile_definitions(IS_PRERELEASE)
@@ -533,7 +559,7 @@ if(IOS)
     set(COMMON_INCLUDE_DIRS ${COMMON_INCLUDE_DIRS}
                             ${CMAKE_CURRENT_SOURCE_DIR}/external/curl/include
                             ${CMAKE_CURRENT_SOURCE_DIR}/external/ffmpeg-kit/src/ffmpeg
-                            ${CMAKE_CURRENT_SOURCE_DIR}/external/FreeImage/Source
+                            ${MOBILE_CODEC_INCLUDE_DIR}
                             ${CMAKE_CURRENT_SOURCE_DIR}/external/freetype/include
                             ${CMAKE_CURRENT_SOURCE_DIR}/external/gettext/gettext-runtime/intl
                             ${CMAKE_CURRENT_SOURCE_DIR}/external/libgit2/include
@@ -580,7 +606,7 @@ elseif(ANDROID)
     set(COMMON_INCLUDE_DIRS ${COMMON_INCLUDE_DIRS}
                             ${CMAKE_CURRENT_SOURCE_DIR}/external/curl/include
                             ${CMAKE_CURRENT_SOURCE_DIR}/external/ffmpeg-kit/src/ffmpeg
-                            ${CMAKE_CURRENT_SOURCE_DIR}/external/freeimage/FreeImage/Source
+                            ${MOBILE_CODEC_INCLUDE_DIR}
                             ${CMAKE_CURRENT_SOURCE_DIR}/external/freetype/include
                             ${CMAKE_CURRENT_SOURCE_DIR}/external/gettext/gettext-runtime/intl
                             ${CMAKE_CURRENT_SOURCE_DIR}/external/harfbuzz/src
@@ -619,7 +645,13 @@ if(IOS)
                          ${PROJECT_SOURCE_DIR}/Frameworks/libswscale.xcframework
                          ${PROJECT_SOURCE_DIR}/Frameworks/libcurl.xcframework
                          ${PROJECT_SOURCE_DIR}/Frameworks/libfontconfig.xcframework
-                         ${PROJECT_SOURCE_DIR}/Frameworks/libfreeimage.xcframework
+                         ${MOBILE_CODEC_LIBRARY_DIR}/libpng16.xcframework
+                         ${MOBILE_CODEC_LIBRARY_DIR}/libjpeg.xcframework
+                         ${MOBILE_CODEC_LIBRARY_DIR}/libwebpdemux.xcframework
+                         ${MOBILE_CODEC_LIBRARY_DIR}/libwebp.xcframework
+                         ${MOBILE_CODEC_LIBRARY_DIR}/libsharpyuv.xcframework
+                         nsgif
+                         z
                          ${PROJECT_SOURCE_DIR}/Frameworks/libfreetype.xcframework
                          ${PROJECT_SOURCE_DIR}/Frameworks/libgit.xcframework
                          ${PROJECT_SOURCE_DIR}/Frameworks/libharfbuzz.xcframework
@@ -700,7 +732,12 @@ elseif(ANDROID)
                         # Other dependencies.
                         ${PROJECT_SOURCE_DIR}/android/libs/${ANDROID_CPU_ARCH}/libcurl.so
                         ${PROJECT_SOURCE_DIR}/android/libs/${ANDROID_CPU_ARCH}/libcrypto.so
-                        ${PROJECT_SOURCE_DIR}/android/libs/${ANDROID_CPU_ARCH}/libfreeimage.so
+                        ${MOBILE_CODEC_LIBRARY_DIR}/libpng16.so
+                        ${MOBILE_CODEC_LIBRARY_DIR}/libwebpdemux.so
+                        ${MOBILE_CODEC_LIBRARY_DIR}/libwebp.so
+                        ${MOBILE_CODEC_LIBRARY_DIR}/libsharpyuv.so
+                        nsgif
+                        z
                         ${PROJECT_SOURCE_DIR}/android/libs/${ANDROID_CPU_ARCH}/libfreetype.so
                         ${PROJECT_SOURCE_DIR}/android/libs/${ANDROID_CPU_ARCH}/libgit2.so
                         ${PROJECT_SOURCE_DIR}/android/libs/${ANDROID_CPU_ARCH}/libharfbuzz.so
@@ -708,7 +745,7 @@ elseif(ANDROID)
                         ${PROJECT_SOURCE_DIR}/android/libs/${ANDROID_CPU_ARCH}/libicui18n.a
                         ${PROJECT_SOURCE_DIR}/android/libs/${ANDROID_CPU_ARCH}/libicuuc.a
                         ${PROJECT_SOURCE_DIR}/android/libs/${ANDROID_CPU_ARCH}/libintl.so
-                        ${PROJECT_SOURCE_DIR}/android/libs/${ANDROID_CPU_ARCH}/libjpeg.so
+                        ${MOBILE_CODEC_LIBRARY_DIR}/libjpeg.so
                         ${PROJECT_SOURCE_DIR}/android/libs/${ANDROID_CPU_ARCH}/libpoppler.so
                         ${PROJECT_SOURCE_DIR}/android/libs/${ANDROID_CPU_ARCH}/libpugixml.a
                         ${PROJECT_SOURCE_DIR}/android/libs/${ANDROID_CPU_ARCH}/libSDL2.so

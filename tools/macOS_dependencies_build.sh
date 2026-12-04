@@ -184,7 +184,7 @@ fi
 
 cd libjpeg-turbo/build
 rm -f CMakeCache.txt
-cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$(pwd)/../../local_install -DCMAKE_INSTALL_PREFIX=$(pwd)/../../local_install -B . -S ..
+cmake -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$(pwd)/../../local_install -DCMAKE_INSTALL_PREFIX=$(pwd)/../../local_install -B . -S ..
 make clean
 make -j${JOBS}
 make install
@@ -267,18 +267,18 @@ cp cpp/libpoppler-cpp.3.0.0.dylib ../../../libpoppler-cpp.3.dylib
 cd ../..
 
 echo
-echo "Building FreeImage"
-
-if [ ! -d freeimage/FreeImage ]; then
-  echo "FreeImage directory is missing, aborting."
-  exit
+echo "Building libwebp"
+if [ ! -d libwebp ]; then
+  echo "libwebp directory is missing, aborting."
+  exit 1
 fi
-
-cd freeimage/FreeImage
-make clean
-make -j${JOBS}
-cp libfreeimage.a ../../..
-cd ../..
+cmake -S libwebp -B libwebp/build-native -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX="$(pwd)/local_install" -DBUILD_SHARED_LIBS=OFF \
+  -DWEBP_BUILD_ANIM_UTILS=OFF -DWEBP_BUILD_CWEBP=OFF -DWEBP_BUILD_DWEBP=OFF \
+  -DWEBP_BUILD_GIF2WEBP=OFF -DWEBP_BUILD_IMG2WEBP=OFF -DWEBP_BUILD_VWEBP=OFF \
+  -DWEBP_BUILD_WEBPINFO=OFF -DWEBP_BUILD_WEBPMUX=OFF -DWEBP_BUILD_EXTRAS=OFF || exit 1
+cmake --build libwebp/build-native --parallel "${JOBS}" || exit 1
+cmake --install libwebp/build-native || exit 1
 
 echo
 echo "Building libgit2"

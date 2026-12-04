@@ -2,7 +2,6 @@
 """Check every fixed-clock GIF frame against independent IDs and per-frame cadence."""
 
 import pathlib
-import gzip
 import sys
 
 BG = (50, 50, 50)
@@ -19,6 +18,8 @@ FRAMES = [
     (BG, GREEN, GREEN, YELLOW, BG, PURPLE),
 ]
 POINTS = [(40, 20), (160, 20), (280, 20), (40, 160), (160, 160), (280, 160)]
+# Fixed probes from the no-animation control, independent of another scenario's output.
+NO_ANIMATION = (BG, BG, BG, BG, BG, (206, 206, 206))
 
 
 def check_replacement(directory):
@@ -61,14 +62,14 @@ def check(directory):
         assert len(files) == 180
         for path in files[20:]:
             pixels = path.read_bytes().split(b"\n", 3)[3]
-            x, y = POINTS[0]
-            assert tuple(pixels[(y * 384 + x) * 3:(y * 384 + x) * 3 + 3]) == BG
+            values = tuple(tuple(pixels[(y * 384 + x) * 3:(y * 384 + x) * 3 + 3])
+                           for x, y in POINTS)
+            assert values == NO_ANIMATION, (path.name, values, NO_ANIMATION)
         print(f"PASS {name}: no-animation control captured")
         return
     if "-corrupt-frame-" in name:
         files = sorted(directory.glob("gif-*.ppm"))
         assert len(files) == 180
-        control = directory.parent / name.replace("-corrupt-frame-", "-corrupt-control-")
         for i, path in enumerate(files):
             if i < 20:
                 continue
@@ -78,15 +79,7 @@ def check(directory):
             if i < 24:
                 assert values[0] == (255, 0, 0), (i, values)
             else:
-                reference_path = control / path.name
-                if reference_path.exists():
-                    reference_data = reference_path.read_bytes()
-                else:
-                    reference_data = gzip.decompress(reference_path.with_suffix(".ppm.gz").read_bytes())
-                reference = reference_data.split(b"\n", 3)[3]
-                expected = tuple(tuple(reference[(y * 384 + x) * 3:(y * 384 + x) * 3 + 3])
-                                 for x, y in POINTS)
-                assert values == expected, (i, values, expected)
+                assert values == NO_ANIMATION, (i, values, NO_ANIMATION)
         print(f"PASS {name}: corrupt second frame removed the animation without stale pixels")
         return
     alternate = "-alternate-" in name

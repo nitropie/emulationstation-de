@@ -162,19 +162,6 @@
         "events": [
           {
             "event": "child-started",
-            "mode": "chooser"
-          },
-          {
-            "event": "child-ready",
-            "mode": "chooser"
-          },
-          {
-            "event": "action-accepted",
-            "action": "select-profile",
-            "source": "chooser"
-          },
-          {
-            "event": "child-started",
             "mode": "profile",
             "profileId": "david"
           },
@@ -185,11 +172,6 @@
           }
         ],
         "starts": [
-          {
-            "mode": "chooser",
-            "profileId": null,
-            "script": "chooser-4.txt"
-          },
           {
             "mode": "profile",
             "profileId": "david",

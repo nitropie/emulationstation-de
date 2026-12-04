@@ -21,8 +21,6 @@ key down down
 key down up
 key down down
 key down up
-key down down
-key down up
 key return down
 key return up
 wait-text "Change Guest passcode" 200

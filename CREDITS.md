@@ -89,9 +89,6 @@ https://ffmpeg.org
 Fontconfig \
 https://www.freedesktop.org/wiki/Software/fontconfig
 
-FreeImage \
-http://www.freeimage.sourceforge.net
-
 FreeType \
 https://www.freetype.org
 
@@ -121,6 +118,12 @@ https://www.libjpeg-turbo.org
 
 libpng \
 http://www.libpng.org
+
+libnsgif \
+https://www.netsurf-browser.org/projects/libnsgif/
+
+libwebp \
+https://developers.google.com/speed/webp
 
 LibTIFF \
 https://libtiff.gitlab.io/libtiff
@@ -160,6 +163,9 @@ https://github.com/nemtrif/utfcpp
 
 Vorbis \
 https://gitlab.xiph.org/xiph/vorbis
+
+zlib \
+https://zlib.net
 
 zstd \
 https://github.com/facebook/zstd

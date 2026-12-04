@@ -32,4 +32,3 @@ A more detailed breakdown can be found on the [Kanban](https://gitlab.com/es-de/
 * Proper audio mixer
 * Improved multi-threading
 * Reduced amount of gamelist reloading to retain cached textures and improve overall performance
-* Replacement for the FreeImage library

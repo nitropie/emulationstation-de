@@ -25,6 +25,8 @@ If you unzip and temporarily replace your ROMs directory with one of these, ever
 
 It's recommended to use a proper code editor for theme development, such as [VSCode](https://code.visualstudio.com) with the [Red Hat XML extension](https://github.com/redhat-developer/vscode-xml).
 
+Theme raster images support PNG, JPEG, WebP and GIF. Raster decoding identifies the format by its contents even if a raster extension is misleading; paths ending in `.svg` are handled as SVG, and automatic file discovery still uses the expected extensions. Convert BMP, TGA, TIFF, PSD, ICO and other unsupported raster images to PNG or WebP. SVG remains supported separately.
+
 A general comment regarding SVG graphic files is that fonts are not supported by the LunaSVG library so these need to be converted to paths in order for them to get rendered inside ES-DE. In Inkscape the relevant command is named _Object to Path_ but there should be equivalent functionality in other vector graphics editors. Embedded bitmaps are also not supported but this is generally a good thing as it's sometimes abused by simply embedding a raster image inside an SVG file, which is very misleading.
 
 Another general remark is that Linux almost always uses case-sensitive file systems (that's sometimes true for macOS as well). Therefore it's a good idea to always name files with lowercase characters only. Also make sure to regularly test on Linux if that's not your primary operating system.
@@ -2746,6 +2748,8 @@ Properties:
 
 GIF and Lottie (vector graphics) animations. The animation type is automatically selected based on the file extension with `.gif` for GIF animations and `.json` for Lottie animations. Note that Lottie animations take a lot of memory and CPU resources if scaled up to large sizes so it's advised to not add too many of these to the same view and to not make them too large. GIF animations on the other hand are not as demanding except if they're really long and/or of high resolution.
 
+GIF frame delays are read individually. A zero or missing delay becomes 100 ms; other delays are clamped to 20–1000 ms before applying `speed`. A GIF must include its stream trailer and is limited to 4096 pixels per side, 4,194,304 canvas pixels, 16 MiB encoded data, 4096 frames and 268,435,456 total frame-rectangle pixels.
+
 Also be aware that the [rlottie](https://github.com/Samsung/rlottie) library used by ES-DE is not compatible with all Lottie animations out there so you may need to convert them to a format that rlottie can read, or use some other animations altogether.
 
 Supported views:
@@ -2801,6 +2805,7 @@ Properties:
     - Default is `normal`
 * `iterationCount` - type: UNSIGNED_INTEGER
     - Number of times to play the animation until next time it's reset. Animation resets are triggered by various events like navigation between systems and gamelists, reloading of gamelists, opening of menus etc.
+    - For GIFs, one `alternate` or `alternateReverse` iteration is a full round trip; a finite animation holds its starting endpoint after its last round trip. Finite `normal` and `reverse` animations hold their final endpoint.
     - Minimum value is `0` and maximum value is `10`
     - Default is `0` (infinite amount of times)
 * `interpolation` - type: STRING

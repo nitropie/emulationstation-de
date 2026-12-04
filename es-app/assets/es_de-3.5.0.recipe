@@ -29,6 +29,14 @@ REQUIRES="
 	lib:libavutil$secondaryArchSuffix
 	lib:libcurl$secondaryArchSuffix
 	lib:libfreeimage$secondaryArchSuffix
+	lib:libjpeg$secondaryArchSuffix
+	libjpeg_turbo$secondaryArchSuffix
+	libpng16$secondaryArchSuffix
+	lib:libpng16$secondaryArchSuffix
+	libwebp$secondaryArchSuffix
+	lib:libwebp$secondaryArchSuffix
+	lib:libwebpdemux$secondaryArchSuffix
+	lib:libswscale$secondaryArchSuffix
 	lib:libfreetype$secondaryArchSuffix
 	lib:libharfbuzz$secondaryArchSuffix
 	lib:libgit2$secondaryArchSuffix
@@ -47,6 +55,14 @@ BUILD_REQUIRES="
 	devel:libavutil$secondaryArchSuffix >= 58
 	devel:libcurl$secondaryArchSuffix
 	devel:libfreeimage$secondaryArchSuffix
+	devel:libjpeg$secondaryArchSuffix
+	libjpeg_turbo${secondaryArchSuffix}_devel
+	libpng16${secondaryArchSuffix}_devel
+	devel:libpng16$secondaryArchSuffix
+	libwebp${secondaryArchSuffix}_devel
+	devel:libwebp$secondaryArchSuffix
+	devel:libwebpdemux$secondaryArchSuffix
+	devel:libswscale$secondaryArchSuffix
 	devel:libfreetype$secondaryArchSuffix
 	devel:libharfbuzz$secondaryArchSuffix
 	devel:libgit2$secondaryArchSuffix >= 1.9

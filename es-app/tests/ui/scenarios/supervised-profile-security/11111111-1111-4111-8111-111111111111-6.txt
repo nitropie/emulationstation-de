@@ -10,8 +10,22 @@ key down up
 key return down
 key return up
 wait-text "CHANGE PASSCODE" 200
+# Turn the kiosk requirement on first, then clear while it is confirmed ON:
+# the clear must commit it OFF and the next kiosk exit must be prompt-free.
 key down down
 key down up
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+wait-text "security passcode=true login=off login-locked=false kiosk=on kiosk-enabled=true gate-required=true gate-available=true" 200
+capture phase6-kiosk-on-before-clear
+key up down
+key up up
+key up down
+key up up
 key return down
 key return up
 wait-text "REMOVE THE PASSCODE?" 200

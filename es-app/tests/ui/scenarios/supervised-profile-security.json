@@ -266,6 +266,11 @@
             "event": "rpc-accepted",
             "source": "david",
             "action": "set-passcode"
+          },
+          {
+            "event": "rpc-accepted",
+            "source": "david",
+            "action": "set-passcode"
           }
         ],
         "starts": [

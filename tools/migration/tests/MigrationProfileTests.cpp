@@ -551,7 +551,9 @@ TEST_CASE(profileDbMetadataOnlyFirstStartSeedsExactlyOnce)
     EXPECT(ProfileSettings::readFile((fixture.profile / "bundle.json").string(), bytes, error));
     EXPECT(ProfileSettings::parse(bytes, sProfileId, bundle, error));
     const long long before {integer(database.handle(), "SELECT count(*) FROM revisions")};
-    ProfileSettings::Store settings {database, revisions};
+    // The migration first-start contract records one seed revision; the runtime passes false
+    // and inherits the live device defaults instead.
+    ProfileSettings::Store settings {database, revisions, true};
     EXPECT(settings.initialize(bundle, error));
     EXPECT(integer(database.handle(), "SELECT count(*) FROM revisions") == before + 1);
     EXPECT(text(database.handle(), "SELECT source FROM revisions ORDER BY rev_id DESC LIMIT 1") ==

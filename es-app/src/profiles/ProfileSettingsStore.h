@@ -49,6 +49,10 @@ namespace ProfileSettings
         // The database and the revision store are owned by ProfileMode and shared with the other
         // stores.
         Store(ProfileDatabase& database, RevisionStore& revisions);
+        // The migration tool's first-start contract records one seed revision; the runtime
+        // inherits live defaults and leaves the scope empty. The two-argument constructor keeps
+        // the runtime behaviour.
+        Store(ProfileDatabase& database, RevisionStore& revisions, bool seedOnFirstStart);
         // The migration converter fixes its provenance at construction. Runtime call sites keep
         // the constructor above and therefore source 'ui' with the standard summary.
         Store(ProfileDatabase& database,
@@ -123,6 +127,7 @@ namespace ProfileSettings
         Bundle mBundle;
         bool mHasBundle {false};
         std::set<std::string> mOverrideKeys;
+        bool mSeedOnFirstStart {false};
     };
 } // namespace ProfileSettings
 

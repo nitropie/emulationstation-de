@@ -4,10 +4,9 @@ key escape up
 wait-text "MAIN MENU" 120
 key return down
 key return up
-wait-text "NAME AND AVATAR" 120
+wait-text "PROFILE INFO" 120
 key return down
 key return up
-wait-text "NAME   David 2" 200
-assert-text "Cat"
+wait-text "profile-info name=David 2 avatar=cat changed=false" 200
 capture metadata-avatar
 quit

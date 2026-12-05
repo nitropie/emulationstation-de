@@ -20,13 +20,13 @@ key escape down
 key escape up
 wait-text "MAIN MENU" 120
 assert-absent "ENTER KIOSK MODE"
-capture rbac-main-menu
+capture main-menu-user
 
 # The PROFILE menu owns ENTER KIOSK. PROFILE is the first main-menu entry,
 # and ENTER KIOSK follows NAME AND AVATAR inside it.
 key return down
 key return up
-wait-text "NAME AND AVATAR" 120
+wait-text "PROFILE INFO" 120
 assert-text "ENTER KIOSK"
 key down down
 key down up
@@ -45,7 +45,6 @@ assert-absent "INPUT DEVICE SETTINGS"
 assert-absent "WI-FI"
 assert-absent "BLUETOOTH"
 assert-absent "LOGOUT"
-assert-absent "MAIN MENU"
 # The menu opens with a short scale-in animation; capture the settled frame.
 wait-frames 30
 capture kiosk-menu

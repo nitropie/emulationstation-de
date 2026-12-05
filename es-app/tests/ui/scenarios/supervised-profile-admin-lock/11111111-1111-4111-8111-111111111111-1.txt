@@ -2,16 +2,17 @@ wait-text "First fixture game." 600
 key escape down
 key escape up
 wait-text "MAIN MENU" 120
+assert-text "PROFILE"
+capture main-menu-admin
 key return down
 key return up
-wait-text "NAME AND AVATAR" 120
+wait-text "PROFILE INFO" 120
 key down down
 key down up
 key return down
 key return up
-wait-text "KIOSK EXIT PASSCODE" 200
-assert-text "LOGIN PASSCODE: REQUIRED"
+wait-text "CHANGE PASSCODE" 200
 assert-absent "REMOVE PASSCODE"
-assert-absent "LOGIN PASSCODE: OFF"
+wait-text "security passcode=true login=on login-locked=true kiosk=off kiosk-enabled=true gate-required=false gate-available=true" 200
 capture admin-security
 quit

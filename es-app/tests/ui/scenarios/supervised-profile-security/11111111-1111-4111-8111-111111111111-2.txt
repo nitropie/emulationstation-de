@@ -4,13 +4,13 @@ key escape up
 wait-text "MAIN MENU" 120
 key return down
 key return up
-wait-text "NAME AND AVATAR" 120
+wait-text "ENTER KIOSK" 120
 key down down
 key down up
 key return down
 key return up
-wait-text "KIOSK EXIT PASSCODE" 200
-assert-text "CHANGE PASSCODE"
+wait-text "CHANGE PASSCODE" 200
 assert-absent "SET PASSCODE"
-capture security-changed
+wait-text "security passcode=true login=off login-locked=false kiosk=off kiosk-enabled=true gate-required=false gate-available=true" 120
+capture profile-security
 quit

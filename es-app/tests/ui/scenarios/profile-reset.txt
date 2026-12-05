@@ -47,7 +47,7 @@ key up down
 key up up
 key return down
 key return up
-wait-text "NAME AND AVATAR" 300
+wait-text "PROFILE INFO" 300
 key down down
 key down up
 key down down
@@ -57,8 +57,8 @@ key down up
 wait-text "RESET PROFILE SETTINGS" 120
 key return down
 key return up
-wait-text "RESET EVERY UI SETTING TO THE DEVICE DEFAULTS?" 300
-capture reset-profile-confirm
+wait-text "RESET PROFILE SETTINGS?" 300
+capture dialog-reset-profile
 key return down
 key return up
 wait-text "RESET TO DEVICE DEFAULTS" 300
@@ -80,13 +80,12 @@ wait-text "MAIN MENU" 120
 wait-frames 300
 capture main-menu-restored
 
-# Prove the metadata survived: open PROFILE and then NAME AND AVATAR.
+# Prove the metadata survived: open PROFILE and then PROFILE INFO.
 key return down
 key return up
-wait-text "NAME AND AVATAR" 300
+wait-text "PROFILE INFO" 300
 key return down
 key return up
-wait-text "NAME   David" 300
-assert-text "Dog"
+wait-text "profile-info name=David avatar=dog changed=false" 300
 capture profile-reset-metadata
 quit

@@ -16,6 +16,7 @@
 #include "guis/GuiPasscodePrompt.h"
 #include "guis/GuiOnboarding.h"
 #include "guis/GuiProfile.h"
+#include "guis/GuiProfileSecurity.h"
 #include "guis/GuiProfileChooser.h"
 #include "guis/GuiWelcome.h"
 #include "guis/GuiAvatarPicker.h"
@@ -129,6 +130,8 @@ namespace
             // row is below the avatar grid, and a screenshot hash would not say why.
             if (auto* profile = dynamic_cast<GuiProfile*>(top))
                 sSceneText.push_back(profile->sceneState());
+            if (auto* security = dynamic_cast<GuiProfileSecurity*>(top))
+                sSceneText.push_back(security->sceneState());
             if (auto* prompt = dynamic_cast<GuiPasscodePrompt*>(top))
                 sSceneText.push_back(prompt->sceneState());
             if (!sPasscodeMode.empty())

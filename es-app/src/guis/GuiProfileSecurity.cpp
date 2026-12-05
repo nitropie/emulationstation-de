@@ -8,12 +8,16 @@
 
 #include "Log.h"
 #include "Window.h"
+#include "components/SwitchComponent.h"
 #include "components/TextComponent.h"
+#include "guis/GuiCardDialog.h"
 #include "guis/GuiMsgBox.h"
 #include "guis/GuiPasscodePrompt.h"
+#include "profiles/KioskExit.h"
 #include "profiles/ProfileMode.h"
 #include "profiles/ProfileRbac.h"
 #include "profiles/SessionAction.h"
+#include "renderers/Renderer.h"
 #include "utils/LocalizationUtil.h"
 
 #include <functional>
@@ -21,7 +25,8 @@
 
 namespace
 {
-    constexpr unsigned int sDimTextColor {0x9A9AA8FF};
+    constexpr unsigned int sDimTextColor {0x8A8A8AFF};
+    constexpr const char* sLock {"\uf023"};
 
     void addActionRow(GuiSettings& menu,
                       const std::string& label,
@@ -35,20 +40,10 @@ namespace
         row.addElement(text, true);
         menu.addRow(row);
     }
-
-    void addStatusRow(GuiSettings& menu, const std::string& label)
-    {
-        ComponentListRow row;
-        auto text = std::make_shared<TextComponent>(label, Font::get(FONT_SIZE_MEDIUM),
-                                                    sDimTextColor);
-        text->setSelectable(false);
-        row.addElement(text, true);
-        menu.addRow(row);
-    }
 } // namespace
 
 GuiProfileSecurity::GuiProfileSecurity()
-    : GuiSettings(_("PASSCODE AND SECURITY"))
+    : GuiSettings(_("SECURITY"))
     , mWindow {Window::getInstance()}
 {
     const ProfileSession::CatalogEntry& entry {ProfileMode::session().entry()};
@@ -59,27 +54,59 @@ GuiProfileSecurity::GuiProfileSecurity()
 
     addActionRow(*this, mHasPasscode ? _("CHANGE PASSCODE") : _("SET PASSCODE"),
                  [this] { changePasscode(); }, mMenuColorPrimary);
-
-    if (!mAdmin && mHasPasscode) {
+    if (!mAdmin && mHasPasscode)
         addActionRow(*this, _("REMOVE PASSCODE"), [this] { requestClear(); }, mMenuColorPrimary);
+
+    // Require passcode at login: always on for an admin, locked.
+    {
+        ComponentListRow row;
+        auto label = std::make_shared<TextComponent>(_("REQUIRE PASSCODE AT LOGIN"),
+                                                     Font::get(FONT_SIZE_MEDIUM),
+                                                     sDimTextColor);
+        label->setSelectable(!mAdmin);
+        row.addElement(label, true);
+        if (mAdmin) {
+            const float scale {Renderer::getInstance()->getScreenWidth() / 1280.0f};
+            auto spacer = std::make_shared<TextComponent>(
+                "", Font::get(FONT_SIZE_SMALL), sDimTextColor, ALIGN_CENTER, ALIGN_CENTER,
+                glm::ivec2 {0, 0}, glm::vec3 {0.0f, 0.0f, 0.0f},
+                glm::vec2 {14.0f * scale, 1.0f});
+            spacer->setSelectable(false);
+            row.addElement(spacer, false);
+            auto lock = std::make_shared<TextComponent>(sLock, Font::get(FONT_SIZE_MEDIUM),
+                                                        sDimTextColor);
+            lock->setSelectable(false);
+            row.addElement(lock, false);
+            auto gap = std::make_shared<TextComponent>(
+                "", Font::get(FONT_SIZE_SMALL), sDimTextColor, ALIGN_CENTER, ALIGN_CENTER,
+                glm::ivec2 {0, 0}, glm::vec3 {0.0f, 0.0f, 0.0f},
+                glm::vec2 {10.0f * scale, 1.0f});
+            gap->setSelectable(false);
+            row.addElement(gap, false);
+        }
+        mLoginToggle = std::make_shared<SwitchComponent>(mRequireForLogin);
+        mLoginToggle->setCallback([this] { submit(false, !mRequireForLogin, true, false, false,
+                                                  std::string()); });
+        mLoginToggle->setEnabled(!mAdmin);
+        row.addElement(mLoginToggle, false);
+        addRow(row);
     }
 
-    if (mAdmin) {
-        // An admin always keeps the login requirement; there is no control to
-        // weaken it.
-        addStatusRow(*this, std::string {_("LOGIN PASSCODE")} + ": " + _("REQUIRED"));
+    // Require passcode to exit kiosk: enabled only when a passcode exists.
+    {
+        ComponentListRow row;
+        auto label = std::make_shared<TextComponent>(_("REQUIRE PASSCODE TO EXIT KIOSK"),
+                                                     Font::get(FONT_SIZE_MEDIUM),
+                                                     mMenuColorPrimary);
+        label->setSelectable(true);
+        row.addElement(label, true);
+        mKioskToggle = std::make_shared<SwitchComponent>(mRequireForKiosk);
+        mKioskToggle->setCallback([this] { submit(false, false, false, !mRequireForKiosk, true,
+                                                  std::string()); });
+        mKioskToggle->setEnabled(mHasPasscode);
+        row.addElement(mKioskToggle, false);
+        addRow(row);
     }
-    else {
-        addActionRow(*this,
-                     std::string {_("LOGIN PASSCODE")} + ": " +
-                         (mRequireForLogin ? _("ON") : _("OFF")),
-                     [this] { toggleLogin(); }, mMenuColorPrimary);
-    }
-
-    addActionRow(*this,
-                 std::string {_("KIOSK EXIT PASSCODE")} + ": " +
-                     (mRequireForKiosk ? _("ON") : _("OFF")),
-                 [this] { toggleKiosk(); }, mMenuColorPrimary);
 }
 
 void GuiProfileSecurity::changePasscode()
@@ -102,24 +129,6 @@ void GuiProfileSecurity::submitClear()
     submit(true, false, false, false, false, std::string());
 }
 
-void GuiProfileSecurity::toggleLogin()
-{
-    if (!mRequireForLogin && !mHasPasscode) {
-        mWindow->pushGui(new GuiMsgBox(_("SET A PASSCODE BEFORE REQUIRING IT AT LOGIN")));
-        return;
-    }
-    submit(false, !mRequireForLogin, true, false, false, std::string());
-}
-
-void GuiProfileSecurity::toggleKiosk()
-{
-    if (!mRequireForKiosk && !mHasPasscode) {
-        mWindow->pushGui(new GuiMsgBox(_("SET A PASSCODE BEFORE REQUIRING IT TO EXIT KIOSK")));
-        return;
-    }
-    submit(false, false, false, !mRequireForKiosk, true, std::string());
-}
-
 void GuiProfileSecurity::submit(const bool clearPasscode,
                                 const bool requireForLogin,
                                 const bool hasRequireForLogin,
@@ -137,6 +146,60 @@ void GuiProfileSecurity::submit(const bool clearPasscode,
     request.requireForKiosk = requireForKiosk;
     request.hasRequireForKiosk = hasRequireForKiosk;
     std::string error;
-    if (!SessionAction::publish(request, error))
-        mWindow->pushGui(new GuiMsgBox(error.empty() ? _("THE PASSCODE WAS NOT CHANGED") : error));
+    SessionAction::Result result;
+    if (!SessionAction::publish(request, error, &result)) {
+        mWindow->pushGui(new GuiCardDialog(_("SECURITY NOT UPDATED"),
+                                           {error.empty() ? _("THE CHANGE WAS REFUSED") : error},
+                                           {{_("OK"), nullptr}}));
+        refreshToggles();
+        return;
+    }
+    applyResult(result, clearPasscode, hasRequireForLogin, requireForLogin, hasRequireForKiosk,
+                requireForKiosk);
+}
+
+void GuiProfileSecurity::applyResult(const SessionAction::Result& result,
+                                     const bool clearPasscode,
+                                     const bool hasRequireForLogin,
+                                     const bool requireForLogin,
+                                     const bool hasRequireForKiosk,
+                                     const bool requireForKiosk)
+{
+    if (clearPasscode)
+        mHasPasscode = false;
+    else
+        mHasPasscode = result.gateHasPasscode || result.profileHasPasscode;
+    if (hasRequireForLogin)
+        mRequireForLogin = requireForLogin;
+    if (hasRequireForKiosk)
+        mRequireForKiosk = requireForKiosk;
+
+    // The prompt's new passcode is applied to the live exit gate immediately.
+    std::string gateError;
+    KioskExit::applyGate(mRequireForKiosk,
+                         result.gateHasPasscode ? result.passcodeHash : std::string(),
+                         gateError);
+    ProfileMode::reloadMetadata();
+    refreshToggles();
+}
+
+void GuiProfileSecurity::refreshToggles()
+{
+    if (mLoginToggle != nullptr)
+        mLoginToggle->setState(mRequireForLogin);
+    if (mKioskToggle != nullptr) {
+        mKioskToggle->setState(mRequireForKiosk);
+        mKioskToggle->setEnabled(mHasPasscode);
+    }
+}
+
+std::string GuiProfileSecurity::sceneState() const
+{
+    return std::string {"security passcode="} + (mHasPasscode ? "true" : "false") +
+           " login=" + (mRequireForLogin ? "on" : "off") + " login-locked=" +
+           (mAdmin ? "true" : "false") + " kiosk=" +
+           (mRequireForKiosk ? "on" : "off") + " kiosk-enabled=" +
+           (mHasPasscode ? "true" : "false") + " gate-required=" +
+           (KioskExit::required() ? "true" : "false") + " gate-available=" +
+           (KioskExit::available() ? "true" : "false");
 }

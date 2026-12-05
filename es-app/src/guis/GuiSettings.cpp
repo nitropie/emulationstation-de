@@ -23,7 +23,7 @@
 
 #include <SDL2/SDL.h>
 
-GuiSettings::GuiSettings(std::string title)
+GuiSettings::GuiSettings(std::string title, const bool addBackButton)
     : mRenderer {Renderer::getInstance()}
     , mMenu {title}
     , mGoToSystem {nullptr}
@@ -42,7 +42,8 @@ GuiSettings::GuiSettings(std::string title)
     , mInvalidateCachedBackground {false}
 {
     addChild(&mMenu);
-    mMenu.addButton(_("BACK"), _("back"), [this] { delete this; });
+    if (addBackButton)
+        mMenu.addButton(_("BACK"), _("back"), [this] { delete this; });
 
     setSize(Renderer::getScreenWidth(), Renderer::getScreenHeight());
     mMenu.setPosition((mSize.x - mMenu.getSize().x) / 2.0f, Renderer::getScreenHeight() * 0.13f);

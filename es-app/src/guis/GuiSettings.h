@@ -19,7 +19,8 @@
 class GuiSettings : public GuiComponent
 {
 public:
-    GuiSettings(std::string title);
+    // Main menus pass false: they use the same chrome as GuiMenu and close on B.
+    GuiSettings(std::string title, bool addBackButton = true);
     virtual ~GuiSettings();
 
     void save();

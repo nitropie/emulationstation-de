@@ -4,7 +4,8 @@ key escape up
 wait-text "MAIN MENU" 120
 key return down
 key return up
-wait-text "NAME AND AVATAR" 120
+wait-text "PROFILE INFO" 120
+capture profile-menu
 key down down
 key down up
 key down down
@@ -18,13 +19,8 @@ key down up
 wait-text "DELETE PROFILE" 120
 key return down
 key return up
-wait-text "DELETE THIS PROFILE?" 300
-key return down
-key return up
-wait-text "ENTER PASSCODE" 300
-text "000000"
-wait-frames 3
-key return down
-key return up
-capture last-admin-attempt
-expect-exit
+wait-text "CANNOT DELETE PROFILE" 300
+assert-text "This is the only admin profile."
+assert-absent "DELETE THIS PROFILE?"
+capture dialog-cannot-delete
+quit

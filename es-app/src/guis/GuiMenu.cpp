@@ -9,6 +9,8 @@
 
 #include "guis/GuiMenu.h"
 
+#include "guis/MainMenuFooter.h"
+
 #include "profiles/ProfileRbac.h"
 
 #include "guis/GuiHistory.h"
@@ -16,6 +18,7 @@
 
 #include "guis/GuiDeviceSettings.h"
 #include "guis/GuiProfileMenu.h"
+#include "guis/ProfileHeaderStrip.h"
 #include "profiles/DeviceSettingsStore.h"
 #include "profiles/ProfileMode.h"
 #include "profiles/ProfileSwitch.h"
@@ -141,6 +144,8 @@ GuiMenu::GuiMenu()
     if (showPower || showLogout)
         addEntry(_("QUIT"), mMenuColorPrimary, true, [this] { openQuitMenu(); });
 
+    if (ProfileMode::isMode())
+        mMenu.setHeader(ProfileHeaderStrip::current(mMenu.getSize().x));
     addChild(&mMenu);
     addVersionInfo();
     setSize(mMenu.getSize());
@@ -149,7 +154,9 @@ GuiMenu::GuiMenu()
 }
 
 GuiMenu::~GuiMenu()
-{    if (ViewController::getInstance()->getState().viewing != ViewController::ViewMode::NOTHING) {
+{
+    removeChild(&mVersion);
+    if (ViewController::getInstance()->getState().viewing != ViewController::ViewMode::NOTHING) {
         // This is required for the situation where scrolling started just before the menu
         // was openened. Without this, the scrolling would run until manually stopped after
         // the menu has been closed.
@@ -2560,30 +2567,7 @@ void GuiMenu::openQuitMenu()
 
 void GuiMenu::addVersionInfo()
 {
-    mVersion.setFont(Font::get(FONT_SIZE_SMALL));
-    mVersion.setAutoCalcExtent(glm::ivec2 {0, 0});
-    mVersion.setColor(mMenuColorTertiary);
-
-    const std::string applicationName {"ES-DE"};
-
-#if defined(IS_PRERELEASE)
-#if defined(__ANDROID__)
-    mVersion.setText(applicationName + "  " + Utils::String::toUpper(PROGRAM_VERSION_STRING) + "-" +
-                     std::to_string(ANDROID_VERSION_CODE) + " (Built " + __DATE__ + ")");
-#else
-    mVersion.setText(applicationName + "  " + Utils::String::toUpper(PROGRAM_VERSION_STRING) +
-                     " (Built " + __DATE__ + ")");
-#endif
-#else
-#if defined(__ANDROID__)
-    mVersion.setText(applicationName + "  " + Utils::String::toUpper(PROGRAM_VERSION_STRING) + "-" +
-                     std::to_string(ANDROID_VERSION_CODE));
-#else
-    mVersion.setText(applicationName + "  " + Utils::String::toUpper(PROGRAM_VERSION_STRING));
-#endif
-#endif
-
-    mVersion.setHorizontalAlignment(ALIGN_CENTER);
+    MainMenuFooter::apply(mVersion, mMenuColorTertiary);
     addChild(&mVersion);
 }
 

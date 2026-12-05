@@ -10,6 +10,7 @@
 #include "Settings.h"
 #include "Window.h"
 #include "components/TextComponent.h"
+#include "guis/GuiCardDialog.h"
 #include "guis/GuiHistory.h"
 #include "guis/GuiMsgBox.h"
 #include "guis/GuiPasscodePrompt.h"
@@ -30,6 +31,18 @@
 
 namespace
 {
+    constexpr unsigned int sDimTextColor {0x8A8A8AFF};
+    constexpr const char* sLock {"\uf023"};
+
+    int adminCount()
+    {
+        int admins {0};
+        for (const ProfileSession::CatalogEntry& entry : ProfileMode::session().catalog().profiles)
+            if (entry.role == "admin")
+                ++admins;
+        return admins;
+    }
+
     void addActionRow(GuiSettings& menu,
                       const std::string& label,
                       std::function<void()> action,
@@ -55,11 +68,11 @@ GuiProfileMenu::GuiProfileMenu()
 
     const ProfileRbac::State rbac {ProfileRbac::current()};
 
-    addActionRow(*this, _("NAME AND AVATAR"), [this] { mWindow->pushGui(new GuiProfile()); },
+    addActionRow(*this, _("PROFILE INFO"), [this] { mWindow->pushGui(new GuiProfile()); },
                  mMenuColorPrimary);
 
     if (SessionAction::isAvailable()) {
-        addActionRow(*this, _("PASSCODE AND SECURITY"),
+        addActionRow(*this, _("SECURITY"),
                      [this] { mWindow->pushGui(new GuiProfileSecurity()); }, mMenuColorPrimary);
     }
 
@@ -69,7 +82,7 @@ GuiProfileMenu::GuiProfileMenu()
     }
 
     if (GuiHistory::visible()) {
-        addActionRow(*this, _("CONFIGURATION HISTORY"),
+        addActionRow(*this, _("HISTORY"),
                      [this] { mWindow->pushGui(new GuiConfigurationHistory()); },
                      mMenuColorPrimary);
     }
@@ -80,7 +93,27 @@ GuiProfileMenu::GuiProfileMenu()
     }
 
     if (ProfileRbac::canDeleteOwnProfile(rbac) && SessionAction::isAvailable()) {
-        addActionRow(*this, _("DELETE PROFILE"), [this] { requestDelete(); }, mMenuColorPrimary);
+        const bool lastAdmin {ProfileRbac::permanentRole() == ProfileRbac::Role::Admin &&
+                              adminCount() <= 1};
+        if (!lastAdmin) {
+            addActionRow(*this, _("DELETE PROFILE"), [this] { requestDelete(); },
+                         mMenuColorPrimary);
+        }
+        else {
+            // The guard answers with CANNOT DELETE PROFILE; the lock makes that visible first.
+            ComponentListRow row;
+            row.makeAcceptInputHandler([this] { requestDelete(); });
+            auto label = std::make_shared<TextComponent>(_("DELETE PROFILE"),
+                                                         Font::get(FONT_SIZE_MEDIUM),
+                                                         sDimTextColor);
+            label->setSelectable(true);
+            row.addElement(label, true);
+            auto lock = std::make_shared<TextComponent>(sLock, Font::get(FONT_SIZE_MEDIUM),
+                                                        sDimTextColor);
+            lock->setSelectable(false);
+            row.addElement(lock, false);
+            addRow(row);
+        }
     }
 }
 
@@ -97,9 +130,11 @@ void GuiProfileMenu::enterKiosk()
 
 void GuiProfileMenu::resetToSeed()
 {
-    mWindow->pushGui(new GuiMsgBox(
-        _("RESET EVERY UI SETTING TO THE DEVICE DEFAULTS? SAVES AND PROFILE DETAILS ARE KEPT"),
-        _("YES"), [this] { resetToSeedConfirmed(); }, _("NO"), nullptr));
+    mWindow->pushGui(new GuiCardDialog(
+        _("RESET PROFILE SETTINGS?"),
+        {_("Clear custom overrides and inherit device defaults"),
+         _("for all settings?")},
+        {{_("RESET"), [this] { resetToSeedConfirmed(); }}, {_("CANCEL"), nullptr}}));
 }
 
 void GuiProfileMenu::resetToSeedConfirmed()
@@ -148,6 +183,15 @@ void GuiProfileMenu::resetToSeedConfirmed()
 void GuiProfileMenu::requestDelete()
 {
     const bool admin {ProfileRbac::permanentRole() == ProfileRbac::Role::Admin};
+    if (admin) {
+        if (adminCount() <= 1) {
+            mWindow->pushGui(new GuiCardDialog(
+                _("CANNOT DELETE PROFILE"),
+                {_("This is the only admin profile."), _("Promote another user to admin first.")},
+                {{_("OK"), nullptr}}));
+            return;
+        }
+    }
     mWindow->pushGui(new GuiMsgBox(
         _("DELETE THIS PROFILE? ITS SETTINGS AND SAVES WILL BE REMOVED"), _("YES"),
         [this, admin] {

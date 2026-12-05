@@ -306,6 +306,16 @@
             "event": "child-ready",
             "mode": "profile",
             "profileId": "david"
+          },
+          {
+            "event": "rpc-accepted",
+            "source": "david",
+            "action": "set-passcode"
+          },
+          {
+            "event": "rpc-accepted",
+            "source": "david",
+            "action": "set-passcode"
           }
         ],
         "starts": [
@@ -325,9 +335,9 @@
           "david": {
             "role": "user",
             "requireForLogin": false,
-            "requireForKiosk": false,
+            "requireForKiosk": true,
             "mustSetPassword": false,
-            "passcodeHash": "absent"
+            "passcodeHash": "stored"
           }
         },
         "lastProfile": "david",

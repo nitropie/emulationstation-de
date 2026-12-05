@@ -8,17 +8,17 @@ key escape down
 key escape up
 wait-text "MAIN MENU" 120
 assert-text "PROFILE"
-# The first Return opens the PROFILE screen, the second the on-screen keyboard.
+# The first Return opens the PROFILE menu, the second the DISPLAY NAME editor.
 key return down
 key return up
-wait-text "NAME AND AVATAR" 120
+wait-text "PROFILE INFO" 120
 key return down
 key return up
-wait-text "NAME   David" 120
+wait-text "profile-info name=David avatar=dog changed=false" 120
 capture profile-screen
 key return down
 key return up
-wait-text "PROFILE NAME" 120
+wait-frames 10
 wait-text "David" 120
 
 # Down selects "1" (column 0, row 0); right twice to column 2, down four times to SPACE.
@@ -65,7 +65,7 @@ controller up up
 wait-frames 2
 controller a down
 controller a up
-wait-text "must be 1 to 32" 120
+wait-text "A NAME IS REQUIRED" 120
 assert-text "David"
 assert-absent "David 2"
 capture rejected

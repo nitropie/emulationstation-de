@@ -21,7 +21,7 @@
 
 MenuComponent::MenuComponent(std::string title, const std::shared_ptr<Font>& titleFont)
     : mRenderer {Renderer::getInstance()}
-    , mGrid {glm::ivec2 {2, 4}}
+    , mGrid {glm::ivec2 {2, 5}}
     , mNeedsSaving {false}
 {
     addChild(&mBackground);
@@ -34,6 +34,7 @@ MenuComponent::MenuComponent(std::string title, const std::shared_ptr<Font>& tit
     mTitle->setColor(mMenuColorTitle);
     setTitle(title, titleFont);
     mGrid.setEntry(mTitle, glm::ivec2 {0, 0}, false, true, glm::ivec2 {2, 2});
+    mGrid.setRowHeightPerc(4, 0.0001f);
 
     // Set up list which will never change (externally, anyway).
     mList = std::make_shared<ComponentList>();
@@ -96,10 +97,12 @@ void MenuComponent::updateSize()
 {
     const float maxHeight {mRenderer->getScreenHeight() *
                            (mRenderer->getIsVerticalOrientation() ? 0.70f : 0.80f)};
-    float height {TITLE_HEIGHT + mList->getTotalRowHeight() + getButtonGridHeight() +
+    const float headerHeight {mHeader != nullptr ? mHeader->getSize().y : 0.0f};
+    float height {TITLE_HEIGHT + headerHeight + mList->getTotalRowHeight() +
+                  getButtonGridHeight() +
                   (2.0f * mRenderer->getScreenResolutionModifier())};
     if (height > maxHeight) {
-        height = TITLE_HEIGHT + getButtonGridHeight();
+        height = TITLE_HEIGHT + headerHeight + getButtonGridHeight();
         int i {0};
         while (i < mList->size()) {
             // Add the separator height to the row height so that it also gets properly rendered.
@@ -126,7 +129,18 @@ void MenuComponent::onSizeChanged()
     // Update grid row/column sizes.
     mGrid.setRowHeightPerc(0, TITLE_HEIGHT / mSize.y / 2.0f);
     mGrid.setRowHeightPerc(1, TITLE_HEIGHT / mSize.y / 2.0f);
-    mGrid.setRowHeightPerc(3, getButtonGridHeight() / mSize.y);
+    mGrid.setRowHeightPerc(4, 0.0001f);
+    if (mHeader != nullptr) {
+        mHeader->setSize(mSize.x, mHeader->getSize().y);
+        mGrid.setRowHeightPerc(2, mHeader->getSize().y / mSize.y);
+        // The list row must go back to automatic: an older layout may have pinned it.
+        mGrid.setRowHeightPerc(3, 0.0f);
+        mGrid.setRowHeightPerc(4, getButtonGridHeight() / mSize.y);
+    }
+    else {
+        mGrid.setRowHeightPerc(2, 0.0f);
+        mGrid.setRowHeightPerc(3, getButtonGridHeight() / mSize.y);
+    }
 
     mGrid.setColWidthPerc(1, 0.055f);
 
@@ -140,6 +154,26 @@ void MenuComponent::onSizeChanged()
 
     glm::vec3 titlePos {mTitle->getPosition()};
     mTitle->setPosition(titlePos.x + indicatorsSize / 2.0f, titlePos.y, titlePos.z);
+}
+
+void MenuComponent::setHeader(std::shared_ptr<GuiComponent> header)
+{
+    if (mHeader == header)
+        return;
+    if (mHeader != nullptr)
+        mGrid.removeEntry(mHeader);
+    mGrid.removeEntry(mList);
+    mHeader = std::move(header);
+    if (mHeader != nullptr) {
+        mHeader->setSize(mSize.x, mHeader->getSize().y);
+        mGrid.setEntry(mHeader, glm::ivec2 {0, 2}, false, false, glm::ivec2 {2, 1});
+        mGrid.setEntry(mList, glm::ivec2 {0, 3}, true, true, glm::ivec2 {2, 1});
+    }
+    else {
+        mGrid.setEntry(mList, glm::ivec2 {0, 2}, true, true, glm::ivec2 {2, 1});
+    }
+    updateGrid();
+    updateSize();
 }
 
 void MenuComponent::addButton(const std::string& name,
@@ -160,7 +194,8 @@ void MenuComponent::updateGrid()
 
     if (mButtons.size()) {
         mButtonGrid = makeButtonGrid(mButtons);
-        mGrid.setEntry(mButtonGrid, glm::ivec2 {0, 3}, true, false, glm::ivec2 {2, 1});
+        mGrid.setEntry(mButtonGrid, glm::ivec2 {0, mHeader != nullptr ? 4 : 3}, true, false,
+                       glm::ivec2 {2, 1});
     }
 }
 

@@ -1,4 +1,5 @@
-# Rename the profile with the controller-driven on-screen keyboard, accept, and quit.
+# Rename the profile with the controller-driven on-screen keyboard, accept, and leave
+# PROFILE INFO to commit it in one request.
 #
 # The popup opens with the editable name field focused, so the first Down selects the first
 # key of the keyboard grid. That is "1" in the unshifted US layout the popup hardcodes:
@@ -16,17 +17,17 @@ key escape down
 key escape up
 wait-text "MAIN MENU" 120
 assert-text "PROFILE"
-# The first Return opens the PROFILE screen, the second the on-screen keyboard.
+# The first Return opens the PROFILE menu, the second the DISPLAY NAME editor.
 key return down
 key return up
-wait-text "NAME AND AVATAR" 120
+wait-text "PROFILE INFO" 120
 key return down
 key return up
-wait-text "NAME   David" 120
+wait-text "profile-info name=David avatar=dog changed=false" 120
 capture profile-screen
 key return down
 key return up
-wait-text "PROFILE NAME" 120
+wait-frames 10
 wait-text "David" 120
 
 # Down from the name field selects "1" (column 0, row 0).
@@ -74,13 +75,13 @@ wait-frames 2
 assert-text "David 2"
 capture name-typed
 
-# Up returns to the name field, where A accepts the edit.
+# Up returns to the name field, where A accepts the staged edit.
 controller up down
 controller up up
 wait-frames 2
 controller a down
 controller a up
-wait-text "SAVED" 120
+wait-text "profile-info name=David 2 avatar=dog changed=true" 120
 assert-text "David 2"
 capture renamed
 quit

@@ -15,6 +15,8 @@
 #include "components/TextComponent.h"
 #include "guis/GuiMsgBox.h"
 #include "guis/GuiPasscodePrompt.h"
+#include "guis/MainMenuFooter.h"
+#include "guis/ProfileHeaderStrip.h"
 #include "profiles/GuestExit.h"
 #include "profiles/ProfileRbac.h"
 #include "profiles/ProfileSwitch.h"
@@ -25,7 +27,7 @@
 #include <utility>
 
 GuiGuestMenu::GuiGuestMenu()
-    : GuiSettings(_("GUEST"))
+    : GuiSettings(_("MAIN MENU"), false)
 {
     Window* window {Window::getInstance()};
 
@@ -52,7 +54,19 @@ GuiGuestMenu::GuiGuestMenu()
     row.addElement(logoutText, true);
     addRow(row);
 
+    getMenu().setHeader(ProfileHeaderStrip::guest(getMenu().getSize().x));
+    MainMenuFooter::apply(mVersion, mMenuColorTertiary);
+    getMenu().addChild(&mVersion);
+    mVersion.setSize(getMenuSize().x, 0.0f);
+    mVersion.setPosition(0.0f, getMenuSize().y - mVersion.getSize().y);
+
     (void)window;
+}
+
+GuiGuestMenu::~GuiGuestMenu()
+{
+    // The version is a child of the menu; detach it before this member dies.
+    getMenu().removeChild(&mVersion);
 }
 
 void GuiGuestMenu::requestLogout()
@@ -104,4 +118,10 @@ void GuiGuestMenu::warnAndSubmit(const std::string& passcode)
             });
         },
         _("CANCEL"), nullptr));
+}
+
+std::vector<HelpPrompt> GuiGuestMenu::getHelpPrompts()
+{
+    return {HelpPrompt("up/down", _("choose")), HelpPrompt("a", _("select")),
+            HelpPrompt("b", _("close menu")), HelpPrompt("start", _("close menu"))};
 }

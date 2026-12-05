@@ -8,8 +8,7 @@ wait-frames 120
 key escape down
 key escape up
 wait-text "MAIN MENU" 120
-key up down
-key up up
+# The header strip is the first row and the cursor starts on PROFILE; one Down is UI SETTINGS.
 key down down
 key down up
 key return down

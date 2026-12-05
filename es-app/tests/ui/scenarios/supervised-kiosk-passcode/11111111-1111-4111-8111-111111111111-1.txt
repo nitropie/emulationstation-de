@@ -4,7 +4,7 @@ key escape up
 wait-text "MAIN MENU" 120
 key return down
 key return up
-wait-text "NAME AND AVATAR" 120
+wait-text "PROFILE INFO" 120
 key down down
 key down up
 key down down

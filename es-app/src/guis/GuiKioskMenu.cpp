@@ -15,6 +15,8 @@
 #include "components/TextComponent.h"
 #include "guis/GuiMsgBox.h"
 #include "guis/GuiPasscodePrompt.h"
+#include "guis/MainMenuFooter.h"
+#include "guis/ProfileHeaderStrip.h"
 #include "profiles/KioskExit.h"
 #include "profiles/ProfileRbac.h"
 #include "utils/LocalizationUtil.h"
@@ -22,7 +24,7 @@
 #include "Window.h"
 
 GuiKioskMenu::GuiKioskMenu()
-    : GuiSettings(_("KIOSK"))
+    : GuiSettings(_("MAIN MENU"), false)
 {
 // TODO: Implement system volume support for macOS and Android.
 #if !defined(__APPLE__) && !defined(__ANDROID__) && !defined(__FreeBSD__) && !defined(__HAIKU__)
@@ -46,6 +48,18 @@ GuiKioskMenu::GuiKioskMenu()
     exitText->setSelectable(true);
     row.addElement(exitText, true);
     addRow(row);
+
+    getMenu().setHeader(ProfileHeaderStrip::current(getMenu().getSize().x));
+    MainMenuFooter::apply(mVersion, mMenuColorTertiary);
+    getMenu().addChild(&mVersion);
+    mVersion.setSize(getMenuSize().x, 0.0f);
+    mVersion.setPosition(0.0f, getMenuSize().y - mVersion.getSize().y);
+}
+
+GuiKioskMenu::~GuiKioskMenu()
+{
+    // The version is a child of the menu; detach it before this member dies.
+    getMenu().removeChild(&mVersion);
 }
 
 void GuiKioskMenu::requestExit()
@@ -86,4 +100,10 @@ void GuiKioskMenu::requestExit()
             });
         },
         [] {}, true));
+}
+
+std::vector<HelpPrompt> GuiKioskMenu::getHelpPrompts()
+{
+    return {HelpPrompt("up/down", _("choose")), HelpPrompt("a", _("select")),
+            HelpPrompt("b", _("close menu")), HelpPrompt("start", _("close menu"))};
 }

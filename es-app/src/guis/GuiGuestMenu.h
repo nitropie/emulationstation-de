@@ -13,6 +13,7 @@
 #define ES_APP_GUIS_GUI_GUEST_MENU_H
 
 #include "guis/GuiSettings.h"
+#include "components/TextComponent.h"
 
 #include <string>
 
@@ -20,9 +21,12 @@ class GuiGuestMenu : public GuiSettings
 {
 public:
     GuiGuestMenu();
-    ~GuiGuestMenu() override = default;
+
+    std::vector<HelpPrompt> getHelpPrompts() override;
+    ~GuiGuestMenu() override;
 
 private:
+    TextComponent mVersion;
     void requestLogout();
     void warnAndSubmit(const std::string& passcode);
 };

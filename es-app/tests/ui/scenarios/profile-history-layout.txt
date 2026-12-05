@@ -1,44 +1,21 @@
-# The PROFILE menu owns a CONFIGURATION HISTORY entry, and the name/avatar editor
-# still renders its own history row below the avatar grid. Both are covered: the
-# menu row is reachable, and the original editor layout/focus assertions are kept.
+# The PROFILE menu owns the profile-scope HISTORY entry. The menu row is reachable and opens
+# the unified configuration history with the profile scope selected.
 wait-text "Super Nintendo Entertainment System" 600
 key escape down
 key escape up
 wait-text "MAIN MENU" 120
 key return down
 key return up
-wait-text "NAME AND AVATAR" 300
-assert-text "CONFIGURATION HISTORY"
+wait-text "PROFILE INFO" 300
+assert-text "HISTORY"
 capture profile-menu
 
-# NAME AND AVATAR opens the editor, which carries the history row below the grid.
-key return down
-key return up
-wait-text "NAME   David" 300
-assert-text "CONFIGURATION HISTORY"
-assert-text "historyBelowAvatars=true"
-assert-absent "historySelected=true"
-capture profile-screen-layout
-wait-frames 30
-
-# Down from the name row reaches the avatar grid; after the fourth tile row the next Down is the
-# history row (16 avatars, four rows of four).
-key down down
-key down up
-key down down
-key down up
-key down down
-key down up
+# HISTORY is the third row of the PROFILE menu (PROFILE INFO, ENTER KIOSK, HISTORY).
 key down down
 key down up
 key down down
 key down up
 wait-frames 10
-assert-text "historySelected=true"
-assert-text "historyBelowAvatars=true"
-capture profile-history-focus
-
-# Accepting the row opens the unified configuration history.
 key return down
 key return up
 wait-text "FILTER" 300
@@ -48,7 +25,7 @@ controller b down
 controller b up
 wait-frames 10
 
-# Back to the editor, then the PROFILE menu, then the main menu.
+# Back to the PROFILE menu, then the main menu.
 controller b down
 controller b up
 wait-frames 10

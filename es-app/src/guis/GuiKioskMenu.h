@@ -10,14 +10,18 @@
 #define ES_APP_GUIS_GUI_KIOSK_MENU_H
 
 #include "guis/GuiSettings.h"
+#include "components/TextComponent.h"
 
 class GuiKioskMenu : public GuiSettings
 {
 public:
     GuiKioskMenu();
-    ~GuiKioskMenu() override = default;
+
+    std::vector<HelpPrompt> getHelpPrompts() override;
+    ~GuiKioskMenu() override;
 
 private:
+    TextComponent mVersion;
     void requestExit();
 };
 

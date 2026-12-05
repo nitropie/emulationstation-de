@@ -34,6 +34,10 @@ public:
 
     void setNeedsSaving() { mNeedsSaving = true; }
 
+    // An optional strip between the title and the list (for example the active-profile
+    // header). It is laid out above the list so it never overlaps the first entry.
+    void setHeader(std::shared_ptr<GuiComponent> header);
+
     void addRow(const ComponentListRow& row, bool setCursorHere = false, bool updateRowSize = true)
     {
         mList->addRow(row, setCursorHere);
@@ -99,6 +103,7 @@ private:
     std::shared_ptr<ImageComponent> mScrollDown;
     std::shared_ptr<ScrollIndicatorComponent> mScrollIndicator;
     std::shared_ptr<ComponentList> mList;
+    std::shared_ptr<GuiComponent> mHeader;
     std::shared_ptr<ComponentGrid> mButtonGrid;
     std::vector<std::shared_ptr<ButtonComponent>> mButtons;
     std::vector<std::function<void()>> mSaveFuncs;

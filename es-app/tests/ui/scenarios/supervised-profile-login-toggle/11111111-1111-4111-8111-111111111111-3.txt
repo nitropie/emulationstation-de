@@ -4,13 +4,13 @@ key escape up
 wait-text "MAIN MENU" 120
 key return down
 key return up
-wait-text "NAME AND AVATAR" 120
+wait-text "PROFILE INFO" 120
 key down down
 key down up
 key return down
 key return up
-wait-text "KIOSK EXIT PASSCODE" 200
-assert-text "LOGIN PASSCODE: ON"
+wait-text "CHANGE PASSCODE" 200
+wait-text "security passcode=true login=on login-locked=false kiosk=on kiosk-enabled=true gate-required=true gate-available=true" 200
 key down down
 key down up
 key down down

@@ -41,25 +41,11 @@
       "created_at": "<TS>",
       "label": null,
       "parent_rev_id": 1,
-      "payload_json": "{\"avatar_id\":\"dog\",\"display_name\":\"David 2\",\"profile_id\":\"bbb35f7a-a579-4721-8510-2f777c27225a\"}",
-      "payload_sha256": "e89d10a327cb4c46cf5afd211f8708120c42810300283c5647a18a6ac6f04fe8",
-      "pinned": 0,
-      "restored_from": null,
-      "rev_id": 3,
-      "scope_key": "",
-      "scope_type": "profile_meta",
-      "source": "ui",
-      "summary": "Profile metadata"
-    },
-    {
-      "created_at": "<TS>",
-      "label": null,
-      "parent_rev_id": 3,
       "payload_json": "{\"avatar_id\":\"cat\",\"display_name\":\"David 2\",\"profile_id\":\"bbb35f7a-a579-4721-8510-2f777c27225a\"}",
       "payload_sha256": "b0f8d5a8d665e0a69574b215656b02e5a8e027f4e4a033ad528d0632972c54bd",
       "pinned": 0,
       "restored_from": null,
-      "rev_id": 4,
+      "rev_id": 3,
       "scope_key": "",
       "scope_type": "profile_meta",
       "source": "ui",
@@ -68,7 +54,7 @@
   ],
   "scope_heads": [
     {
-      "active_rev_id": 4,
+      "active_rev_id": 3,
       "scope_key": "",
       "scope_type": "profile_meta"
     },

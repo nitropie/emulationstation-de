@@ -532,7 +532,7 @@ TEST_CASE(profileDbNoOpProof)
     Settings::getInstance()->clearProfileSaveHandler();
 }
 
-TEST_CASE(profileDbMetadataOnlyFirstStartSeedsExactlyOnce)
+TEST_CASE(profileDbMetadataOnlyFirstStartInheritsTheLiveDefaults)
 {
     Fixture fixture {"noop-seed"};
     fixture.copyFixture("metadata-only");
@@ -550,19 +550,46 @@ TEST_CASE(profileDbMetadataOnlyFirstStartSeedsExactlyOnce)
     std::string bytes;
     EXPECT(ProfileSettings::readFile((fixture.profile / "bundle.json").string(), bytes, error));
     EXPECT(ProfileSettings::parse(bytes, sProfileId, bundle, error));
-    const long long before {integer(database.handle(), "SELECT count(*) FROM revisions")};
-    // The migration first-start contract records one seed revision; the runtime passes false
-    // and inherits the live device defaults instead.
-    ProfileSettings::Store settings {database, revisions, true};
-    EXPECT(settings.initialize(bundle, error));
-    EXPECT(integer(database.handle(), "SELECT count(*) FROM revisions") == before + 1);
-    EXPECT(text(database.handle(), "SELECT source FROM revisions ORDER BY rev_id DESC LIMIT 1") ==
-           "seed");
-    settings.installSaveHandler();
-    EXPECT(integer(database.handle(), "SELECT count(*) FROM revisions") == before + 1);
-    EXPECT(Settings::getInstance()->saveFile());
-    EXPECT(integer(database.handle(), "SELECT count(*) FROM revisions") == before + 1);
-    Settings::getInstance()->clearProfileSaveHandler();
+    const long long revisionsBefore {
+        integer(database.handle(), "SELECT count(*) FROM revisions")};
+    const long long metadataBefore {integer(
+        database.handle(), "SELECT count(*) FROM revisions WHERE scope_type = 'profile_meta'")};
+
+    const auto inherit = [&](const ProfileSettings::Bundle& current, const char* expected) {
+        // Start from a clean settings object so the bundle seed is the only input; this is the
+        // runtime's first-start shape and keeps unrelated test values out of the payload.
+        Settings::getInstance()->resetPersistableToDefaults();
+        ProfileSettings::Store settings {database, revisions};
+        EXPECT(settings.initialize(current, error));
+        // The approved .23 contract: a metadata-only first start has no ui_settings rows and no
+        // ui_settings head, so every seeded value is inherited rather than written as an override.
+        EXPECT(integer(database.handle(), "SELECT count(*) FROM ui_settings") == 0);
+        EXPECT(integer(database.handle(),
+                       "SELECT count(*) FROM scope_heads WHERE scope_type = 'ui_settings' "
+                       "AND scope_key = ''") == 0);
+        EXPECT(integer(database.handle(), "SELECT count(*) FROM revisions") == revisionsBefore);
+        EXPECT(integer(database.handle(),
+                       "SELECT count(*) FROM revisions WHERE scope_type = 'profile_meta'") ==
+               metadataBefore);
+        EXPECT(Settings::getInstance()->getString("SaveGamelistsMode") == expected);
+        EXPECT(settings.buildPayload() == "{}");
+        settings.installSaveHandler();
+        EXPECT(Settings::getInstance()->saveFile());
+        EXPECT(integer(database.handle(), "SELECT count(*) FROM ui_settings") == 0);
+        EXPECT(integer(database.handle(), "SELECT count(*) FROM revisions") == revisionsBefore);
+        Settings::getInstance()->clearProfileSaveHandler();
+    };
+
+    inherit(bundle, "on exit");
+    // A restart on the same database still inherits and still writes nothing.
+    inherit(bundle, "on exit");
+    // A later Device Default change reaches the inherited effective value without a row.
+    ProfileSettings::Bundle changed {bundle};
+    for (ProfileSettings::BundleEntry& entry : changed.seed) {
+        if (entry.name == "SaveGamelistsMode")
+            entry.value = "always";
+    }
+    inherit(changed, "always");
 }
 
 TEST_CASE(validateBundleAcceptsAndRefuses)

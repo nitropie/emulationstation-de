@@ -126,14 +126,7 @@ namespace
 namespace ProfileSettings
 {
     Store::Store(ProfileDatabase& database, RevisionStore& revisions)
-        : Store(database, revisions, false)
-    {
-    }
-
-    Store::Store(ProfileDatabase& database, RevisionStore& revisions, bool seedOnFirstStart)
-        : mDatabase(database)
-        , mRevisions(revisions)
-        , mSeedOnFirstStart(seedOnFirstStart)
+        : Store(database, revisions, RevisionSource::ui, "UI settings")
     {
     }
 
@@ -204,16 +197,6 @@ namespace ProfileSettings
                 error = "the profile settings rows exist without an active revision";
                 mError = error;
                 return false;
-            }
-            if (mSeedOnFirstStart) {
-                // The migration first-start contract records one seed revision. The canonical
-                // payload carries only explicit overrides, so the seed cannot turn the live
-                // device defaults into profile overrides.
-                const std::string payload {buildPayload()};
-                if (!commitSeed(payload, error)) {
-                    mError = error;
-                    return false;
-                }
             }
         }
 

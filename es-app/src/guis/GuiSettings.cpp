@@ -18,10 +18,37 @@
 #include "Window.h"
 #include "components/HelpComponent.h"
 #include "guis/GuiTextEditKeyboardPopup.h"
+#include "guis/GuiSettingScopeDialog.h"
 #include "guis/GuiTextEditPopup.h"
+#include "profiles/ProfileMode.h"
+#include "profiles/ProfileSettingsStore.h"
 #include "views/GamelistView.h"
 
 #include <SDL2/SDL.h>
+
+namespace
+{
+    class InheritedValueLabel : public TextComponent
+    {
+    public:
+        InheritedValueLabel(std::string key, unsigned int color)
+            : TextComponent {_("default") + std::string {"  "}, Font::get(FONT_SIZE_SMALL), color}
+            , mKey {std::move(key)}
+        {
+            setSelectable(false);
+        }
+
+        void render(const glm::mat4& parentTrans) override
+        {
+            const auto* store = ProfileMode::settingsStore();
+            if (store != nullptr && store->isInherited(mKey))
+                TextComponent::render(parentTrans);
+        }
+
+    private:
+        std::string mKey;
+    };
+}
 
 GuiSettings::GuiSettings(std::string title, const bool addBackButton)
     : mRenderer {Renderer::getInstance()}
@@ -254,6 +281,46 @@ bool GuiSettings::lockPolicyRow(const std::string& key,
     return true;
 }
 
+void GuiSettings::addManagedRow(const ComponentListRow& row,
+                                const std::string& key,
+                                bool setCursorHere)
+{
+    const int index {getMenu().getList()->size()};
+    mRowKeys[index] = key;
+    if (row.elements.empty()) {
+        addRow(row, setCursorHere);
+        return;
+    }
+
+    mRowControls[index] = row.elements.back().component;
+    ComponentListRow decorated {row};
+    decorated.elements.insert(decorated.elements.end() - 1,
+                              ComponentListElement(
+                                  std::make_shared<InheritedValueLabel>(key, mMenuColorSecondary),
+                                  false, false));
+    addRow(decorated, setCursorHere);
+}
+
+void GuiSettings::addWithLabel(const std::string& label,
+                               const std::shared_ptr<GuiComponent>& comp,
+                               const std::string& key,
+                               bool setCursorHere)
+{
+    ComponentListRow row;
+    row.addElement(std::make_shared<TextComponent>(label, Font::get(FONT_SIZE_MEDIUM),
+                                                   mMenuColorPrimary, ALIGN_LEFT, ALIGN_CENTER,
+                                                   glm::ivec2 {0, 0}),
+                   true);
+    row.addElement(comp, false);
+    addManagedRow(row, key, setCursorHere);
+}
+
+void GuiSettings::openSettingScope(const std::string& key,
+                                   const std::shared_ptr<GuiComponent>& control)
+{
+    mWindow->pushGui(new GuiSettingScopeDialog(key, control, this));
+}
+
 void GuiSettings::addEditableTextComponent(const std::string label,
                                            std::shared_ptr<GuiComponent> ed,
                                            std::string value,
@@ -334,7 +401,13 @@ void GuiSettings::addEditableTextComponent(const std::string label,
     }
 
     assert(ed);
-    addRow(row);
+    if (policyKey.empty()) {
+        addRow(row);
+    }
+    else {
+        addManagedRow(row, policyKey);
+        mRowControls[getMenu().getList()->size() - 1] = ed;
+    }
 
     if (lockState.locked) {
         ed->setPolicyLocked(true);
@@ -349,6 +422,15 @@ void GuiSettings::addEditableTextComponent(const std::string label,
 
 bool GuiSettings::input(InputConfig* config, Input input)
 {
+    if (config->isMappedTo("y", input) && input.value != 0) {
+        const auto found {mRowKeys.find(getMenu().getList()->getCursorId())};
+        if (found != mRowKeys.end()) {
+            const auto control {mRowControls.find(getMenu().getList()->getCursorId())};
+            openSettingScope(found->second, control == mRowControls.end() ? nullptr :
+                                                                           control->second);
+            return true;
+        }
+    }
     if (config->isMappedTo("b", input) && input.value != 0) {
         delete this;
         return true;
@@ -360,6 +442,8 @@ bool GuiSettings::input(InputConfig* config, Input input)
 std::vector<HelpPrompt> GuiSettings::getHelpPrompts()
 {
     std::vector<HelpPrompt> prompts {mMenu.getHelpPrompts()};
+    if (mRowKeys.find(getMenu().getList()->getCursorId()) != mRowKeys.end())
+        prompts.push_back(HelpPrompt("y", _("Default / Policy")));
     prompts.push_back(HelpPrompt("b", _("back")));
     return prompts;
 }

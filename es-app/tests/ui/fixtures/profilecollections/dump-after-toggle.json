@@ -79,20 +79,6 @@
       "scope_type": "game_prefs",
       "source": "seed",
       "summary": "Seeded UI test fixture"
-    },
-    {
-      "created_at": "<TS>",
-      "label": null,
-      "parent_rev_id": null,
-      "payload_json": "{\"CollectionSystemsAuto\":{\"type\":\"string\",\"value\":\"all,favorites,recent\"},\"SaveGamelistsMode\":{\"type\":\"string\",\"value\":\"on exit\"},\"ShowHiddenGames\":{\"type\":\"bool\",\"value\":\"false\"}}",
-      "payload_sha256": "68d7286bb1f47fe8c1a12f739f0505e19b971f408b8e8395f626a06a1b5be63e",
-      "pinned": 0,
-      "restored_from": null,
-      "rev_id": 3,
-      "scope_key": "",
-      "scope_type": "ui_settings",
-      "source": "seed",
-      "summary": "Initial profile seed"
     }
   ],
   "scope_heads": [
@@ -105,30 +91,9 @@
       "active_rev_id": 1,
       "scope_key": "",
       "scope_type": "profile_meta"
-    },
-    {
-      "active_rev_id": 3,
-      "scope_key": "",
-      "scope_type": "ui_settings"
     }
   ],
   "system_prefs": [],
-  "ui_settings": [
-    {
-      "key": "CollectionSystemsAuto",
-      "value_text": "all,favorites,recent",
-      "value_type": "string"
-    },
-    {
-      "key": "SaveGamelistsMode",
-      "value_text": "on exit",
-      "value_type": "string"
-    },
-    {
-      "key": "ShowHiddenGames",
-      "value_text": "false",
-      "value_type": "bool"
-    }
-  ],
+  "ui_settings": [],
   "user_version": 1
 }

@@ -26,26 +26,12 @@
     {
       "created_at": "<TS>",
       "label": null,
-      "parent_rev_id": null,
-      "payload_json": "{\"SaveGamelistsMode\":{\"type\":\"string\",\"value\":\"on exit\"}}",
-      "payload_sha256": "893e5652e174f5d6e6796ed94ab8423edf414c3e04435f41f252015ccd3f58ce",
-      "pinned": 0,
-      "restored_from": null,
-      "rev_id": 2,
-      "scope_key": "",
-      "scope_type": "ui_settings",
-      "source": "seed",
-      "summary": "Initial profile seed"
-    },
-    {
-      "created_at": "<TS>",
-      "label": null,
       "parent_rev_id": 1,
       "payload_json": "{\"avatar_id\":\"cat\",\"display_name\":\"David 2\",\"profile_id\":\"bbb35f7a-a579-4721-8510-2f777c27225a\"}",
       "payload_sha256": "b0f8d5a8d665e0a69574b215656b02e5a8e027f4e4a033ad528d0632972c54bd",
       "pinned": 0,
       "restored_from": null,
-      "rev_id": 3,
+      "rev_id": 2,
       "scope_key": "",
       "scope_type": "profile_meta",
       "source": "ui",
@@ -54,23 +40,12 @@
   ],
   "scope_heads": [
     {
-      "active_rev_id": 3,
-      "scope_key": "",
-      "scope_type": "profile_meta"
-    },
-    {
       "active_rev_id": 2,
       "scope_key": "",
-      "scope_type": "ui_settings"
+      "scope_type": "profile_meta"
     }
   ],
   "system_prefs": [],
-  "ui_settings": [
-    {
-      "key": "SaveGamelistsMode",
-      "value_text": "on exit",
-      "value_type": "string"
-    }
-  ],
+  "ui_settings": [],
   "user_version": 1
 }

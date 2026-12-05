@@ -168,27 +168,33 @@ namespace ProfileSettings
             return false;
         }
 
+        // The live defaults are the base for every profile, whether or not it has
+        // an override head; the stored rows then win over the seed.
+        if (!applySeed(bundle, error)) {
+            mError = error;
+            return false;
+        }
         if (hasHead) {
+            mOverrideKeys.clear();
+            for (const Row& row : rows) {
+                Settings::Type registered;
+                Settings::Type stored;
+                if (Settings::getInstance()->settingType(row.key, registered) &&
+                    typeFromName(row.type, stored) && stored == registered &&
+                    !Settings::getInstance()->isPolicyKey(row.key) &&
+                    !Settings::getInstance()->isEphemeral(row.key) &&
+                    !Settings::isSkippedKey(row.key) && row.key != "ApplicationRelease")
+                    mOverrideKeys.insert(row.key);
+            }
             if (!applyRows(rows, error)) {
                 mError = error;
                 return false;
             }
         }
         else {
+            mOverrideKeys.clear();
             if (!rows.empty()) {
                 error = "the profile settings rows exist without an active revision";
-                mError = error;
-                return false;
-            }
-
-            if (!applySeed(bundle, error)) {
-                mError = error;
-                return false;
-            }
-
-            // Policy keys are already marked, so they never enter the seed payload.
-            const std::string payload {buildPayload()};
-            if (!commitSeed(payload, error)) {
                 mError = error;
                 return false;
             }
@@ -205,11 +211,19 @@ namespace ProfileSettings
         Settings::getInstance()->setProfileSaveHandler([this]() {
             std::string error;
             const std::string payload {buildPayload()};
+            const std::optional<RevisionRecord> head {
+                mRevisions.getActiveHead(RevisionScopeType::uiSettings, "")};
+            // Truly unchanged: no head at all, or the head is already the empty
+            // override set. A transition from overrides to empty must commit so
+            // USE DEVICE DEFAULT cannot be undone by a restart or rollback.
+            if (payload == "{}" && (!head || head->payloadJson == "{}"))
+                return true;
             if (!commitSettingsPayload(mRevisions, payload, mCommitSource,
                                        runtimeSummary(payload), error)) {
                 LOG(LogError) << "Profile mode: cannot save the UI settings: " << error;
                 return false;
             }
+            loadOverrideKeys(payload);
             return true;
         });
     }
@@ -231,6 +245,63 @@ namespace ProfileSettings
                 continue;
 
             if (sameValue(current, compiledDefault))
+                continue;
+
+            members[entry.name] = payloadMember(typeName(current.type),
+                                                formatValueText(current));
+        }
+
+        for (const auto& carriedEntry : carried) {
+            if (members.find(carriedEntry.first) != members.end())
+                continue;
+            members[carriedEntry.first] =
+                payloadMember(carriedEntry.second.type, carriedEntry.second.value);
+        }
+
+        return serializeMembers(members);
+    }
+
+    // The ui_settings payload for a profile: only the keys whose current value
+    // differs from the live device default (or the compiled default for a key
+    // the device does not manage). An absent row therefore inherits live.
+    std::string buildPayloadAgainstSeed(
+        const Settings& settings,
+        const std::map<std::string, CarriedRow>& carried,
+        const std::vector<BundleEntry>& seed,
+        const std::set<std::string>& explicitKeys)
+    {
+        std::map<std::string, Settings::Value> defaults;
+        for (const BundleEntry& entry : seed) {
+            Settings::Type registeredType;
+            Settings::Type bundleType;
+            Settings::Value value;
+            std::string error;
+            if (!typeFromName(entry.type, bundleType) ||
+                !settings.settingType(entry.name, registeredType) ||
+                registeredType != bundleType ||
+                !parseValueText(bundleType, entry.value, value, error)) {
+                continue;
+            }
+            defaults.emplace(entry.name, value);
+        }
+
+        std::map<std::string, std::string> members;
+        for (const Settings::Entry& entry : settings.settingEntries()) {
+            if (Settings::isSkippedKey(entry.name) || settings.isEphemeral(entry.name) ||
+                settings.isPolicyKey(entry.name) || entry.name == "ApplicationRelease")
+                continue;
+
+            Settings::Value current;
+            if (!settings.currentValue(entry.name, current))
+                continue;
+            Settings::Value baseline;
+            const auto seeded {defaults.find(entry.name)};
+            if (seeded != defaults.end())
+                baseline = seeded->second;
+            else if (!settings.defaultValue(entry.name, baseline))
+                continue;
+
+            if (sameValue(current, baseline) && explicitKeys.find(entry.name) == explicitKeys.end())
                 continue;
 
             members[entry.name] = payloadMember(typeName(current.type),
@@ -282,7 +353,8 @@ namespace ProfileSettings
 
     std::string Store::buildPayload() const
     {
-        return buildCanonicalPayload(*Settings::getInstance(), mCarried);
+        return buildPayloadAgainstSeed(*Settings::getInstance(), mCarried, mBundle.seed,
+                                       mOverrideKeys);
     }
 
     void Store::reapplyPayload(const Bundle& bundle, const std::string& payload)
@@ -295,6 +367,8 @@ namespace ProfileSettings
         std::string ignored;
         if (!applyPolicy(bundle, ignored))
             LOG(LogError) << "Profile history: cannot re-apply the policy: " << ignored;
+        if (!applySeed(bundle, ignored))
+            LOG(LogError) << "Profile history: cannot re-apply the device defaults: " << ignored;
 
         rapidjson::Document document;
         document.Parse(payload.c_str(), payload.size());
@@ -327,6 +401,7 @@ namespace ProfileSettings
                 continue;
             settings->setValue(key, parsed);
         }
+        loadOverrideKeys(payload);
         settings->clearUnsavedChanges();
     }
 
@@ -388,6 +463,7 @@ namespace ProfileSettings
         Settings* settings {Settings::getInstance()};
         settings->resetPersistableToDefaults();
         mCarried.clear();
+        mOverrideKeys.clear();
         std::string error;
         if (!applyPolicy(mBundle, error)) {
             result.error = error;
@@ -397,6 +473,8 @@ namespace ProfileSettings
             result.error = error;
             return result;
         }
+        // The seed is the baseline; the committed payload contains only the
+        // remaining explicit overrides (normally none).
         const std::string payload {buildPayload()};
         result = mRevisions.commitScope(RevisionScopeType::uiSettings, "", RevisionSource::seed,
                                         RevisionSummary::resetToSeed(), payload,
@@ -584,6 +662,126 @@ namespace ProfileSettings
 
         error.clear();
         return true;
+    }
+
+    bool Store::isInherited(const std::string& key) const
+    {
+        return mOverrideKeys.find(key) == mOverrideKeys.end();
+    }
+
+    bool Store::refreshSeed(const std::string& profileId, std::set<std::string>& changed,
+                            std::string& error)
+    {
+        changed.clear();
+        Bundle next;
+        if (!loadFromEnvironment(profileId, next, error)) {
+            mError = error;
+            return false;
+        }
+        Settings* settings {Settings::getInstance()};
+        auto seedMap = [settings](const Bundle& bundle) {
+            std::map<std::string, Settings::Value> values;
+            for (const BundleEntry& entry : bundle.seed) {
+                Settings::Type registeredType;
+                Settings::Type bundleType;
+                Settings::Value value;
+                std::string parseError;
+                if (!typeFromName(entry.type, bundleType) ||
+                    !settings->settingType(entry.name, registeredType) ||
+                    registeredType != bundleType ||
+                    !parseValueText(bundleType, entry.value, value, parseError))
+                    continue;
+                values.emplace(entry.name, value);
+            }
+            return values;
+        };
+        const std::map<std::string, Settings::Value> before {seedMap(mBundle)};
+        const std::map<std::string, Settings::Value> after {seedMap(next)};
+        for (const auto& entry : after) {
+            const std::string& key {entry.first};
+            if (settings->isPolicyKey(key) || settings->isEphemeral(key) ||
+                Settings::isSkippedKey(key) || key == "ApplicationRelease")
+                continue;
+            if (!isInherited(key))
+                continue;
+            const auto oldSeed {before.find(key)};
+            if (oldSeed == before.end())
+                continue;
+            Settings::Type type;
+            Settings::Value current;
+            if (!settings->settingType(key, type) || !settings->currentValue(key, current))
+                continue;
+            if (!sameValue(current, oldSeed->second))
+                continue;
+            if (sameValue(entry.second, oldSeed->second))
+                continue;
+            if (!settings->setValue(key, entry.second))
+                continue;
+            changed.insert(key);
+        }
+        mBundle = next;
+        error.clear();
+        return true;
+    }
+
+    bool Store::seedValue(const std::string& key, Settings::Value& value) const
+    {
+        for (const BundleEntry& entry : mBundle.seed) {
+            if (entry.name != key)
+                continue;
+            Settings::Type bundleType;
+            std::string error;
+            if (!typeFromName(entry.type, bundleType))
+                return false;
+            return parseValueText(bundleType, entry.value, value, error);
+        }
+        return false;
+    }
+
+    void Store::loadOverrideKeys(const std::string& payload)
+    {
+        mOverrideKeys.clear();
+        Settings* settings {Settings::getInstance()};
+        rapidjson::Document document;
+        document.Parse(payload.c_str(), payload.size());
+        if (!document.IsObject())
+            return;
+        for (rapidjson::Value::ConstMemberIterator member {document.MemberBegin()};
+             member != document.MemberEnd(); ++member) {
+            if (!member->name.IsString())
+                continue;
+            const std::string key {member->name.GetString()};
+            Settings::Type type;
+            if (!settings->settingType(key, type) || settings->isPolicyKey(key) ||
+                settings->isEphemeral(key) || Settings::isSkippedKey(key) ||
+                key == "ApplicationRelease")
+                continue;
+            mOverrideKeys.insert(key);
+        }
+    }
+
+    void Store::inheritKey(const std::string& key)
+    {
+        Settings* settings {Settings::getInstance()};
+        Settings::Type type;
+        if (!settings->settingType(key, type))
+            return;
+        Settings::Value baseline;
+        bool haveBaseline {false};
+        for (const BundleEntry& entry : mBundle.seed) {
+            if (entry.name != key)
+                continue;
+            Settings::Type bundleType;
+            std::string error;
+            haveBaseline = typeFromName(entry.type, bundleType) && bundleType == type &&
+                           parseValueText(type, entry.value, baseline, error);
+            break;
+        }
+        if (!haveBaseline && !settings->defaultValue(key, baseline))
+            return;
+        settings->setValue(key, baseline);
+        mOverrideKeys.erase(key);
+        settings->saveFile();
     }
 
     bool Store::commitSeed(const std::string& payload, std::string& error)

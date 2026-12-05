@@ -1,5 +1,5 @@
 wait-text "chooser focus=0" 300
-assert-text "chooser focus=0 entries=David|Second|Guest|New Profile"
+assert-text "chooser focus=0 entries=David|Second|Guest"
 key right down
 key right up
 key right down

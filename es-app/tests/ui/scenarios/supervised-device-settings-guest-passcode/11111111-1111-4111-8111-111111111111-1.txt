@@ -6,12 +6,24 @@ key down down
 key down up
 key return down
 key return up
-wait-text "GLOBAL SETTINGS" 200
+wait-text "ACCOUNTS" 200
+# ALLOW SELF-SIGNUP is the third row; toggle it off.
 key down down
 key down up
-key return down
-key return up
-wait-text "CHANGE GUEST PASSCODE" 200
+key down down
+key down up
+controller a down
+controller a up
+wait-frames 5
+# Toggle it back on in the same menu: the second request must be the new state.
+controller a down
+controller a up
+wait-frames 5
+# CHANGE GUEST PASSCODE is the fifth row.
+key down down
+key down up
+key down down
+key down up
 key return down
 key return up
 wait-text "SET PASSCODE" 200

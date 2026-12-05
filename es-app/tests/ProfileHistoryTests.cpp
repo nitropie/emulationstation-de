@@ -364,12 +364,12 @@ TEST_CASE(settingsResetToSeedUsesTheCurrentBundleAndNoOps)
     EXPECT(text(fixture.db(), "SELECT source FROM revisions WHERE rev_id = " +
                                   std::to_string(reset.revId)) == "seed");
     EXPECT(text(fixture.db(), "SELECT summary FROM revisions WHERE rev_id = " +
-                                  std::to_string(reset.revId)) == "Reset to Nix seed defaults");
+                                  std::to_string(reset.revId)) == "Reset to device defaults");
     EXPECT(integer(fixture.db(), "SELECT restored_from FROM revisions WHERE rev_id = " +
                                      std::to_string(reset.revId)) == 0);
     EXPECT(text(fixture.db(), "SELECT payload_json FROM revisions WHERE rev_id = " +
                                   std::to_string(reset.revId))
-               .find("ShowHiddenGames") != std::string::npos);
+               .find("ShowHiddenGames") == std::string::npos);
     EXPECT(!settings()->getBool("ShowHiddenGames"));
 
     commitUi(fixture, payload({{"Theme", member("string", "after-reset")}}));
@@ -425,7 +425,7 @@ TEST_CASE(revisionSummaryRules)
            "Theme options resolved by the theme");
     EXPECT(RevisionSummary::rollback("UI settings", "2026-11-30T01:02:03Z") ==
            "Restored UI settings from 2026-11-30T01:02:03Z");
-    EXPECT(RevisionSummary::resetToSeed() == "Reset to Nix seed defaults");
+    EXPECT(RevisionSummary::resetToSeed() == "Reset to device defaults");
 
     const std::string one {payload({{"Theme", member("string", "a")}})};
     EXPECT(RevisionSummary::uiSettings("{}", one, defaults) == "UI settings: Theme");
@@ -1261,8 +1261,8 @@ TEST_CASE(explicitCommitSummariesStillWinOverTheDiff)
     ProfileSettings::Store store {*fixture.database, *fixture.revisions};
     std::string error;
     EXPECT(store.initialize(bundle, error));
-    EXPECT(text(fixture.db(), "SELECT summary FROM revisions WHERE scope_type = 'ui_settings' "
-                              "ORDER BY rev_id DESC LIMIT 1") == "Initial profile seed");
+    EXPECT(integer(fixture.db(), "SELECT count(*) FROM revisions WHERE scope_type = "
+                                 "'ui_settings'") == 0);
 
     ProfileState::Session session;
     session.profileId = sProfileId;

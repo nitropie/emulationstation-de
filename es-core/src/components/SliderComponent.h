@@ -30,6 +30,9 @@ public:
 
     void setValue(float value);
     float getValue() { return mValue; }
+    float getMin() const { return mMin; }
+    float getMax() const { return mMax; }
+    float getIncrement() const { return mSingleIncrement; }
 
     bool input(InputConfig* config, Input input) override;
     void update(int deltaTime) override;

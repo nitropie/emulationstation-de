@@ -59,7 +59,9 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiScraperSearch.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiScraperSingle.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiScreensaverOptions.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiSettingScopeDialog.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiSettings.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiAccountsMenu.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiCardDialog.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/ProfileHeaderStrip.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiChooserSystemMenu.h
@@ -165,7 +167,9 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiScraperSearch.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiScraperSingle.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiScreensaverOptions.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiSettingScopeDialog.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiSettings.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiAccountsMenu.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiCardDialog.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/ProfileHeaderStrip.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiChooserSystemMenu.cpp

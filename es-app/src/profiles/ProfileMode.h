@@ -22,6 +22,7 @@
 #include "profiles/RevisionStore.h"
 
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -58,6 +59,9 @@ namespace ProfileMode
     // objects the runtime uses; no new persistence logic lives here.
     ProfileSettings::Store* settingsStore();
     RevisionStore* revisions();
+    // Re-reads the authorization bundle after an accepted device-defaults RPC and re-applies the
+    // changed defaults to every inherited key in the live Settings object.
+    bool refreshDeviceDefaults(std::set<std::string>& changed);
     ProfileState::SqliteStore* sqliteStoreForSystem(const std::string& system,
                                                     const bool collectionSystem);
 

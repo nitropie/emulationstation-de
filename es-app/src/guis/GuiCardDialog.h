@@ -27,6 +27,7 @@ public:
     struct Button {
         std::string label;
         std::function<void()> action;
+        bool destructive {false};
     };
 
     GuiCardDialog(std::string title,

@@ -11,6 +11,7 @@
 #include "Window.h"
 #include "components/TextComponent.h"
 #include "guis/GuiCardDialog.h"
+#include "guis/GuiDeviceSettings.h"
 #include "guis/GuiHistory.h"
 #include "guis/GuiMsgBox.h"
 #include "guis/GuiPasscodePrompt.h"
@@ -87,8 +88,10 @@ GuiProfileMenu::GuiProfileMenu()
     }
 
     if (GuiHistory::visible()) {
+        // One HISTORY screen with an inline SCOPE selector. The profile scope is the entry
+        // default; the admin scopes live in the same list instead of in a submenu chooser.
         addActionRow(*this, _("HISTORY"),
-                     [this] { mWindow->pushGui(new GuiConfigurationHistory()); },
+                     [this] { mWindow->pushGui(new GuiUnifiedHistory("profile")); },
                      mMenuColorPrimary);
     }
 

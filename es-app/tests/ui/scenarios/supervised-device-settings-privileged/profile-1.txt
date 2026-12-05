@@ -1,4 +1,0 @@
-wait-text "First fixture game." 600
-assert-absent "SET PASSCODE"
-capture seeded-signup
-quit

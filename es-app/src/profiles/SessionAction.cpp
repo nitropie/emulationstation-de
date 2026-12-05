@@ -94,7 +94,7 @@ namespace
     bool isScope(const std::string& scope)
     {
         return scope == "global_unprivileged" || scope == "global_privileged" ||
-               scope == "seed_defaults";
+               scope == "defaults";
     }
 
     bool isSummary(const std::string& summary)

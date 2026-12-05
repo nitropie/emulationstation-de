@@ -42,8 +42,11 @@ GuiCardDialog::GuiCardDialog(std::string title,
     if (mButtons.empty())
         mButtons.push_back({_("OK"), nullptr});
 
+    const bool destructive {mButtons.size() == 2 && mButtons.front().destructive};
+    if (destructive)
+        mFocus = 1;
     const float s {mRenderer->getScreenWidth() / sReferenceWidth};
-    const float width {std::min(380.0f * s, mRenderer->getScreenWidth() * 0.8f)};
+    const float width {(destructive ? 500.0f : 380.0f) * s};
     float height {sPadding * s + sTitleHeight * s};
     if (!mBody.empty())
         height += 10.0f * s + static_cast<float>(mBody.size()) * sLineHeight * s;
@@ -76,7 +79,7 @@ GuiCardDialog::GuiCardDialog(std::string title,
     const float available {(innerWidth - sButtonGap * s *
                                                 static_cast<float>(mButtons.size() - 1)) /
                            static_cast<float>(mButtons.size())};
-    const float buttonWidth {std::min(160.0f * s, available)};
+    const float buttonWidth {std::min((destructive ? 196.0f : 160.0f) * s, available)};
     float x {(mSize.x - (buttonWidth * static_cast<float>(mButtons.size()) +
                          sButtonGap * s * static_cast<float>(mButtons.size() - 1))) /
              2.0f};
@@ -149,14 +152,23 @@ void GuiCardDialog::render(const glm::mat4& parentTrans)
 
     for (std::size_t index {0}; index < mButtonRects.size(); ++index) {
         const glm::vec4& rect {mButtonRects[index]};
-        if (static_cast<int>(index) == mFocus)
+        if (mButtons[index].destructive) {
+            CardDraw::roundedFill(renderer, rect.x, rect.y, rect.z, rect.w, 6.0f * s,
+                                  0xD94B43FF);
+            if (static_cast<int>(index) == mFocus)
+                CardDraw::roundedOutline(renderer, rect.x, rect.y, rect.z, rect.w, 6.0f * s,
+                                         std::max(1.0f, s), sTitleColor);
+        }
+        else if (static_cast<int>(index) == mFocus)
             CardDraw::roundedFill(renderer, rect.x, rect.y, rect.z, rect.w, 6.0f * s,
                                   sButtonFill);
         else
             CardDraw::roundedOutline(renderer, rect.x, rect.y, rect.z, rect.w, 6.0f * s,
                                      std::max(1.0f, 1.0f * s), sCardBorder);
-        mButtonText[index]->setColor(static_cast<int>(index) == mFocus ? sButtonText :
-                                                                        sTitleColor);
+        mButtonText[index]->setColor(static_cast<int>(index) == mFocus &&
+                                             !mButtons[index].destructive ?
+                                         sButtonText :
+                                         sTitleColor);
     }
 
     renderChildren(trans);

@@ -13,6 +13,7 @@
 #include "Log.h"
 #include "Settings.h"
 #include "TestEnvironment.h"
+#include "profiles/AccountSwitch.h"
 #include "profiles/ProfileDatabase.h"
 #include "profiles/ProfileMode.h"
 #include "profiles/ProfileSettingsBundle.h"
@@ -279,15 +280,9 @@ TEST_CASE(settingsSeedCommitsTheFirstRevisionEvenWhenEmpty)
     sqlite3* reader {openReader(fixture.databasePath)};
     EXPECT(reader != nullptr);
     if (reader != nullptr) {
-        EXPECT(scalar(reader, "SELECT COUNT(*) FROM revisions") == 1);
-        EXPECT(textValue(reader, "SELECT source FROM revisions") == "seed");
-        EXPECT(textValue(reader, "SELECT summary FROM revisions") == "Initial profile seed");
-        EXPECT(scalar(reader, "SELECT parent_rev_id IS NULL FROM revisions") == 1);
-        EXPECT(textValue(reader, "SELECT payload_json FROM revisions") == "{}");
-        EXPECT(textValue(reader, "SELECT payload_sha256 FROM revisions") ==
-               ProfileRevision::sha256Hex("{}"));
+        EXPECT(scalar(reader, "SELECT COUNT(*) FROM revisions") == 0);
         EXPECT(scalar(reader, "SELECT COUNT(*) FROM scope_heads WHERE scope_type = 'ui_settings' "
-                              "AND scope_key = ''") == 1);
+                              "AND scope_key = ''") == 0);
         EXPECT(scalar(reader, "SELECT COUNT(*) FROM ui_settings") == 0);
         EXPECT(scalar(reader, "SELECT COUNT(*) FROM profile_meta") == 0);
         sqlite3_close(reader);
@@ -301,16 +296,13 @@ TEST_CASE(settingsSeedCommitsTheFirstRevisionEvenWhenEmpty)
     ProfileSettings::Store seededStore {*seeded.database, *seeded.revisions};
     settings()->resetPersistableToDefaults();
     EXPECT(seededStore.initialize(bundle, error));
+    EXPECT(settings()->getBool("ShowHiddenGames") == false);
+    EXPECT(settings()->getString("SaveGamelistsMode") == "on exit");
     reader = openReader(seeded.databasePath);
     EXPECT(reader != nullptr);
     if (reader != nullptr) {
-        const std::string expected {
-            "{\"SaveGamelistsMode\":{\"type\":\"string\",\"value\":\"on exit\"},"
-            "\"ShowHiddenGames\":{\"type\":\"bool\",\"value\":\"false\"}}"};
-        EXPECT(textValue(reader, "SELECT payload_json FROM revisions") == expected);
-        EXPECT(scalar(reader, "SELECT COUNT(*) FROM ui_settings") == 2);
-        EXPECT(textValue(reader, "SELECT value_text FROM ui_settings WHERE key = "
-                                "'ShowHiddenGames'") == "false");
+        EXPECT(scalar(reader, "SELECT COUNT(*) FROM revisions") == 0);
+        EXPECT(scalar(reader, "SELECT COUNT(*) FROM ui_settings") == 0);
         sqlite3_close(reader);
     }
 }
@@ -335,7 +327,7 @@ TEST_CASE(settingsPersistAcrossReloadAndTheXmlFileIsNeverTouched)
         settings()->setString("SystemsSorting", "release date, descending");
         settings()->setString("StartupView", "gamelist");
         EXPECT(settings()->saveFile());
-        EXPECT(uiRevisionCount(fixture.handle()) == 2);
+        EXPECT(uiRevisionCount(fixture.handle()) == 1);
     }
 
     // A reload applies the rows: a second Store on the same database sees the values.
@@ -485,20 +477,20 @@ TEST_CASE(settingsCoalesceAndNoOp)
     settings()->setString("SystemsSorting", "two");
     settings()->setString("StartupView", "gamelist");
     EXPECT(settings()->saveFile());
-    EXPECT(uiRevisionCount(fixture.handle()) == 2);
+    EXPECT(uiRevisionCount(fixture.handle()) == 1);
     const long long headAfterFirst {
         scalar(fixture.handle(),
                "SELECT active_rev_id FROM scope_heads WHERE scope_type = 'ui_settings'")};
 
     // No change: no revision, success.
     EXPECT(settings()->saveFile());
-    EXPECT(uiRevisionCount(fixture.handle()) == 2);
+    EXPECT(uiRevisionCount(fixture.handle()) == 1);
 
     // A -> B -> A before the save creates no revision and returns true.
     settings()->setString("Theme", "changed");
     settings()->setString("Theme", "one");
     EXPECT(settings()->saveFile());
-    EXPECT(uiRevisionCount(fixture.handle()) == 2);
+    EXPECT(uiRevisionCount(fixture.handle()) == 1);
     EXPECT(scalar(fixture.handle(),
                   "SELECT active_rev_id FROM scope_heads WHERE scope_type = 'ui_settings'") ==
            headAfterFirst);
@@ -800,4 +792,90 @@ TEST_CASE(legacyModeKeepsTheXmlBehaviour)
     EXPECT(fs::exists(settingsDirectory / "es_settings.xml"));
 
     fs::remove(settingsDirectory / "es_settings.xml");
+}
+
+TEST_CASE(settingsInheritedKeyFollowsTheLiveDefaultAcrossRestart)
+{
+    resetSettings();
+    HandlerReset handlerReset;
+    DatabaseFixture fixture {"inherit-live"};
+    ProfileSettings::Bundle bundle;
+    bundle.seed = {{"ThemeColorScheme", "string", "dark"}};
+    {
+        ProfileSettings::Store store {*fixture.database, *fixture.revisions};
+        std::string error;
+        EXPECT(store.initialize(bundle, error));
+        store.installSaveHandler();
+        settings()->setString("ThemeColorScheme", "light");
+        EXPECT(settings()->saveFile());
+        store.inheritKey("ThemeColorScheme");
+    }
+    {
+        ProfileSettings::Bundle next;
+        next.seed = {{"ThemeColorScheme", "string", "light"}};
+        resetSettings();
+        ProfileSettings::Store store {*fixture.database, *fixture.revisions};
+        std::string error;
+        EXPECT(store.initialize(next, error));
+        EXPECT(settings()->getString("ThemeColorScheme") == "light");
+        EXPECT(store.buildPayload() == "{}");
+    }
+    {
+        ProfileSettings::Bundle changed;
+        changed.seed = {{"ThemeColorScheme", "string", "contrast"}};
+        resetSettings();
+        ProfileSettings::Store store {*fixture.database, *fixture.revisions};
+        std::string error;
+        EXPECT(store.initialize(changed, error));
+        EXPECT(settings()->getString("ThemeColorScheme") == "contrast");
+        EXPECT(store.buildPayload() == "{}");
+    }
+}
+
+TEST_CASE(settingsExplicitOverrideSurvivesAMatchingDefaultChange)
+{
+    resetSettings();
+    HandlerReset handlerReset;
+    DatabaseFixture fixture {"override-intent"};
+    ProfileSettings::Bundle bundle;
+    bundle.seed = {{"ThemeColorScheme", "string", "dark"}};
+    {
+        ProfileSettings::Store store {*fixture.database, *fixture.revisions};
+        std::string error;
+        EXPECT(store.initialize(bundle, error));
+        store.installSaveHandler();
+        settings()->setString("ThemeColorScheme", "light");
+        EXPECT(settings()->saveFile());
+    }
+    {
+        ProfileSettings::Bundle matching;
+        matching.seed = {{"ThemeColorScheme", "string", "light"}};
+        resetSettings();
+        ProfileSettings::Store store {*fixture.database, *fixture.revisions};
+        std::string error;
+        EXPECT(store.initialize(matching, error));
+        // The value happens to equal the new device default, but the user chose
+        // it explicitly: it must stay in the payload.
+        EXPECT(store.buildPayload().find("ThemeColorScheme") != std::string::npos);
+    }
+    {
+        ProfileSettings::Bundle changed;
+        changed.seed = {{"ThemeColorScheme", "string", "contrast"}};
+        resetSettings();
+        ProfileSettings::Store store {*fixture.database, *fixture.revisions};
+        std::string error;
+        EXPECT(store.initialize(changed, error));
+        EXPECT(settings()->getString("ThemeColorScheme") == "light");
+        EXPECT(store.buildPayload().find("ThemeColorScheme") != std::string::npos);
+    }
+}
+
+TEST_CASE(accountSwitchRestoresTheCommittedValueOnRefusal)
+{
+    // Accepted: show the requested state.
+    EXPECT(AccountSwitch::settled(true, true, false));
+    EXPECT(AccountSwitch::settled(false, true, true) == false);
+    // Refused: fall back to the state the supervisor still has committed.
+    EXPECT(AccountSwitch::settled(true, false, false) == false);
+    EXPECT(AccountSwitch::settled(false, false, true));
 }

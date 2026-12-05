@@ -1,6 +1,5 @@
 # Hide the only game through the normal metadata editor, then restore the seeded game preferences
-# from CONFIGURATION HISTORY. The game is visible again and play_status keeps its bytes: the dump
-# carries the seeded revision, the hide revision and the rollback with restored_from.
+# from My Profile (GAMES filter). The game is visible again and play_status keeps its bytes.
 wait-text "Super Nintendo Entertainment System" 600
 assert-text "Fixture game for the native UI scenario."
 key return down
@@ -39,7 +38,8 @@ key backspace up
 wait-frames 30
 assert-absent "Fixture game for the native UI scenario."
 
-# Open CONFIGURATION HISTORY from the profile screen.
+# Open the unified HISTORY from the profile screen, then FILTER: ALL -> UI -> PROFILE -> SYSTEMS
+# -> GAMES.
 key escape down
 key escape up
 wait-text "MAIN MENU" 120
@@ -52,9 +52,9 @@ key down down
 key down up
 key return down
 key return up
-wait-text "FILTER" 300
-
-# FILTER: ALL -> UI -> PROFILE -> SYSTEMS -> GAMES.
+wait-text "SCOPE" 300
+key down down
+key down up
 key right down
 key right up
 key right down
@@ -75,6 +75,7 @@ key down up
 key return down
 key return up
 wait-text "RESTORE THIS REVISION?" 300
+capture history-restore-confirm
 key return down
 key return up
 wait-text "RESTORED" 300
@@ -85,7 +86,7 @@ wait-frames 20
 # Back to the gamelist: the game is visible again.
 key backspace down
 key backspace up
-wait-text "PROFILE" 300
+wait-text "PROFILE INFO" 300
 key backspace down
 key backspace up
 wait-text "MAIN MENU" 300

@@ -1,6 +1,5 @@
-# The CONFIGURATION HISTORY filter row: ALL shows every scope, UI only ui_settings, PROFILE only
-# profile_meta, SYSTEMS only system_prefs and GAMES only game_prefs. Each filter reopens the
-# screen, so the cursor returns to the filter row each time.
+# My Profile lists every profile scope and keeps the FILTER row: ALL shows every scope, UI only
+# ui_settings, PROFILE only profile_meta, SYSTEMS only system_prefs and GAMES only game_prefs.
 wait-text "Super Nintendo Entertainment System" 600
 key return down
 key return up
@@ -18,7 +17,10 @@ key down down
 key down up
 key return down
 key return up
-wait-text "FILTER" 300
+wait-text "SCOPE" 300
+key down down
+key down up
+wait-text "FILTER" 200
 
 # ALL: one revision per scope, each with its own summary.
 assert-text "UI settings imported"

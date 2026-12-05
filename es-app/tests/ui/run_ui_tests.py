@@ -3540,12 +3540,15 @@ def check_device_settings(staging, expect):
     return result
 
 
-def check_profile_settings(staging, expected):
+def check_profile_settings(staging, expected, absent=None):
     """Checks ui_settings rows in a permanent profile or the active Guest tree."""
-    if not expected:
+    absent = absent or {}
+    if not expected and not absent:
         return {}
     if not isinstance(expected, dict):
         fail("supervised.expect.profileSettings must be an object")
+    if not isinstance(absent, dict):
+        fail("supervised.expect.profileSettingsAbsent must be an object")
     result = {}
     for key, values in expected.items():
         if not isinstance(values, dict):
@@ -3581,6 +3584,45 @@ def check_profile_settings(staging, expected):
         finally:
             connection.close()
         result[key] = values
+    return result
+
+
+def check_profile_settings_absent(staging, expected):
+    """Checks that the named profile has no explicit ui_settings row for a key."""
+    if not expected:
+        return {}
+    if not isinstance(expected, dict):
+        fail("supervised.expect.profileSettingsAbsent must be an object")
+    result = {}
+    for key, names in expected.items():
+        if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+            fail(f"profileSettingsAbsent[{key!r}] must be a list of setting names")
+        if key == "$guest":
+            path = os.path.join(staging["sessionRoot"], "guest", GUEST_PROFILE_ID,
+                               "profile.db")
+        else:
+            if key == "$signup":
+                profile_id = created_signup_id(staging)
+                if profile_id is None:
+                    fail("profileSettingsAbsent names $signup but no signup profile exists")
+            else:
+                profile_id = staging["keys"].get(key)
+                if profile_id is None:
+                    fail(f"profileSettingsAbsent names an undeclared profile {key!r}")
+            path = os.path.join(staging["profilesRoot"], profile_id, "profile.db")
+        if not os.path.isfile(path):
+            fail(f"profileSettingsAbsent[{key!r}] has no profile.db at {path}")
+        connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            for name in names:
+                row = connection.execute(
+                    "SELECT value_type, value_text FROM ui_settings WHERE key = ?",
+                    (name,)).fetchone()
+                if row is not None:
+                    fail(f"profileSettingsAbsent[{key!r}][{name!r}] is present as {row}")
+        finally:
+            connection.close()
+        result[key] = names
     return result
 
 
@@ -3660,6 +3702,8 @@ def check_final(staging, expect, before_manifest, after_manifest):
         staging, expect.get("profileMetaRevisions", {}))
     device_settings = check_device_settings(staging, expect)
     profile_settings = check_profile_settings(staging, expect.get("profileSettings", {}))
+    profile_settings_absent = check_profile_settings_absent(
+        staging, expect.get("profileSettingsAbsent", {}))
     bundle_seed = check_bundle_seed(staging, expect.get("bundleSeed", {}))
 
     changes = manifest_changes(before_manifest, after_manifest)
@@ -3781,6 +3825,7 @@ def check_final(staging, expect, before_manifest, after_manifest):
         "profileMetaRevisions": profile_meta_revisions,
         "deviceSettings": device_settings,
         "profileSettings": profile_settings,
+        "profileSettingsAbsent": profile_settings_absent,
         "bundleSeed": bundle_seed,
         "changedByProfile": changed_by_profile,
         "libraryChanges": library_changes,
@@ -4415,6 +4460,7 @@ def main():
                             if scene in captures:
                                 fail(f"two supervised children captured the scene {scene!r}")
                             captures[scene] = data
+                    apply_scene_text_masks(captures, supervised.get("sceneTextMasks", {}), name)
                     launch_captures.append(captures)
                     supervised_state = {
                         "phases": phase_states,

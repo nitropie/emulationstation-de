@@ -33,6 +33,14 @@ public:
     {
         mMenu.addWithLabel(label, comp);
     }
+    // A row whose setting key is tracked for the Y scope dialog.
+    void addWithLabel(const std::string& label,
+                      const std::shared_ptr<GuiComponent>& comp,
+                      const std::string& key,
+                      bool setCursorHere = false);
+    void addManagedRow(const ComponentListRow& row,
+                       const std::string& key,
+                       bool setCursorHere = false);
     // The rendered state of one settings row under the profile policy. locked means the key is
     // owned by the appliance: the control is disabled and faded, its label fades with it, and an
     // editable text row never opens an editor. Pure so the decisions are unit-testable.
@@ -100,11 +108,14 @@ public:
 
     bool input(InputConfig* config, Input input) override;
     std::vector<HelpPrompt> getHelpPrompts() override;
+    void openSettingScope(const std::string& key, const std::shared_ptr<GuiComponent>& control);
 
 private:
     Renderer* mRenderer;
     MenuComponent mMenu;
     std::vector<std::function<void()>> mSaveFuncs;
+    std::map<int, std::string> mRowKeys;
+    std::map<int, std::shared_ptr<GuiComponent>> mRowControls;
     std::function<void()> mCloseMenuFunction;
     SystemData* mGoToSystem;
 

@@ -39,25 +39,11 @@
       "created_at": "<TS>",
       "label": null,
       "parent_rev_id": null,
-      "payload_json": "{\"SaveGamelistsMode\":{\"type\":\"string\",\"value\":\"on exit\"},\"ShowHiddenGames\":{\"type\":\"bool\",\"value\":\"false\"}}",
-      "payload_sha256": "b67d0e2527051fd4fe1d26bbdd7387f7c979cea9495facad910371d140f94413",
-      "pinned": 0,
-      "restored_from": null,
-      "rev_id": 2,
-      "scope_key": "",
-      "scope_type": "ui_settings",
-      "source": "seed",
-      "summary": "Initial profile seed"
-    },
-    {
-      "created_at": "<TS>",
-      "label": null,
-      "parent_rev_id": null,
       "payload_json": "{\"altemulator\":null,\"collectionsortname\":null,\"controller\":null,\"hidden\":true,\"hidemetadata\":false,\"screen\":null}",
       "payload_sha256": "7b2fca2fca861f80771cfa8d3475e540f212c720a768ff81ea76b9cebd45b7a2",
       "pinned": 0,
       "restored_from": null,
-      "rev_id": 3,
+      "rev_id": 2,
       "scope_key": "snes:game:Super Mario World (USA).sfc",
       "scope_type": "game_prefs",
       "source": "ui",
@@ -66,7 +52,7 @@
   ],
   "scope_heads": [
     {
-      "active_rev_id": 3,
+      "active_rev_id": 2,
       "scope_key": "snes:game:Super Mario World (USA).sfc",
       "scope_type": "game_prefs"
     },
@@ -74,25 +60,9 @@
       "active_rev_id": 1,
       "scope_key": "",
       "scope_type": "profile_meta"
-    },
-    {
-      "active_rev_id": 2,
-      "scope_key": "",
-      "scope_type": "ui_settings"
     }
   ],
   "system_prefs": [],
-  "ui_settings": [
-    {
-      "key": "SaveGamelistsMode",
-      "value_text": "on exit",
-      "value_type": "string"
-    },
-    {
-      "key": "ShowHiddenGames",
-      "value_text": "false",
-      "value_type": "bool"
-    }
-  ],
+  "ui_settings": [],
   "user_version": 1
 }

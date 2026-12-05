@@ -12,11 +12,13 @@
 #include "guis/MainMenuFooter.h"
 
 #include "profiles/ProfileRbac.h"
+#include "profiles/SessionAction.h"
 
 #include "guis/GuiHistory.h"
 #include "guis/GuiSoundSettings.h"
 
-#include "guis/GuiDeviceSettings.h"
+#include "guis/GuiAccountsMenu.h"
+#include "guis/GuiCardDialog.h"
 #include "guis/GuiProfileMenu.h"
 #include "guis/ProfileHeaderStrip.h"
 #include "profiles/DeviceSettingsStore.h"
@@ -53,6 +55,7 @@
 #include "guis/GuiGameImporter.h"
 #include "guis/GuiMediaViewerOptions.h"
 #include "guis/GuiMsgBox.h"
+#include "guis/GuiPasscodePrompt.h"
 #include "guis/GuiOrphanedDataCleanup.h"
 #include "guis/GuiScraperMenu.h"
 #include "guis/GuiScreensaverOptions.h"
@@ -93,9 +96,11 @@ GuiMenu::GuiMenu()
                  [this] { mWindow->pushGui(new GuiProfileMenu()); });
     }
 
-    if (DeviceSettings::active() && ProfileRbac::canManageGlobalUnprivileged(rbac))
-        addEntry(_("DEVICE SETTINGS"), mMenuColorPrimary, true,
-                 [this] { mWindow->pushGui(new GuiDeviceSettings()); });
+    // Accounts replaces the monolithic Device Settings surface: users, the
+    // Guest/signup controls and the privileged history live here.
+    if (ProfileMode::isMode() && ProfileRbac::canManageUsers(rbac))
+        addEntry(std::string {_("ACCOUNTS")} + "  " + "\uf132", mMenuColorPrimary, true,
+                 [this] { mWindow->pushGui(new GuiAccountsMenu()); });
 
     if (ProfileRbac::canManageOwnSettings(rbac) && !ProfileMode::isMode())
         addEntry(_("SCRAPER"), mMenuColorPrimary, true, [this] { openScraperOptions(); });
@@ -227,7 +232,7 @@ void GuiMenu::openUIOptions()
             theme->add(themeName, it->second.first, (*it).second.first == selectedTheme->first,
                        maxNameLength);
         }
-        s->addWithLabel(_("THEME"), theme);
+        s->addWithLabel(_("THEME"), theme, "Theme");
     s->lockPolicyRow("Theme", theme.get());
         s->addSaveFunc([this, theme, s] {
             if (theme->getSelected() != Settings::getInstance()->getString("Theme")) {
@@ -325,7 +330,7 @@ void GuiMenu::openUIOptions()
     // Theme color schemes.
     auto themeColorScheme =
         std::make_shared<OptionListComponent<std::string>>(_("THEME COLOR SCHEME"), false);
-    s->addWithLabel(_("THEME COLOR SCHEME"), themeColorScheme);
+    s->addWithLabel(_("THEME COLOR SCHEME"), themeColorScheme, "ThemeColorScheme");
     s->lockPolicyRow("ThemeColorScheme", themeColorScheme.get());
     s->addSaveFunc([themeColorScheme, s] {
         if (themeColorScheme->getSelected() !=
@@ -380,7 +385,7 @@ void GuiMenu::openUIOptions()
     // Theme font sizes.
     auto themeFontSize =
         std::make_shared<OptionListComponent<std::string>>(_("THEME FONT SIZE"), false);
-    s->addWithLabel(_("THEME FONT SIZE"), themeFontSize);
+    s->addWithLabel(_("THEME FONT SIZE"), themeFontSize, "ThemeFontSize");
     s->lockPolicyRow("ThemeFontSize", themeFontSize.get());
     s->addSaveFunc([themeFontSize, s] {
         if (themeFontSize->getSelected() != Settings::getInstance()->getString("ThemeFontSize")) {
@@ -908,7 +913,7 @@ void GuiMenu::openUIOptions()
         Settings::getInstance()->getString("UIMode") == "kid" ? "kid" : "full"};
     uiMode->add(_("FULL"), "full", setMode == "full");
     uiMode->add(_("KID"), "kid", setMode == "kid");
-    s->addWithLabel(_("UI MODE"), uiMode);
+    s->addWithLabel(_("UI MODE"), uiMode, "UIMode");
     s->lockPolicyRow("UIMode", uiMode.get());
     s->addSaveFunc([uiMode, this, s] {
         const std::string selectedMode {uiMode->getSelected()};
@@ -2307,6 +2312,39 @@ void GuiMenu::openOtherOptions()
 void GuiMenu::openUtilities()
 {
     auto s = new GuiSettings(_("UTILITIES"));
+
+    const ProfileRbac::State rbac {ProfileRbac::current()};
+    if (ProfileMode::isMode() && ProfileRbac::canFactoryReset(rbac)) {
+        ComponentListRow factoryRow;
+        factoryRow.addElement(std::make_shared<TextComponent>(
+                                  std::string {_("FACTORY RESET")} + "  " + "\uf132",
+                                  Font::get(FONT_SIZE_MEDIUM), mMenuColorPrimary),
+                              true);
+        auto dummyArrow = mMenu.makeArrow();
+        dummyArrow->setOpacity(0.0f);
+        factoryRow.addElement(dummyArrow, false);
+        factoryRow.makeAcceptInputHandler([this] {
+            mWindow->pushGui(new GuiCardDialog(
+                std::string {_("FACTORY RESET")} + "  \uf132",
+                {_("FACTORY RESET ERASES ALL PROFILES, SAVES AND SETTINGS."),
+                 _("Wireless pairings are cleared. The shared ROM library is kept.")},
+                {{_("RESET DEVICE"), [this] {
+                    mWindow->pushGui(new GuiPasscodePrompt(
+                        GuiPasscodePrompt::Mode::Collect,
+                        [this](const std::string& passcode) {
+                            SessionAction::Request request;
+                            request.kind = SessionAction::Kind::FactoryReset;
+                            request.passcode = passcode;
+                            std::string error;
+                            if (!SessionAction::publish(request, error))
+                                mWindow->pushGui(new GuiMsgBox(
+                                    error.empty() ? _("THE DEVICE WAS NOT RESET") : error));
+                        },
+                        [] {}, true));
+                }, true}, {_("CANCEL"), nullptr}}));
+        });
+        s->addRow(factoryRow);
+    }
 
     auto gameImporterUpdateFunc = [&, s]() {
         delete s;

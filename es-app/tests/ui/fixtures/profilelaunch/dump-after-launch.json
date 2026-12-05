@@ -43,20 +43,6 @@
       "scope_type": "profile_meta",
       "source": "seed",
       "summary": "Seeded UI test fixture"
-    },
-    {
-      "created_at": "<TS>",
-      "label": null,
-      "parent_rev_id": null,
-      "payload_json": "{\"LaunchScreenDuration\":{\"type\":\"string\",\"value\":\"disabled\"},\"MaxPlayTimeTracking\":{\"type\":\"int\",\"value\":\"0\"},\"SaveGamelistsMode\":{\"type\":\"string\",\"value\":\"never\"},\"ShowHiddenGames\":{\"type\":\"bool\",\"value\":\"false\"}}",
-      "payload_sha256": "5efd906bf0b5b1ccae0208336bf19b11f4e704a1c0da4d65554f75aa70f71259",
-      "pinned": 0,
-      "restored_from": null,
-      "rev_id": 2,
-      "scope_key": "",
-      "scope_type": "ui_settings",
-      "source": "seed",
-      "summary": "Initial profile seed"
     }
   ],
   "scope_heads": [
@@ -64,35 +50,9 @@
       "active_rev_id": 1,
       "scope_key": "",
       "scope_type": "profile_meta"
-    },
-    {
-      "active_rev_id": 2,
-      "scope_key": "",
-      "scope_type": "ui_settings"
     }
   ],
   "system_prefs": [],
-  "ui_settings": [
-    {
-      "key": "LaunchScreenDuration",
-      "value_text": "disabled",
-      "value_type": "string"
-    },
-    {
-      "key": "MaxPlayTimeTracking",
-      "value_text": "0",
-      "value_type": "int"
-    },
-    {
-      "key": "SaveGamelistsMode",
-      "value_text": "never",
-      "value_type": "string"
-    },
-    {
-      "key": "ShowHiddenGames",
-      "value_text": "false",
-      "value_type": "bool"
-    }
-  ],
+  "ui_settings": [],
   "user_version": 1
 }

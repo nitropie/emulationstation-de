@@ -102,7 +102,7 @@ namespace RevisionSummary
 
     std::string resetToSeed()
     {
-        return "Reset to Nix seed defaults";
+        return "Reset to device defaults";
     }
 
     std::string uiSettings(const std::string& headPayload,

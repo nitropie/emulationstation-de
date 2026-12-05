@@ -292,6 +292,19 @@ ProfileSettings::Store* ProfileMode::settingsStore()
     return sSettings.get();
 }
 
+bool ProfileMode::refreshDeviceDefaults(std::set<std::string>& changed)
+{
+    changed.clear();
+    if (!sSettings)
+        return false;
+    std::string error;
+    if (!sSettings->refreshSeed(sSession.profileId(), changed, error)) {
+        LOG(LogError) << "Profile mode: cannot refresh the live device defaults: " << error;
+        return false;
+    }
+    return true;
+}
+
 RevisionStore* ProfileMode::revisions()
 {
     return sRevisions.get();

@@ -19,6 +19,7 @@
 #include <map>
 #include "profiles/HistoryRefresh.h"
 
+#include <set>
 #include <string>
 #include <vector>
 
@@ -77,6 +78,16 @@ namespace ProfileSettings
         CommitResult rollback(sqlite3_int64 targetRevId,
                               ProfileHistory::Effects* effects = nullptr);
         CommitResult resetToSeed(ProfileHistory::Effects* effects = nullptr);
+        // Removes one explicit override so the key inherits the live device default.
+        void inheritKey(const std::string& key);
+        // The factory preset of the current bundle, used by RESET TO FACTORY DEFAULT.
+        bool seedValue(const std::string& key, Settings::Value& value) const;
+        // Re-reads the authorization bundle and re-applies changed live defaults to every
+        // inherited key. Explicit overrides and pending (not-yet-seeded) values are untouched.
+        // `changed` receives the keys whose effective value moved.
+        bool refreshSeed(const std::string& profileId, std::set<std::string>& changed,
+                         std::string& error);
+        bool isInherited(const std::string& key) const;
 
     private:
         struct Row {
@@ -94,6 +105,7 @@ namespace ProfileSettings
         // Re-applies a committed payload to memory. The payload and the bundle were validated
         // before the commit, so this path cannot fail after the revision exists.
         void reapplyPayload(const Bundle& bundle, const std::string& payload);
+        void loadOverrideKeys(const std::string& payload);
 
     public:
         static bool materialize(sqlite3* db, const std::string& payloadJson, std::string& error);
@@ -110,6 +122,7 @@ namespace ProfileSettings
         std::string mCommitSummary {"UI settings"};
         Bundle mBundle;
         bool mHasBundle {false};
+        std::set<std::string> mOverrideKeys;
     };
 } // namespace ProfileSettings
 

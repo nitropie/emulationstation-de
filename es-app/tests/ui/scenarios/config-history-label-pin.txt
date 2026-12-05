@@ -1,6 +1,6 @@
-# LABEL and PIN from the CONFIGURATION HISTORY row actions. The label goes through the on-screen
-# keyboard popup (the driver injects the text through the real text-input path) and the pin is the
-# third button of the same action dialog. The dump carries label and pinned.
+# LABEL and PIN from the My Profile row actions. The label goes through the on-screen keyboard
+# popup (the driver injects the text through the real text-input path) and the pin is the third
+# button of the same action dialog. The dump carries label and pinned.
 wait-text "Super Nintendo Entertainment System" 600
 key return down
 key return up
@@ -18,9 +18,11 @@ key down down
 key down up
 key return down
 key return up
-wait-text "FILTER" 300
+wait-text "SCOPE" 300
 
-# Row 0 is the seeded revision (the filter row is first, so one step down).
+# SCOPE, then FILTER, then the seeded revision.
+key down down
+key down up
 key down down
 key down up
 key return down
@@ -38,6 +40,8 @@ assert-text "keep this"
 capture config-history-labelled
 
 # PIN is the third button of the action dialog.
+key down down
+key down up
 key down down
 key down up
 key return down

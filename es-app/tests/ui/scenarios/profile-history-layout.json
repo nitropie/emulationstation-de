@@ -7,13 +7,5 @@
   },
   "launch": [
     "profile-history-layout.txt"
-  ],
-  "sceneTextMasks": {
-    "profile-history-open": [
-      {
-        "pattern": "(\\] )\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}(  UI SETTINGS  Initial profile seed)",
-        "replace": "\\1<clock>\\2"
-      }
-    ]
-  }
+  ]
 }

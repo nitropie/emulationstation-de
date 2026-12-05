@@ -48,6 +48,16 @@
             "event": "rpc-accepted",
             "source": "david",
             "action": "update-device-settings"
+          },
+          {
+            "event": "rpc-accepted",
+            "source": "david",
+            "action": "update-device-settings"
+          },
+          {
+            "event": "rpc-accepted",
+            "source": "david",
+            "action": "update-device-settings"
           }
         ],
         "starts": [
@@ -184,7 +194,16 @@
         "guest": {
           "present": false
         },
-        "guestPasscode": "654321"
+        "guestPasscode": "654321",
+        "deviceSettings": {
+          "global_privileged": {
+            "AllowSelfSignup": {
+              "type": "bool",
+              "value": "true"
+            },
+            "GuestPasscodeHash": "stored"
+          }
+        }
       }
     ]
   }

@@ -6,13 +6,7 @@ key down down
 key down up
 key return down
 key return up
-wait-text "GLOBAL SETTINGS" 200
-key down down
-key down up
-key down down
-key down up
-key down down
-key down up
+wait-text "ACCOUNTS" 200
 key return down
 key return up
 wait-text "MANAGE USERS" 200
@@ -21,5 +15,6 @@ key return down
 key return up
 wait-text "THE LAST ADMIN CANNOT BE DEMOTED" 200
 assert-text "THE LAST ADMIN CANNOT BE DELETED"
-capture manage-last-admin
+wait-frames 5
+capture manage-users-sole-admin
 quit

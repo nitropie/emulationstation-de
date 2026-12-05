@@ -18,4 +18,27 @@ wait-text "security passcode=true login=on login-locked=true kiosk=off kiosk-ena
 wait-frames 30
 capture admin-security
 capture profile-security
+# Pattern B: Y on a managed setting opens the scope dialog.
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+wait-text "MAIN MENU" 120
+wait-frames 30
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+wait-text "THEME COLOR SCHEME" 200
+key up down
+key up up
+controller y down
+controller y up
+wait-frames 10
+wait-text "DEVICE DEFAULT" 200
+capture setting-scope-dialog
+key backspace down
+key backspace up
 quit

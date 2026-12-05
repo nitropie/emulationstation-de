@@ -1,3 +1,0 @@
-wait-text "First fixture game." 600
-capture phase-8
-quit

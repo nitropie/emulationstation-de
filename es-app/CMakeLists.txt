@@ -669,6 +669,7 @@ if(BUILD_TESTS)
                          --fixtures ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/fixtures
                          --scenarios ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/scenarios
                          --work-dir ${CMAKE_CURRENT_BINARY_DIR}/ui-tests
+                         --scenario-group legacy
                          ${UI_TEST_WIFI_ARGS})
         set_tests_properties(es-ui-tests PROPERTIES TIMEOUT 600)
         # No frontend or display: only the runner's temp-root cleanup and preservation helpers.
@@ -682,6 +683,17 @@ if(BUILD_TESTS)
                          ${CMAKE_CURRENT_SOURCE_DIR}/tests/hygiene_check.py
                          ${CMAKE_SOURCE_DIR})
         set_tests_properties(es-hygiene-check PROPERTIES TIMEOUT 60)
+        add_test(NAME es-codec-ui-tests
+                 COMMAND ${PYTHON3_EXECUTABLE}
+                         ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/run_ui_tests.py
+                         --binary $<TARGET_FILE:es-de>
+                         --fixtures ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/fixtures
+                         --scenarios ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/scenarios
+                         --work-dir ${CMAKE_CURRENT_BINARY_DIR}/codec-ui-tests
+                         --scenario-group codec
+                         --discard-passed-frames
+                         ${UI_TEST_WIFI_ARGS})
+        set_tests_properties(es-codec-ui-tests PROPERTIES TIMEOUT 300 DEPENDS es-ui-tests)
     endif()
 endif()
 

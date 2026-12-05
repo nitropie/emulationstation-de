@@ -49,6 +49,16 @@ GuiSettings::GuiSettings(std::string title, const bool addBackButton)
     mMenu.setPosition((mSize.x - mMenu.getSize().x) / 2.0f, Renderer::getScreenHeight() * 0.13f);
 }
 
+void GuiSettings::centerMenu(const float referenceWidth)
+{
+    glm::vec2 menuSize {mMenu.getSize()};
+    menuSize.x = Renderer::getScreenWidth() * (referenceWidth / 1280.0f);
+    mMenu.setSize(menuSize);
+    // Center in the content area above the bottom help bar.
+    mMenu.setPosition((Renderer::getScreenWidth() - menuSize.x) / 2.0f,
+                      (Renderer::getScreenHeight() * 0.94f - menuSize.y) / 2.0f);
+}
+
 GuiSettings::~GuiSettings()
 {
     // Save on exit.

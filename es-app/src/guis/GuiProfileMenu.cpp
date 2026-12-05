@@ -73,7 +73,12 @@ GuiProfileMenu::GuiProfileMenu()
 
     if (SessionAction::isAvailable()) {
         addActionRow(*this, _("SECURITY"),
-                     [this] { mWindow->pushGui(new GuiProfileSecurity()); }, mMenuColorPrimary);
+                     [this] {
+                         auto* security = new GuiProfileSecurity();
+                         security->centerMenu(560.0f);
+                         mWindow->pushGui(security);
+                     },
+                     mMenuColorPrimary);
     }
 
     // Kiosk is a temporary session override and its entry belongs to PROFILE.
@@ -115,6 +120,7 @@ GuiProfileMenu::GuiProfileMenu()
             addRow(row);
         }
     }
+    centerMenu(420.0f);
 }
 
 void GuiProfileMenu::enterKiosk()

@@ -18,12 +18,11 @@
 namespace
 {
     constexpr float sReferenceWidth {1280.0f};
-    constexpr float sPadding {30.0f};
-    constexpr float sTitleHeight {64.0f};
-    constexpr float sLineHeight {30.0f};
-    constexpr float sButtonHeight {40.0f};
-    constexpr float sButtonMinWidth {130.0f};
-    constexpr float sButtonGap {16.0f};
+    constexpr float sPadding {32.0f};
+    constexpr float sTitleHeight {30.0f};
+    constexpr float sLineHeight {25.0f};
+    constexpr float sButtonHeight {44.0f};
+    constexpr float sButtonGap {12.0f};
     constexpr unsigned int sCardFill {0x1C1C22FF};
     constexpr unsigned int sCardBorder {0x4A4A54FF};
     constexpr unsigned int sTitleColor {0xFAFAFAFF};
@@ -44,21 +43,21 @@ GuiCardDialog::GuiCardDialog(std::string title,
         mButtons.push_back({_("OK"), nullptr});
 
     const float s {mRenderer->getScreenWidth() / sReferenceWidth};
-    const float width {std::min(720.0f * s, mRenderer->getScreenWidth() * 0.8f)};
+    const float width {std::min(380.0f * s, mRenderer->getScreenWidth() * 0.8f)};
     float height {sPadding * s + sTitleHeight * s};
     if (!mBody.empty())
         height += 10.0f * s + static_cast<float>(mBody.size()) * sLineHeight * s;
     height += 18.0f * s + sButtonHeight * s + sPadding * s;
     setSize(std::round(width), std::round(height));
     setPosition((mRenderer->getScreenWidth() - mSize.x) / 2.0f,
-                (mRenderer->getScreenHeight() - mSize.y) / 2.0f);
+                (mRenderer->getScreenHeight() * 0.94f - mSize.y) / 2.0f);
 
     // Every text is laid out in an explicit box: the dialog is small and fixed, and measuring a
     // live TextComponent would make the layout depend on the theme's font scaling.
     const float innerWidth {mSize.x - sPadding * 2.0f * s};
     float y {sPadding * s};
     mTitleText = std::make_shared<TextComponent>(
-        mTitle, Font::get(FONT_SIZE_LARGE), sTitleColor, ALIGN_CENTER, ALIGN_CENTER,
+        mTitle, Font::get(25.0f * s), sTitleColor, ALIGN_CENTER, ALIGN_CENTER,
         glm::ivec2 {0, 0}, glm::vec3 {sPadding * s, y, 0.0f},
         glm::vec2 {innerWidth, sTitleHeight * s});
     addChild(mTitleText.get());
@@ -66,7 +65,7 @@ GuiCardDialog::GuiCardDialog(std::string title,
 
     for (const std::string& line : mBody) {
         mBodyText.push_back(std::make_shared<TextComponent>(
-            line, Font::get(FONT_SIZE_MEDIUM), sBodyColor, ALIGN_CENTER, ALIGN_CENTER,
+            line, Font::get(16.0f * s), sBodyColor, ALIGN_CENTER, ALIGN_CENTER,
             glm::ivec2 {0, 0}, glm::vec3 {sPadding * s, y, 0.0f},
             glm::vec2 {innerWidth, sLineHeight * s}));
         addChild(mBodyText.back().get());
@@ -77,13 +76,13 @@ GuiCardDialog::GuiCardDialog(std::string title,
     const float available {(innerWidth - sButtonGap * s *
                                                 static_cast<float>(mButtons.size() - 1)) /
                            static_cast<float>(mButtons.size())};
-    const float buttonWidth {std::max(sButtonMinWidth * s, std::min(220.0f * s, available))};
+    const float buttonWidth {std::min(160.0f * s, available)};
     float x {(mSize.x - (buttonWidth * static_cast<float>(mButtons.size()) +
                          sButtonGap * s * static_cast<float>(mButtons.size() - 1))) /
              2.0f};
     for (const Button& button : mButtons) {
         mButtonText.push_back(std::make_shared<TextComponent>(
-            button.label, Font::get(FONT_SIZE_MEDIUM), sButtonText, ALIGN_CENTER, ALIGN_CENTER,
+            button.label, Font::get(18.0f * s), sButtonText, ALIGN_CENTER, ALIGN_CENTER,
             glm::ivec2 {0, 0}, glm::vec3 {x, y, 0.0f},
             glm::vec2 {buttonWidth, sButtonHeight * s}));
         addChild(mButtonText.back().get());
@@ -145,7 +144,7 @@ void GuiCardDialog::render(const glm::mat4& parentTrans)
     const glm::mat4 trans {parentTrans * getTransform()};
     const float s {renderer->getScreenWidth() / sReferenceWidth};
     renderer->setMatrix(trans);
-    CardDraw::rounded(renderer, 0.0f, 0.0f, mSize.x, mSize.y, 12.0f * s,
+    CardDraw::rounded(renderer, 0.0f, 0.0f, mSize.x, mSize.y, 6.0f * s,
                       std::max(1.0f, 1.0f * s), sCardFill, sCardBorder);
 
     for (std::size_t index {0}; index < mButtonRects.size(); ++index) {

@@ -51,6 +51,7 @@ GuiProfile::GuiProfile()
     addChild(mMessage.get());
     buildRows();
     refreshValues();
+    centerMenu(560.0f);
 }
 
 GuiProfile::~GuiProfile()

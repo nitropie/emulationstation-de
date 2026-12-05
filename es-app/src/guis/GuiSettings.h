@@ -24,6 +24,7 @@ public:
     virtual ~GuiSettings();
 
     void save();
+    void centerMenu(float referenceWidth);
     void addRow(const ComponentListRow& row, bool setCursorHere = false)
     {
         mMenu.addRow(row, setCursorHere);

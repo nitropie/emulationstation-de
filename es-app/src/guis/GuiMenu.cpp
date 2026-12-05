@@ -2562,6 +2562,7 @@ void GuiMenu::openQuitMenu()
     }
 
     s->setSize(mSize);
+    s->centerMenu(460.0f);
     mWindow->pushGui(s);
 }
 

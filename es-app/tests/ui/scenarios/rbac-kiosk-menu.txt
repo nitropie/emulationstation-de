@@ -20,6 +20,7 @@ key escape down
 key escape up
 wait-text "MAIN MENU" 120
 assert-absent "ENTER KIOSK MODE"
+wait-frames 30
 capture main-menu-user
 
 # The PROFILE menu owns ENTER KIOSK. PROFILE is the first main-menu entry,

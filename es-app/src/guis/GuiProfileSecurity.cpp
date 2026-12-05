@@ -51,7 +51,11 @@ GuiProfileSecurity::GuiProfileSecurity()
     mHasPasscode = entry.hasPasscode;
     mRequireForLogin = entry.requireForLogin;
     mRequireForKiosk = entry.requireForKiosk;
+    buildRows();
+}
 
+void GuiProfileSecurity::buildRows()
+{
     addActionRow(*this, mHasPasscode ? _("CHANGE PASSCODE") : _("SET PASSCODE"),
                  [this] { changePasscode(); }, mMenuColorPrimary);
     if (!mAdmin && mHasPasscode)
@@ -62,7 +66,7 @@ GuiProfileSecurity::GuiProfileSecurity()
         ComponentListRow row;
         auto label = std::make_shared<TextComponent>(_("REQUIRE PASSCODE AT LOGIN"),
                                                      Font::get(FONT_SIZE_MEDIUM),
-                                                     sDimTextColor);
+                                                     mAdmin ? sDimTextColor : mMenuColorPrimary);
         label->setSelectable(!mAdmin);
         row.addElement(label, true);
         if (mAdmin) {
@@ -97,7 +101,8 @@ GuiProfileSecurity::GuiProfileSecurity()
         ComponentListRow row;
         auto label = std::make_shared<TextComponent>(_("REQUIRE PASSCODE TO EXIT KIOSK"),
                                                      Font::get(FONT_SIZE_MEDIUM),
-                                                     mMenuColorPrimary);
+                                                     mHasPasscode ? mMenuColorPrimary :
+                                                                    sDimTextColor);
         label->setSelectable(true);
         row.addElement(label, true);
         mKioskToggle = std::make_shared<SwitchComponent>(mRequireForKiosk);
@@ -107,6 +112,13 @@ GuiProfileSecurity::GuiProfileSecurity()
         row.addElement(mKioskToggle, false);
         addRow(row);
     }
+}
+
+void GuiProfileSecurity::rebuildRows()
+{
+    getMenu().clearRows();
+    buildRows();
+    getMenu().getList()->refreshCursor();
 }
 
 void GuiProfileSecurity::changePasscode()
@@ -165,22 +177,35 @@ void GuiProfileSecurity::applyResult(const SessionAction::Result& result,
                                      const bool hasRequireForKiosk,
                                      const bool requireForKiosk)
 {
-    if (clearPasscode)
-        mHasPasscode = false;
-    else
-        mHasPasscode = result.gateHasPasscode || result.profileHasPasscode;
-    if (hasRequireForLogin)
-        mRequireForLogin = requireForLogin;
-    if (hasRequireForKiosk)
-        mRequireForKiosk = requireForKiosk;
+    const bool wasPasscode {mHasPasscode};
+    if (result.hasGates) {
+        // The daemon returns the committed row and its live gates for every
+        // set-passcode response, including a clear.
+        mHasPasscode = result.gateHasPasscode;
+        mRequireForLogin = result.gateRequireForLogin;
+        mRequireForKiosk = result.gateRequireForKiosk;
+    }
+    else {
+        // Older daemons: the request optionals describe the intended state.
+        mHasPasscode = clearPasscode ? false : result.profileHasPasscode;
+        if (hasRequireForLogin)
+            mRequireForLogin = requireForLogin;
+        if (hasRequireForKiosk)
+            mRequireForKiosk = requireForKiosk;
+    }
 
-    // The prompt's new passcode is applied to the live exit gate immediately.
+    // Keep the live exit gate on the committed state, never on the request.
     std::string gateError;
     KioskExit::applyGate(mRequireForKiosk,
-                         result.gateHasPasscode ? result.passcodeHash : std::string(),
+                         result.hasGates && mHasPasscode ? result.passcodeHash : std::string(),
                          gateError);
-    ProfileMode::reloadMetadata();
-    refreshToggles();
+    // A passcode set/change/clear rebuilds the action rows in place so SET,
+    // CHANGE and REMOVE match the committed row without leaving the screen.
+    const bool passcodeAction {!hasRequireForLogin && !hasRequireForKiosk};
+    if (passcodeAction || wasPasscode != mHasPasscode)
+        rebuildRows();
+    else
+        refreshToggles();
 }
 
 void GuiProfileSecurity::refreshToggles()

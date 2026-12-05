@@ -56,6 +56,29 @@ void ComponentList::addRow(const ComponentListRow& row, bool setCursorHere)
     }
 }
 
+void ComponentList::clearRows()
+{
+    for (auto& entry : mEntries) {
+        for (auto& element : entry.data.elements) {
+            if (element.component)
+                removeChild(element.component.get());
+        }
+    }
+    mEntries.clear();
+    mCursor = 0;
+    mLastCursor = 0;
+    mSelectorBarOffset = 0.0f;
+    mCameraOffset = 0.0f;
+    mScrollVelocity = 0;
+    mScrollTier = 0;
+    onSizeChanged();
+}
+
+void ComponentList::refreshCursor()
+{
+    onCursorChanged(CursorState::CURSOR_STOPPED);
+}
+
 void ComponentList::onSizeChanged()
 {
     for (auto it = mEntries.cbegin(); it != mEntries.cend(); ++it) {

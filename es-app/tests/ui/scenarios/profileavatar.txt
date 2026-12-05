@@ -14,10 +14,11 @@ wait-text "profile-info name=David avatar=dog changed=false" 120
 key down down
 key down up
 capture profile-info
-capture avatar-picker
 key return down
 key return up
 wait-text "CHOOSE AN AVATAR" 120
+wait-frames 10
+capture avatar-picker
 key right down
 key right up
 key return down

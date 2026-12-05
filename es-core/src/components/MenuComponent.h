@@ -38,6 +38,13 @@ public:
     // header). It is laid out above the list so it never overlaps the first entry.
     void setHeader(std::shared_ptr<GuiComponent> header);
 
+    // Drops every list row; the caller re-adds them with addRow.
+    void clearRows()
+    {
+        mList->clearRows();
+        updateSize();
+    }
+
     void addRow(const ComponentListRow& row, bool setCursorHere = false, bool updateRowSize = true)
     {
         mList->addRow(row, setCursorHere);

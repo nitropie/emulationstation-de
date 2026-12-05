@@ -3,6 +3,7 @@ key escape down
 key escape up
 wait-text "MAIN MENU" 120
 assert-text "PROFILE"
+wait-frames 30
 capture main-menu-admin
 key return down
 key return up
@@ -14,5 +15,7 @@ key return up
 wait-text "CHANGE PASSCODE" 200
 assert-absent "REMOVE PASSCODE"
 wait-text "security passcode=true login=on login-locked=true kiosk=off kiosk-enabled=true gate-required=false gate-available=true" 200
+wait-frames 30
 capture admin-security
+capture profile-security
 quit

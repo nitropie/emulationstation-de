@@ -83,7 +83,11 @@ std::shared_ptr<ProfileHeaderStrip> ProfileHeaderStrip::current(const float widt
     const Badge badge {ProfileRbac::isKiosk() ? Badge::Kiosk :
                         role == ProfileRbac::Role::Admin ? Badge::Admin :
                                                            Badge::None};
-    return std::make_shared<ProfileHeaderStrip>(name, avatar, badge, width);
+    auto strip = std::make_shared<ProfileHeaderStrip>(name, avatar, badge, width);
+    // The main menu can stay open beneath PROFILE INFO; the header follows the
+    // committed metadata instead of the values it was built with.
+    strip->mIsLive = true;
+    return strip;
 }
 
 std::shared_ptr<ProfileHeaderStrip> ProfileHeaderStrip::guest(const float width)
@@ -106,6 +110,19 @@ void ProfileHeaderStrip::render(const glm::mat4& parentTrans)
     const glm::mat4 trans {parentTrans * getTransform()};
     const float s {renderer->getScreenWidth() / sReferenceWidth};
     renderer->setMatrix(trans);
+
+    if (mIsLive && ProfileMode::metadata() != nullptr) {
+        const std::string& name {ProfileMode::metadata()->displayName()};
+        if (name != mDisplayName) {
+            mDisplayName = name;
+            mName->setText(name);
+        }
+        if (ProfileMode::manifest() != nullptr) {
+            const ProfileAvatars::AvatarEntry& entry {
+                ProfileMode::manifest()->displayFor(ProfileMode::metadata()->avatarId())};
+            mAvatarPath = ProfileMode::manifest()->pathFor(entry);
+        }
+    }
 
     // Match the list's horizontal padding so the header lines up with the rows below.
     const float listPadding {20.0f * (1.778f / renderer->getScreenAspectRatio()) *

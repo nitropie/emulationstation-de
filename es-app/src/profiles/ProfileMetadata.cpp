@@ -274,6 +274,14 @@ std::string ProfileMetadata::displayedAvatar(const ProfileAvatars::Manifest& man
     return manifest.displayFor(mAvatar).id;
 }
 
+void ProfileMetadata::applyCommittedProjection(const std::string& displayName,
+                                               const std::string& avatarId)
+{
+    mDisplayName = displayName;
+    if (!avatarId.empty())
+        mAvatar = avatarId;
+}
+
 bool ProfileMetadata::setDisplayName(const std::string& name, std::string& error)
 {
     if (mReadOnly) {

@@ -39,6 +39,7 @@ private:
     std::string mDisplayName;
     std::string mAvatarPath;
     Badge mBadge {Badge::None};
+    bool mIsLive {false};
     ImageComponent mAvatar;
     std::shared_ptr<TextComponent> mName;
     std::shared_ptr<TextComponent> mBadgeText;

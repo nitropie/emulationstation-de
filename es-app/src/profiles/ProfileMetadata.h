@@ -77,6 +77,9 @@ public:
     // always return false on the read-only chooser connection.
     bool setDisplayName(const std::string& name, std::string& error);
     bool setAvatar(const std::string& avatarId, std::string& error);
+    // Applies the supervisor's committed values to the in-memory projection only.
+    // A supervised session must never write profile_meta locally.
+    void applyCommittedProjection(const std::string& displayName, const std::string& avatarId);
 
     ProfileState::FlushResult flush();
 

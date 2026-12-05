@@ -193,6 +193,13 @@ void GuiProfile::commitOnExit()
             refuse(error.empty() ? _("THE PROFILE WAS NOT UPDATED") : error);
             return;
         }
+        // The supervisor owns the row; mirror its committed name in the live projection. The
+        // avatar is not part of the summary, so the staged value is the committed one.
+        if (ProfileMode::metadata() != nullptr) {
+            ProfileMode::metadata()->applyCommittedProjection(
+                result.displayName.empty() ? mDraft->displayName() : result.displayName,
+                mDraft->avatarId());
+        }
     }
     else {
         // A profile-mode session without a daemon (the capture fixtures) writes
@@ -210,8 +217,8 @@ void GuiProfile::commitOnExit()
         }
     }
     mDraft->commit();
-    // Refresh the in-memory projection; the main menu header reads it live.
-    ProfileMode::reloadMetadata();
+    if (!SessionAction::isAvailable())
+        ProfileMode::reloadMetadata();
 }
 
 void GuiProfile::setMessage(const std::string& text, const bool isError)

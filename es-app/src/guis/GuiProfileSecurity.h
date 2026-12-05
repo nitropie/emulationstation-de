@@ -40,6 +40,8 @@ private:
                      bool hasRequireForLogin, bool requireForLogin,
                      bool hasRequireForKiosk, bool requireForKiosk);
     void refreshToggles();
+    void buildRows();
+    void rebuildRows();
 
     Window* mWindow;
     bool mAdmin {false};

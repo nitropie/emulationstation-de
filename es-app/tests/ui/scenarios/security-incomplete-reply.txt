@@ -1,0 +1,40 @@
+# A set-passcode reply without the committed gates must not move the controls or
+# the live gate: the last committed state stays and the user sees an error.
+wait-text "Super Nintendo Entertainment System" 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+key return down
+key return up
+wait-text "PROFILE INFO" 120
+key down down
+key down up
+key return down
+key return up
+wait-text "SET PASSCODE" 200
+wait-text "security passcode=false login=off login-locked=true kiosk=off kiosk-enabled=false gate-required=false gate-available=true" 200
+capture before
+key return down
+key return up
+wait-text "SET PASSCODE" 120
+wait-frames 10
+text "1122343465"
+wait-frames 3
+key return down
+key return up
+wait-text "CONFIRM PASSCODE" 200
+text "1122343465"
+wait-frames 3
+key return down
+key return up
+wait-text "SECURITY NOT UPDATED" 300
+assert-text "THE SECURITY REPLY WAS INCOMPLETE"
+capture incomplete-reply
+key return down
+key return up
+# The committed state is unchanged: still SET PASSCODE, no REMOVE, gate off.
+wait-text "security passcode=false login=off login-locked=true kiosk=off kiosk-enabled=false gate-required=false gate-available=true" 200
+assert-text "SET PASSCODE"
+assert-absent "REMOVE PASSCODE"
+capture unchanged
+quit

@@ -36,9 +36,7 @@ private:
                 bool requireForKiosk,
                 bool hasRequireForKiosk,
                 const std::string& passcode);
-    void applyResult(const SessionAction::Result& result, bool clearPasscode,
-                     bool hasRequireForLogin, bool requireForLogin,
-                     bool hasRequireForKiosk, bool requireForKiosk);
+    void applyResult(const SessionAction::Result& result);
     void refreshToggles();
     void buildRows();
     void rebuildRows();

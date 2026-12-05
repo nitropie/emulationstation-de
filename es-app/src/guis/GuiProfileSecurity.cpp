@@ -52,6 +52,7 @@ GuiProfileSecurity::GuiProfileSecurity()
     mRequireForLogin = entry.requireForLogin;
     mRequireForKiosk = entry.requireForKiosk;
     buildRows();
+    refreshToggles();
 }
 
 void GuiProfileSecurity::buildRows()
@@ -118,6 +119,8 @@ void GuiProfileSecurity::rebuildRows()
 {
     getMenu().clearRows();
     buildRows();
+    // The switch constructor always paints off.svg; make the visible state match the row.
+    refreshToggles();
     getMenu().getList()->refreshCursor();
 }
 
@@ -166,43 +169,35 @@ void GuiProfileSecurity::submit(const bool clearPasscode,
         refreshToggles();
         return;
     }
-    applyResult(result, clearPasscode, hasRequireForLogin, requireForLogin, hasRequireForKiosk,
-                requireForKiosk);
+    applyResult(result);
 }
 
-void GuiProfileSecurity::applyResult(const SessionAction::Result& result,
-                                     const bool clearPasscode,
-                                     const bool hasRequireForLogin,
-                                     const bool requireForLogin,
-                                     const bool hasRequireForKiosk,
-                                     const bool requireForKiosk)
+void GuiProfileSecurity::applyResult(const SessionAction::Result& result)
 {
-    const bool wasPasscode {mHasPasscode};
-    if (result.hasGates) {
-        // The daemon returns the committed row and its live gates for every
-        // set-passcode response, including a clear.
-        mHasPasscode = result.gateHasPasscode;
-        mRequireForLogin = result.gateRequireForLogin;
-        mRequireForKiosk = result.gateRequireForKiosk;
-    }
-    else {
-        // Older daemons: the request optionals describe the intended state.
-        mHasPasscode = clearPasscode ? false : result.profileHasPasscode;
-        if (hasRequireForLogin)
-            mRequireForLogin = requireForLogin;
-        if (hasRequireForKiosk)
-            mRequireForKiosk = requireForKiosk;
+    if (!result.hasGates) {
+        // The set-passcode contract always returns the committed row and its live gates.
+        // An incomplete reply must not move the controls or the gate off the last committed
+        // state, and the request is never a substitute for authority.
+        mWindow->pushGui(new GuiCardDialog(
+            _("SECURITY NOT UPDATED"), {_("THE SECURITY REPLY WAS INCOMPLETE")},
+            {{_("OK"), nullptr}}));
+        refreshToggles();
+        return;
     }
 
-    // Keep the live exit gate on the committed state, never on the request.
+    const bool wasPasscode {mHasPasscode};
+    mHasPasscode = result.gateHasPasscode;
+    mRequireForLogin = result.gateRequireForLogin;
+    mRequireForKiosk = result.gateRequireForKiosk;
+
+    // Keep the live exit gate on the committed state, including the committed hash.
     std::string gateError;
     KioskExit::applyGate(mRequireForKiosk,
-                         result.hasGates && mHasPasscode ? result.passcodeHash : std::string(),
-                         gateError);
-    // A passcode set/change/clear rebuilds the action rows in place so SET,
-    // CHANGE and REMOVE match the committed row without leaving the screen.
-    const bool passcodeAction {!hasRequireForLogin && !hasRequireForKiosk};
-    if (passcodeAction || wasPasscode != mHasPasscode)
+                         mHasPasscode ? result.passcodeHash : std::string(), gateError);
+
+    // A passcode set/clear rebuilds the action rows in place so SET, CHANGE and REMOVE match
+    // the committed row without leaving the screen.
+    if (wasPasscode != mHasPasscode)
         rebuildRows();
     else
         refreshToggles();

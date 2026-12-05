@@ -11,8 +11,6 @@ key down down
 key down up
 key down down
 key down up
-key down down
-key down up
 wait-frames 30
 capture power-reboot-focused
 key return down

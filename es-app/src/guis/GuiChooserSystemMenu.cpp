@@ -19,6 +19,7 @@
 
 namespace
 {
+    // A connectivity row; the arrow shows that it opens a screen.
     void addActionRow(GuiSettings& menu,
                       const std::string& label,
                       std::function<void()> action)
@@ -29,16 +30,7 @@ namespace
                                                     0xFAFAFAFF);
         text->setSelectable(true);
         row.addElement(text, true);
-        menu.addRow(row);
-    }
-
-    void addDivider(GuiSettings& menu)
-    {
-        ComponentListRow row;
-        auto text = std::make_shared<TextComponent>("", Font::get(FONT_SIZE_SMALL),
-                                                    0xFAFAFAFF);
-        text->setSelectable(false);
-        row.addElement(text, false);
+        row.addElement(menu.getMenu().makeArrow(), false);
         menu.addRow(row);
     }
 
@@ -69,7 +61,8 @@ GuiChooserSystemMenu::GuiChooserSystemMenu()
     addActionRow(*this, _("SOUND SETTINGS"),
                  [window] { window->pushGui(new GuiSoundSettings()); });
 
-    addDivider(*this);
+    // The list's own row separators keep the connectivity and power groups apart; an empty row
+    // between them only wastes space.
 
     addPowerRow(*this, _("REBOOT SYSTEM"), _("REALLY REBOOT?"), [] {
         if (Utils::Platform::quitES(Utils::Platform::QuitMode::REBOOT) != 0)

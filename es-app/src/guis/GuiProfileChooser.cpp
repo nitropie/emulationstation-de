@@ -95,9 +95,9 @@ GuiProfileChooser::GuiProfileChooser(ProfileChooser::Model model)
     addChild(mNoticeDetail.get());
 
     mAdminBadge = std::make_shared<TextComponent>(
-        std::string {_("ADMIN")} + "  \uf132", Font::get(FONT_SIZE_SMALL), sTextColor,
-        ALIGN_CENTER, ALIGN_CENTER, glm::ivec2 {0, 0}, glm::vec3 {0.0f, 532.0f * s, 0.0f},
-        glm::vec2 {200.0f * s, 26.0f * s});
+        std::string {_("ADMIN")} + "  \uf132", Font::get(14.0f * s), sTextColor,
+        ALIGN_CENTER, ALIGN_CENTER, glm::ivec2 {0, 0}, glm::vec3 {0.0f, 508.0f * s, 0.0f},
+        glm::vec2 {96.0f * s, 24.0f * s});
     addChild(mAdminBadge.get());
 
     // Chrome: clock top-left, connectivity top-right, using the same status flags and
@@ -253,7 +253,7 @@ void GuiProfileChooser::refreshFocus()
         mTiles[index]->setOpacity(isFocused ? 1.0f : (std::abs(distance) == 1 ? 0.75f : 0.5f));
 
         const glm::vec2 label {labelPosition(static_cast<int>(index))};
-        const float labelWidth {isFocused ? focusedSize() : sSidePitch * scale()};
+        const float labelWidth {isFocused ? focusedSize() : sideSize()};
         mNames[index]->setText(entryName(mModel.entries()[index]));
         mNames[index]->setColor(isFocused ? sTextColor : sDimTextColor);
         mNames[index]->setPosition(
@@ -265,9 +265,9 @@ void GuiProfileChooser::refreshFocus()
                       mModel.entries()[focus].role == "admin"};
     mAdminBadge->setVisible(admin);
     if (admin) {
-        mAdminBadge->setSize(180.0f * scale(), 26.0f * scale());
-        mAdminBadge->setPosition(std::round((mWidth - 180.0f * scale()) / 2.0f),
-                                 532.0f * scale());
+        mAdminBadge->setSize(96.0f * scale(), 24.0f * scale());
+        mAdminBadge->setPosition(std::round((mWidth - 96.0f * scale()) / 2.0f),
+                                 508.0f * scale());
     }
 }
 
@@ -462,14 +462,28 @@ void GuiProfileChooser::render(const glm::mat4& parentTrans)
         const float x {(mWidth - width) / 2.0f};
         const float y {mAdminBadge->getPosition().y};
         renderer->setMatrix(trans);
-        renderer->drawRect(x, y, width, line, sBorderColor, sBorderColor);
-        renderer->drawRect(x, y + height - line, width, line, sBorderColor, sBorderColor);
-        renderer->drawRect(x, y, line, height, sBorderColor, sBorderColor);
-        renderer->drawRect(x + width - line, y, line, height, sBorderColor, sBorderColor);
+        CardDraw::roundedOutline(renderer, x, y, width, height, 4.0f * scale(), line, sBorderColor);
         (void)badge;
     }
 
     GuiComponent::render(trans);
+
+    // The avatar images are square; round their corners over the solid canvas and draw the
+    // light outline on the focused tile and on the New Profile tile.
+    renderer->setMatrix(trans);
+    for (std::size_t index {0}; index < mTiles.size(); ++index) {
+        if (std::abs(static_cast<int>(index) - mFocus) > 2)
+            continue;
+        const bool focused {static_cast<int>(index) == mFocus};
+        const float size {focused ? focusedSize() : sideSize()};
+        const glm::vec2 position {tilePosition(static_cast<int>(index))};
+        const float radius {(focused ? 14.0f : 8.0f) * scale()};
+        CardDraw::cornerMask(renderer, position.x, position.y, size, size, radius,
+                             sCanvasColor);
+        if (focused || mModel.entries()[index].kind == ProfileChooser::Kind::NewProfile)
+            CardDraw::roundedOutline(renderer, position.x, position.y, size, size, radius, line,
+                                     sBorderColor);
+    }
 
     // The native help bar is drawn by the window before the top GUI, so a
     // full-screen canvas must draw it again on top of the solid black strip.

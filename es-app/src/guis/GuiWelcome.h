@@ -39,6 +39,7 @@ private:
     std::shared_ptr<TextComponent> mHeading;
     std::shared_ptr<TextComponent> mBody;
     std::shared_ptr<TextComponent> mCta;
+    std::shared_ptr<TextComponent> mCtaArrow;
     ImageComponent mLogo;
     ImageComponent mWifi;
     ImageComponent mBluetooth;

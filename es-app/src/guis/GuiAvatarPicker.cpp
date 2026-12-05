@@ -6,6 +6,8 @@
 
 #include "guis/GuiAvatarPicker.h"
 
+#include "guis/CardDraw.h"
+
 #include "Window.h"
 #include "renderers/Renderer.h"
 #include "utils/LocalizationUtil.h"
@@ -182,20 +184,20 @@ void GuiAvatarPicker::render(const glm::mat4& parentTrans)
 
     GuiComponent::render(trans);
 
-    // Thin focus border around the selected tile.
-    if (mFocus >= 0 && mFocus < static_cast<int>(mTiles.size())) {
-        const glm::vec2 position {tilePosition(mFocus)};
-        const float size {104.0f * s};
-        const float border {std::max(1.0f, 1.0f * s)};
-        renderer->setMatrix(trans);
-        renderer->drawRect(position.x - border, position.y - border, size + border * 2.0f, border,
-                           sBorderColor, sBorderColor);
-        renderer->drawRect(position.x - border, position.y + size, size + border * 2.0f, border,
-                           sBorderColor, sBorderColor);
-        renderer->drawRect(position.x - border, position.y, border, size, sBorderColor,
-                           sBorderColor);
-        renderer->drawRect(position.x + size, position.y, border, size, sBorderColor,
-                           sBorderColor);
+    // The avatar images are square: round their corners over the solid canvas, and draw a thin
+    // light outline around the selected tile.
+    renderer->setMatrix(trans);
+    const float size {104.0f * s};
+    const float radius {10.0f * s};
+    const float border {std::max(1.0f, 1.0f * s)};
+    for (std::size_t index {0}; index < mTiles.size(); ++index) {
+        if (!mTiles[index]->isVisible())
+            continue;
+        const glm::vec2 position {tilePosition(static_cast<int>(index))};
+        CardDraw::cornerMask(renderer, position.x, position.y, size, size, radius, sCanvasColor);
+        if (static_cast<int>(index) == mFocus)
+            CardDraw::roundedOutline(renderer, position.x, position.y, size, size, radius,
+                                     border, sBorderColor);
     }
 
     // The same solid black native help bar as the chooser and Welcome.

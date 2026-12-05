@@ -44,7 +44,7 @@ GuiWelcome::GuiWelcome()
     // Keep the SVG's aspect; 2x the previous area (height x sqrt(2)), centred.
     const float logoHeight {sLogoHeight * s};
     mLogo.setResize(0.0f, logoHeight);
-    mLogo.setPosition(0.0f, 202.0f * s);
+    mLogo.setPosition(0.0f, 174.0f * s);
     addChild(&mLogo);
 
     mHeading = std::make_shared<TextComponent>(_("Welcome"), Font::get(FONT_SIZE_MEDIUM),
@@ -61,13 +61,20 @@ GuiWelcome::GuiWelcome()
                                             glm::vec2 {mWidth, 30.0f * s});
     addChild(mBody.get());
 
-    mCta = std::make_shared<TextComponent>(_("CREATE NEW PROFILE  \u203A"),
-                                           Font::get(FONT_SIZE_MEDIUM), sCtaText, ALIGN_CENTER,
-                                           ALIGN_CENTER, glm::ivec2 {0, 0},
-                                           glm::vec3 {(mWidth - 420.0f * s) / 2.0f,
+    // The label sits at the left of the bar and the arrow at the right, as in the mock.
+    mCta = std::make_shared<TextComponent>(_("CREATE NEW PROFILE"), Font::get(FONT_SIZE_MEDIUM),
+                                           sCtaText, ALIGN_LEFT, ALIGN_CENTER, glm::ivec2 {0, 0},
+                                           glm::vec3 {(mWidth - 420.0f * s) / 2.0f + 24.0f * s,
                                                       468.0f * s, 0.0f},
-                                           glm::vec2 {420.0f * s, 42.0f * s});
+                                           glm::vec2 {360.0f * s, 42.0f * s});
     addChild(mCta.get());
+    mCtaArrow = std::make_shared<TextComponent>(
+        "\u203A", Font::get(FONT_SIZE_MEDIUM), sCtaText, ALIGN_RIGHT, ALIGN_CENTER,
+        glm::ivec2 {0, 0},
+        glm::vec3 {(mWidth - 420.0f * s) / 2.0f + 420.0f * s - 24.0f * s - 24.0f * s,
+                   468.0f * s, 0.0f},
+        glm::vec2 {24.0f * s, 42.0f * s});
+    addChild(mCtaArrow.get());
 
     mClock = std::make_shared<TextComponent>(
         std::getenv("ES_DE_UI_TEST_SCRIPT") != nullptr ?
@@ -165,7 +172,7 @@ void GuiWelcome::render(const glm::mat4& parentTrans)
     // Framing hairlines flanking the lockup.
     const float line {std::max(1.0f, 1.0f * s)};
     // The rules strike the lockup through its middle.
-    const float ruleY {(202.0f + sLogoHeight / 2.0f) * s};
+    const float ruleY {262.0f * s};
     renderer->drawRect(200.0f * s, ruleY, 220.0f * s, line, sLineColor, sLineColor);
     renderer->drawRect(860.0f * s, ruleY, 220.0f * s, line, sLineColor, sLineColor);
 
@@ -175,7 +182,7 @@ void GuiWelcome::render(const glm::mat4& parentTrans)
 
     // The SVG's natural width is known after the image resolves; centre it here.
     if (mLogo.getSize().x > 0.0f)
-        mLogo.setPosition(std::round((mWidth - mLogo.getSize().x) / 2.0f), 202.0f * s);
+        mLogo.setPosition(std::round((mWidth - mLogo.getSize().x) / 2.0f), 174.0f * s);
     GuiComponent::render(trans);
 
     renderer->setMatrix(trans);

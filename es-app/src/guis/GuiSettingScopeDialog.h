@@ -11,33 +11,63 @@
 #ifndef ES_APP_GUIS_GUI_SETTING_SCOPE_DIALOG_H
 #define ES_APP_GUIS_GUI_SETTING_SCOPE_DIALOG_H
 
-#include "guis/GuiSettings.h"
+#include "GuiComponent.h"
+#include "Settings.h"
 
+#include <functional>
+#include <memory>
 #include <optional>
+#include <string>
+#include <vector>
 
-class Window;
+class GuiSettings;
+class Renderer;
 class SwitchComponent;
+class TextComponent;
+class Window;
 
-class GuiSettingScopeDialog : public GuiSettings
+class GuiSettingScopeDialog : public GuiComponent
 {
 public:
     GuiSettingScopeDialog(std::string key,
-                         std::shared_ptr<GuiComponent> control,
-                         GuiSettings* parent = nullptr);
-    // Publishes the edited device default from the destructor body: the save
-    // functions of the base class run after this object's members are destroyed.
+                          std::shared_ptr<GuiComponent> control,
+                          GuiSettings* parent = nullptr);
     ~GuiSettingScopeDialog() override;
+
+    bool input(InputConfig* config, Input input) override;
+    void update(int deltaTime) override;
+    void render(const glm::mat4& parentTrans) override;
+    std::vector<HelpPrompt> getHelpPrompts() override;
     std::string sceneState() const;
 
 private:
-    bool publishDefault(const std::optional<std::string>& value, const std::string& summary);
+    struct Row {
+        glm::vec4 rect {0.0f, 0.0f, 0.0f, 0.0f};
+        std::shared_ptr<TextComponent> label;
+        std::shared_ptr<TextComponent> value;
+        std::shared_ptr<GuiComponent> control;
+        std::function<void()> onAccept;
+        bool darkFocusPill {false};
+    };
 
+    bool publishDefault(const std::optional<std::string>& value, const std::string& summary);
+    void positionDeviceControl();
+    void updateRowVisuals();
+
+    Renderer* mRenderer;
     Window* mWindow;
     GuiSettings* mParent;
     std::string mKey;
     std::shared_ptr<GuiComponent> mParentControl;
     std::shared_ptr<GuiComponent> mDeviceControl;
     std::shared_ptr<SwitchComponent> mEnforcement;
+    std::shared_ptr<TextComponent> mTitleText;
+    std::vector<std::shared_ptr<TextComponent>> mSectionHeaders;
+    std::vector<Row> mRows;
+    float mScale {1.0f};
+    float mTitleDividerY {0.0f};
+    float mSectionDividerY {0.0f};
+    int mFocus {0};
     std::string mDeviceInitial;
     std::string mFactoryValue;
     bool mEnforced {false};

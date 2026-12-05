@@ -1,0 +1,17 @@
+{
+  "runs": 2,
+  "profile": {
+    "fixture": "profileempty",
+    "id": "bbb35f7a-a579-4721-8510-2f777c27225a",
+    "metadata": "profile.json",
+    "role": "admin"
+  },
+  "launch": ["policy-enforcement-refused.txt"],
+  "exitStatus": 0,
+  "daemonRequest": {
+    "golden": "session-request-enforce-default-rpc.golden.json",
+    "refusal": "Policy change refused",
+    "defaults": [{"name": "ThemeFontSize", "type": "string", "value": "medium", "enforced": false}]
+  },
+  "switch": {"singleProfile": true}
+}

@@ -32,14 +32,16 @@ namespace
     std::shared_ptr<ComponentGrid> sectionLabel(const std::string& section,
                                                 const std::string& label,
                                                 const unsigned int primary,
-                                                const unsigned int secondary)
+                                                const unsigned int secondary,
+                                                const float rowHeight)
     {
         auto heading = std::make_shared<TextComponent>(section, Font::get(FONT_SIZE_MINI),
-                                                        secondary);
-        auto action = std::make_shared<TextComponent>(label, Font::get(FONT_SIZE_MEDIUM),
-                                                       primary);
+                                                       secondary, ALIGN_LEFT, ALIGN_CENTER,
+                                                       glm::ivec2 {0, 0});
+        auto action = std::make_shared<TextComponent>(label, Font::get(FONT_SIZE_MEDIUM), primary,
+                                                      ALIGN_LEFT, ALIGN_CENTER, glm::ivec2 {0, 0});
         auto grid = std::make_shared<ComponentGrid>(glm::ivec2 {1, 2});
-        grid->setSize(1.0f, Font::get(FONT_SIZE_MEDIUM)->getHeight());
+        grid->setSize(1.0f, rowHeight);
         grid->setRowHeightPerc(0, 0.34f);
         grid->setEntry(heading, {0, 0}, false);
         grid->setEntry(action, {0, 1}, false);
@@ -87,8 +89,16 @@ namespace
         else if (auto slider = std::dynamic_pointer_cast<SliderComponent>(control))
             slider->setValue(static_cast<float>(std::atof(value.c_str())));
         else if (auto options =
-                     std::dynamic_pointer_cast<OptionListComponent<std::string>>(control))
-            options->selectEntryByObject(value);
+                     std::dynamic_pointer_cast<OptionListComponent<std::string>>(control)) {
+            for (int index {0}; index < options->getNumEntries(); ++index) {
+                if (options->getEntryObject(index) == value) {
+                    options->selectEntryByObject(value);
+                    return;
+                }
+            }
+            if (options->getNumEntries() > 0)
+                options->selectEntryByObject(options->getEntryObject(0));
+        }
     }
 
     std::shared_ptr<GuiComponent> cloneControl(const std::shared_ptr<GuiComponent>& source,
@@ -113,9 +123,27 @@ namespace
                 const std::string object {options->getEntryObject(index)};
                 clone->add(options->getEntryName(index), object, object == value);
             }
+            if (clone->getSelectedObjects().empty() && clone->getNumEntries() > 0)
+                clone->selectEntry(0);
             return clone;
         }
         return nullptr;
+    }
+
+    bool readDefault(const std::string& key, std::optional<DeviceSettings::Setting>& setting,
+                     std::string& error)
+    {
+        std::vector<DeviceSettings::Setting> rows;
+        if (!DeviceSettings::readScope("defaults", rows, error))
+            return false;
+        setting.reset();
+        for (const DeviceSettings::Setting& row : rows) {
+            if (row.name == key) {
+                setting = row;
+                break;
+            }
+        }
+        return true;
     }
 } // namespace
 
@@ -142,32 +170,46 @@ GuiSettingScopeDialog::GuiSettingScopeDialog(std::string key,
     }
 
     const std::string currentText {ProfileSettings::formatValueText(current)};
-    std::string compiledText {ProfileSettings::formatValueText(compiled)};
-    if (ProfileSettings::Store* store = ProfileMode::settingsStore()) {
+    mFactoryValue = ProfileSettings::formatValueText(compiled);
+    mType = type;
+    std::optional<DeviceSettings::Setting> committed;
+    std::string error;
+    const bool haveDefaults {readDefault(mKey, committed, error)};
+    const bool admin {ProfileRbac::canManageGlobalPrivileged(ProfileRbac::current()) && haveDefaults};
+    mDeviceInitial = committed ? committed->value : mFactoryValue;
+    mEnforced = committed && committed->enforced;
+    std::string defaultText {mDeviceInitial};
+    if (!haveDefaults) {
+        const auto* store {ProfileMode::settingsStore()};
         Settings::Value seeded;
-        if (store->seedValue(mKey, seeded))
-            compiledText = ProfileSettings::formatValueText(seeded);
+        if (store != nullptr && store->seedValue(mKey, seeded))
+            defaultText = ProfileSettings::formatValueText(seeded);
     }
-    const std::string deviceText {deviceDefault()};
-    const std::string defaultText {deviceText.empty() ? compiledText : deviceText};
-    const bool admin {ProfileRbac::canManageGlobalPrivileged(ProfileRbac::current())};
+
+    const float rowHeight {std::round(Font::get(FONT_SIZE_MEDIUM)->getHeight() * 1.45f)};
+    getMenu().getList()->setRowHeight(rowHeight);
 
     {
         ComponentListRow useDefault;
-        useDefault.makeAcceptInputHandler([this, control, defaultText, type] {
+        useDefault.makeAcceptInputHandler([this, control, type] {
+            if (Settings::getInstance()->isPolicyKey(mKey))
+                return;
             mApplyDevice = false;
             if (ProfileSettings::Store* store = ProfileMode::settingsStore())
                 store->inheritKey(mKey);
             // The parent menu holds the same control; without this refresh its
             // save-on-close would stage the removed override again.
-            setControlValue(control, defaultText, type);
+            Settings::Value value;
+            if (Settings::getInstance()->currentValue(mKey, value))
+                setControlValue(control, ProfileSettings::formatValueText(value), type);
             delete this;
         });
-        auto label = sectionLabel(_("MY PROFILE"), _("USE DEVICE DEFAULT"),
-                                  mMenuColorPrimary, mMenuColorSecondary);
+        auto label = sectionLabel(_("MY PROFILE"), _("USE DEVICE DEFAULT"), mMenuColorPrimary,
+                                  mMenuColorSecondary, rowHeight);
         useDefault.addElement(label, true);
         useDefault.addElement(std::make_shared<TextComponent>(
-                                  defaultText, Font::get(FONT_SIZE_MEDIUM), mMenuColorSecondary),
+                                  mEnforced ? currentText : defaultText,
+                                  Font::get(FONT_SIZE_MEDIUM), mMenuColorSecondary),
                               false);
         addRow(useDefault);
     }
@@ -175,9 +217,8 @@ GuiSettingScopeDialog::GuiSettingScopeDialog(std::string key,
     if (admin) {
         std::shared_ptr<GuiComponent> deviceControl {cloneControl(control, defaultText)};
         ComponentListRow device;
-        auto deviceLabel = sectionLabel(std::string {_("DEVICE")} + "  \uf132",
-                                        _("DEVICE DEFAULT"), mMenuColorPrimary,
-                                        mMenuColorSecondary);
+        auto deviceLabel = sectionLabel(std::string {_("DEVICE")} + "  \uf132", _("DEFAULT VALUE"),
+                                        mMenuColorPrimary, mMenuColorSecondary, rowHeight);
         device.addElement(deviceLabel, true);
         if (deviceControl != nullptr) {
             device.addElement(deviceControl, false);
@@ -202,16 +243,20 @@ GuiSettingScopeDialog::GuiSettingScopeDialog(std::string key,
         if (deviceControl != nullptr) {
             mApplyDevice = true;
             mDeviceControl = deviceControl;
-            mDeviceInitial = defaultText;
-            mType = type;
+            mDeviceInitial = controlValue(mDeviceControl, mType);
         }
+        mEnforcement = std::make_shared<SwitchComponent>();
+        mEnforcement->setState(mEnforced);
+        mEnforcement->setCallback([this] {
+            const std::string value {mDeviceControl != nullptr ?
+                                         controlValue(mDeviceControl, mType) : mDeviceInitial};
+            publishDefault(value, "Change policy enforcement");
+        });
+        addWithLabel(_("ENFORCE AS POLICY"), mEnforcement);
 
         ComponentListRow copy;
-        copy.makeAcceptInputHandler([this, deviceControl, currentText, type] {
-            if (publishDefault(currentText, "Copy profile value")) {
-                setControlValue(deviceControl, currentText, type);
-                mApplyDevice = false;
-            }
+        copy.makeAcceptInputHandler([this, currentText] {
+            publishDefault(currentText, "Copy profile value");
         });
         auto copyLabel = std::make_shared<TextComponent>(_("COPY MY CURRENT VALUE"),
                                                          Font::get(FONT_SIZE_MEDIUM),
@@ -221,15 +266,8 @@ GuiSettingScopeDialog::GuiSettingScopeDialog(std::string key,
         addRow(copy);
 
         ComponentListRow reset;
-        reset.makeAcceptInputHandler([this, deviceControl, compiledText, type] {
-            if (publishDefault(compiledText, "Reset to factory default")) {
-                setControlValue(deviceControl, compiledText, type);
-                mApplyDevice = false;
-            }
-            else if (deviceControl != nullptr) {
-                // A refusal leaves the committed device default in place.
-                setControlValue(deviceControl, deviceDefault(), type);
-            }
+        reset.makeAcceptInputHandler([this] {
+            publishDefault(std::nullopt, "Reset to factory default");
         });
         auto resetLabel = std::make_shared<TextComponent>(_("RESET TO FACTORY DEFAULT"),
                                                           Font::get(FONT_SIZE_MEDIUM),
@@ -239,19 +277,6 @@ GuiSettingScopeDialog::GuiSettingScopeDialog(std::string key,
         addRow(reset);
     }
     centerMenu(610.0f);
-}
-
-std::string GuiSettingScopeDialog::deviceDefault() const
-{
-    std::vector<DeviceSettings::Setting> rows;
-    std::string error;
-    if (!DeviceSettings::readScope("defaults", rows, error))
-        return std::string();
-    for (const DeviceSettings::Setting& row : rows) {
-        if (row.name == mKey)
-            return row.value;
-    }
-    return std::string();
 }
 
 GuiSettingScopeDialog::~GuiSettingScopeDialog()
@@ -267,7 +292,14 @@ GuiSettingScopeDialog::~GuiSettingScopeDialog()
     discardPendingSaves();
 }
 
-bool GuiSettingScopeDialog::publishDefault(const std::string& value, const std::string& summary)
+std::string GuiSettingScopeDialog::sceneState() const
+{
+    return "setting-scope key=" + mKey + " enforce=" +
+           (mEnforcement == nullptr ? "unavailable" : mEnforcement->getState() ? "on" : "off");
+}
+
+bool GuiSettingScopeDialog::publishDefault(const std::optional<std::string>& value,
+                                           const std::string& summary)
 {
     Settings::Type type;
     if (!Settings::getInstance()->settingType(mKey, type))
@@ -276,10 +308,29 @@ bool GuiSettingScopeDialog::publishDefault(const std::string& value, const std::
     request.kind = SessionAction::Kind::UpdateDeviceSettings;
     request.scope = "defaults";
     request.summary = summary;
-    request.settings.push_back(SessionAction::Request::Setting {
-        mKey, ProfileSettings::typeName(type), value});
+    if (value) {
+        request.settings.push_back(SessionAction::Request::Setting {
+            mKey, ProfileSettings::typeName(type), *value});
+        request.enforced = mEnforcement->getState();
+    }
+    else {
+        request.unsetKeys.push_back(mKey);
+    }
     std::string error;
-    if (!SessionAction::publish(request, error)) {
+    const bool accepted {SessionAction::publish(request, error)};
+    std::optional<DeviceSettings::Setting> committed;
+    std::string readError;
+    if (readDefault(mKey, committed, readError)) {
+        mDeviceInitial = committed ? committed->value : mFactoryValue;
+        mEnforced = committed && committed->enforced;
+    }
+    mEnforcement->setState(mEnforced);
+    setControlValue(mDeviceControl, mDeviceInitial, type);
+    if (mDeviceControl != nullptr)
+        mDeviceInitial = controlValue(mDeviceControl, type);
+    if (!accepted || !readError.empty()) {
+        if (error.empty())
+            error = readError;
         mWindow->pushGui(new GuiMsgBox(error.empty() ? _("THE DEVICE DEFAULT WAS NOT CHANGED")
                                                      : error));
         return false;
@@ -294,7 +345,9 @@ bool GuiSettingScopeDialog::publishDefault(const std::string& value, const std::
         ProfileSettings::Store* store {ProfileMode::settingsStore()};
         Settings::Type currentType;
         Settings::Value effective;
-        if (mParentControl != nullptr && store != nullptr && store->isInherited(mKey) &&
+        if (mParent != nullptr)
+            mParent->refreshManagedPolicy(mKey);
+        if (mParentControl != nullptr && store != nullptr && changed.count(mKey) != 0 &&
             Settings::getInstance()->settingType(mKey, currentType) &&
             Settings::getInstance()->currentValue(mKey, effective)) {
             setControlValue(mParentControl, ProfileSettings::formatValueText(effective),

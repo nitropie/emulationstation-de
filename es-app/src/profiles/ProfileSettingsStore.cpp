@@ -6,6 +6,8 @@
 
 #include "profiles/ProfileSettingsStore.h"
 
+#include <algorithm>
+
 #include "Log.h"
 #include "Settings.h"
 #include "profiles/RevisionSummary.h"
@@ -181,7 +183,7 @@ namespace ProfileSettings
                 Settings::Type stored;
                 if (Settings::getInstance()->settingType(row.key, registered) &&
                     typeFromName(row.type, stored) && stored == registered &&
-                    !Settings::getInstance()->isPolicyKey(row.key) &&
+                    (!Settings::getInstance()->isPolicyKey(row.key) || isAdminPolicy(row.key)) &&
                     !Settings::getInstance()->isEphemeral(row.key) &&
                     !Settings::isSkippedKey(row.key) && row.key != "ApplicationRelease")
                     mOverrideKeys.insert(row.key);
@@ -391,13 +393,17 @@ namespace ProfileSettings
                 mCarried[key] = CarriedRow {type->value.GetString(), value->value.GetString()};
                 continue;
             }
-            if (settings->isPolicyKey(key) || settings->isEphemeral(key))
+            if (settings->isEphemeral(key))
                 continue;
             Settings::Type storedType;
             if (!typeFromName(type->value.GetString(), storedType) || storedType != registered)
                 continue;
             Settings::Value parsed;
             if (!parseValueText(registered, value->value.GetString(), parsed, ignored))
+                continue;
+            if (isAdminPolicy(key))
+                mCarried[key] = CarriedRow {type->value.GetString(), value->value.GetString()};
+            if (settings->isPolicyKey(key))
                 continue;
             settings->setValue(key, parsed);
         }
@@ -574,7 +580,7 @@ namespace ProfileSettings
 
             // Policy keys are applied from the bundle, never from the database; command-line keys
             // keep their in-memory value. Both are dropped from the next payload.
-            if (settings->isPolicyKey(row.key) || settings->isEphemeral(row.key))
+            if (settings->isEphemeral(row.key))
                 continue;
 
             Settings::Type rowType;
@@ -593,6 +599,10 @@ namespace ProfileSettings
                 continue;
             }
 
+            if (isAdminPolicy(row.key))
+                mCarried[row.key] = CarriedRow {row.type, row.value};
+            if (settings->isPolicyKey(row.key))
+                continue;
             if (!settings->setValue(row.key, value)) {
                 LOG(LogWarning) << "Profile mode: dropping the settings row \"" << row.key
                                 << "\", the value could not be applied";
@@ -609,7 +619,7 @@ namespace ProfileSettings
 
         for (const BundleEntry& entry : bundle.seed) {
             // A command-line key keeps its in-memory value on every path, including the seed.
-            if (settings->isEphemeral(entry.name))
+            if (settings->isEphemeral(entry.name) || settings->isPolicyKey(entry.name))
                 continue;
 
             Settings::Type registeredType;
@@ -638,27 +648,25 @@ namespace ProfileSettings
         Settings* settings {Settings::getInstance()};
         std::set<std::string> names;
 
-        for (const BundleEntry& entry : bundle.policy)
-            names.insert(entry.name);
+        for (const auto* entries : {&bundle.adminPolicy, &bundle.policy}) {
+            for (const BundleEntry& entry : *entries) {
+                names.insert(entry.name);
+                // Ephemeral CLI values stay in memory and neither layer is persisted.
+                if (settings->isEphemeral(entry.name))
+                    continue;
 
-        // Policy names are excluded from every payload even when the command line also set one.
-        settings->setPolicyKeys(names);
-
-        for (const BundleEntry& entry : bundle.policy) {
-            // Ephemeral beats policy in memory; the CLI value stays and neither is persisted.
-            if (settings->isEphemeral(entry.name))
-                continue;
-
-            Settings::Type bundleType;
-            Settings::Value value;
-            std::string parseError;
-            if (!typeFromName(entry.type, bundleType) ||
-                !parseValueText(bundleType, entry.value, value, parseError) ||
-                !settings->setValue(entry.name, value)) {
-                return fail(error,
-                            "the settings policy entry \"" + entry.name + "\" cannot be applied");
+                Settings::Type bundleType;
+                Settings::Value value;
+                std::string parseError;
+                if (!typeFromName(entry.type, bundleType) ||
+                    !parseValueText(bundleType, entry.value, value, parseError) ||
+                    !settings->setValue(entry.name, value)) {
+                    return fail(error, "the settings policy entry \"" + entry.name +
+                                           "\" cannot be applied");
+                }
             }
         }
+        settings->setPolicyKeys(std::move(names));
 
         error.clear();
         return true;
@@ -667,6 +675,13 @@ namespace ProfileSettings
     bool Store::isInherited(const std::string& key) const
     {
         return mOverrideKeys.find(key) == mOverrideKeys.end();
+    }
+
+    bool Store::isAdminPolicy(const std::string& key) const
+    {
+        const auto matches = [&key](const BundleEntry& entry) { return entry.name == key; };
+        return std::any_of(mBundle.adminPolicy.begin(), mBundle.adminPolicy.end(), matches) &&
+               !std::any_of(mBundle.policy.begin(), mBundle.policy.end(), matches);
     }
 
     bool Store::refreshSeed(const std::string& profileId, std::set<std::string>& changed,
@@ -697,28 +712,61 @@ namespace ProfileSettings
         };
         const std::map<std::string, Settings::Value> before {seedMap(mBundle)};
         const std::map<std::string, Settings::Value> after {seedMap(next)};
-        for (const auto& entry : after) {
-            const std::string& key {entry.first};
-            if (settings->isPolicyKey(key) || settings->isEphemeral(key) ||
+        std::set<std::string> keys;
+        for (const auto* entries : {&before, &after}) {
+            for (const auto& entry : *entries)
+                keys.insert(entry.first);
+        }
+        for (const auto* entries : {&mBundle.adminPolicy, &next.adminPolicy}) {
+            for (const BundleEntry& entry : *entries)
+                keys.insert(entry.name);
+        }
+        for (const std::string& key : keys) {
+            const auto matches = [&key](const BundleEntry& entry) { return entry.name == key; };
+            if (std::any_of(next.policy.begin(), next.policy.end(), matches) ||
+                settings->isEphemeral(key) ||
                 Settings::isSkippedKey(key) || key == "ApplicationRelease")
                 continue;
-            if (!isInherited(key))
+            const bool wasEnforced {isAdminPolicy(key)};
+            const auto enforcement {std::find_if(next.adminPolicy.begin(), next.adminPolicy.end(),
+                                                 matches)};
+            Settings::Value current;
+            Settings::Value compiled;
+            if (!settings->currentValue(key, current) || !settings->defaultValue(key, compiled))
                 continue;
             const auto oldSeed {before.find(key)};
-            if (oldSeed == before.end())
+            const auto newSeed {after.find(key)};
+            const Settings::Value& oldDefault {oldSeed == before.end() ? compiled : oldSeed->second};
+            Settings::Value effective {newSeed == after.end() ? compiled : newSeed->second};
+            if (enforcement != next.adminPolicy.end()) {
+                if (!wasEnforced && (!isInherited(key) || !sameValue(current, oldDefault))) {
+                    mCarried[key] = CarriedRow {typeName(current.type), formatValueText(current)};
+                    mOverrideKeys.insert(key);
+                }
+                if (!parseValueText(current.type, enforcement->value, effective, error))
+                    return false;
+                if (!wasEnforced || !sameValue(current, effective))
+                    changed.insert(key);
+                continue; // applyPolicy writes the new value after the profile/default layer.
+            }
+            if (wasEnforced) {
+                const auto saved {mCarried.find(key)};
+                if (saved != mCarried.end()) {
+                    if (!parseValueText(current.type, saved->second.value, effective, error))
+                        return false;
+                    mCarried.erase(saved);
+                }
+            }
+            else if (!isInherited(key) || !sameValue(current, oldDefault)) {
                 continue;
-            Settings::Type type;
-            Settings::Value current;
-            if (!settings->settingType(key, type) || !settings->currentValue(key, current))
-                continue;
-            if (!sameValue(current, oldSeed->second))
-                continue;
-            if (sameValue(entry.second, oldSeed->second))
-                continue;
-            if (!settings->setValue(key, entry.second))
-                continue;
-            changed.insert(key);
+            }
+            if (wasEnforced || !sameValue(current, effective)) {
+                settings->setValue(key, effective);
+                changed.insert(key);
+            }
         }
+        if (!applyPolicy(next, error))
+            return false;
         mBundle = next;
         error.clear();
         return true;
@@ -752,7 +800,8 @@ namespace ProfileSettings
                 continue;
             const std::string key {member->name.GetString()};
             Settings::Type type;
-            if (!settings->settingType(key, type) || settings->isPolicyKey(key) ||
+            if (!settings->settingType(key, type) ||
+                (settings->isPolicyKey(key) && !isAdminPolicy(key)) ||
                 settings->isEphemeral(key) || Settings::isSkippedKey(key) ||
                 key == "ApplicationRelease")
                 continue;
@@ -764,7 +813,7 @@ namespace ProfileSettings
     {
         Settings* settings {Settings::getInstance()};
         Settings::Type type;
-        if (!settings->settingType(key, type))
+        if (!settings->settingType(key, type) || settings->isPolicyKey(key))
             return;
         Settings::Value baseline;
         bool haveBaseline {false};

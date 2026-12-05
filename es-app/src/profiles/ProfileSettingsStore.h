@@ -88,6 +88,7 @@ namespace ProfileSettings
         bool refreshSeed(const std::string& profileId, std::set<std::string>& changed,
                          std::string& error);
         bool isInherited(const std::string& key) const;
+        bool isAdminPolicy(const std::string& key) const;
 
     private:
         struct Row {

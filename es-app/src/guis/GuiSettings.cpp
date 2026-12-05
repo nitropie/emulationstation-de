@@ -9,6 +9,7 @@
 //
 
 #include "guis/GuiSettings.h"
+#include "guis/GuiCardDialog.h"
 
 #include "CollectionSystemsManager.h"
 #include "FileFilterIndex.h"
@@ -21,6 +22,7 @@
 #include "guis/GuiSettingScopeDialog.h"
 #include "guis/GuiTextEditPopup.h"
 #include "profiles/ProfileMode.h"
+#include "profiles/ProfileRbac.h"
 #include "profiles/ProfileSettingsStore.h"
 #include "views/GamelistView.h"
 
@@ -41,8 +43,10 @@ namespace
         void render(const glm::mat4& parentTrans) override
         {
             const auto* store = ProfileMode::settingsStore();
-            if (store != nullptr && store->isInherited(mKey))
+            if (!Settings::getInstance()->isPolicyKey(mKey) && store != nullptr &&
+                store->isInherited(mKey)) {
                 TextComponent::render(parentTrans);
+            }
         }
 
     private:
@@ -293,12 +297,47 @@ void GuiSettings::addManagedRow(const ComponentListRow& row,
     }
 
     mRowControls[index] = row.elements.back().component;
+    mRowLabels[index] = row.elements.front().component;
+    if (auto labelText = std::dynamic_pointer_cast<TextComponent>(row.elements.front().component))
+        mRowBaseLabels[index] = labelText->getValue();
     ComponentListRow decorated {row};
     decorated.elements.insert(decorated.elements.end() - 1,
                               ComponentListElement(
                                   std::make_shared<InheritedValueLabel>(key, mMenuColorSecondary),
-                                  false, false));
+                                  false, true));
     addRow(decorated, setCursorHere);
+    refreshManagedPolicy(key);
+}
+
+void GuiSettings::refreshManagedPolicy(const std::string& key)
+{
+    const PolicyLockState state {policyLockState(key)};
+    const auto* store {ProfileMode::settingsStore()};
+    const bool adminPolicy {state.locked && store != nullptr && store->isAdminPolicy(key)};
+    for (const auto& entry : mRowKeys) {
+        if (entry.second != key)
+            continue;
+        if (const auto control = mRowControls.find(entry.first); control != mRowControls.end()) {
+            control->second->setPolicyLocked(state.locked);
+            control->second->setEnabled(state.enabled);
+            control->second->setOpacity(state.opacity);
+        }
+        if (const auto label = mRowLabels.find(entry.first); label != mRowLabels.end()) {
+            label->second->setOpacity(state.opacity);
+            if (auto labelText = std::dynamic_pointer_cast<TextComponent>(label->second)) {
+                if (const auto base = mRowBaseLabels.find(entry.first);
+                    base != mRowBaseLabels.end()) {
+                    std::string decorated {base->second};
+                    if (adminPolicy)
+                        decorated += "  \uf023 \uf132";
+                    else if (state.locked)
+                        decorated += "  \uf023";
+                    if (labelText->getValue() != decorated)
+                        labelText->setText(decorated);
+                }
+            }
+        }
+    }
 }
 
 void GuiSettings::addWithLabel(const std::string& label,
@@ -407,6 +446,11 @@ void GuiSettings::addEditableTextComponent(const std::string label,
     else {
         addManagedRow(row, policyKey);
         mRowControls[getMenu().getList()->size() - 1] = ed;
+        if (lockState.locked) {
+            lbl->setSize(glm::clamp(lbl->getTextCache()->metrics.size.x, 0.0f, maxLabelWidth),
+                         lbl->getSize().y);
+            mMenu.getList()->onSizeChanged();
+        }
     }
 
     if (lockState.locked) {
@@ -422,6 +466,29 @@ void GuiSettings::addEditableTextComponent(const std::string label,
 
 bool GuiSettings::input(InputConfig* config, Input input)
 {
+    const auto selected {mRowKeys.find(getMenu().getList()->getCursorId())};
+    if (input.value != 0 && selected != mRowKeys.end() &&
+        Settings::getInstance()->isPolicyKey(selected->second)) {
+        const auto* store {ProfileMode::settingsStore()};
+        const bool adminPolicy {store != nullptr && store->isAdminPolicy(selected->second)};
+        const bool canManage {ProfileRbac::canManageGlobalPrivileged(ProfileRbac::current())};
+        if (config->isMappedTo("a", input) ||
+            (config->isMappedTo("y", input) && (!adminPolicy || !canManage))) {
+            std::vector<std::string> lines;
+            if (adminPolicy) {
+                lines = {_("This setting is enforced by"),
+                         _("administrators and cannot be edited.")};
+                if (canManage)
+                    lines.push_back(_("Press Y to edit or remove enforcement."));
+            }
+            else {
+                lines.push_back(_("Managed by system configuration"));
+            }
+            mWindow->pushGui(new GuiCardDialog(
+                adminPolicy ? _("SETTING ENFORCED") : _("SETTING LOCKED"), std::move(lines), {}));
+            return true;
+        }
+    }
     if (config->isMappedTo("y", input) && input.value != 0) {
         const auto found {mRowKeys.find(getMenu().getList()->getCursorId())};
         if (found != mRowKeys.end()) {

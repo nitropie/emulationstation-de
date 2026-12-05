@@ -21,6 +21,7 @@ namespace DeviceSettings
         std::string name;
         std::string type;
         std::string value;
+        bool enforced {false};
     };
 
     struct Revision {

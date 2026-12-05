@@ -577,6 +577,8 @@ namespace SessionAction
             out += ",\"clearPasscode\":";
             out += request.clearPasscode ? "true" : "false";
         }
+        if (request.enforced)
+            out += *request.enforced ? ",\"enforced\":true" : ",\"enforced\":false";
         if (!request.passcode.empty()) {
             out += ",\"passcode\":";
             appendJsonString(out, request.passcode);
@@ -709,6 +711,10 @@ namespace SessionAction
             payload += "\"scope\":";
             appendJsonString(payload, request.scope);
         }
+        if (request.enforced) {
+            comma();
+            payload += *request.enforced ? "\"enforced\":true" : "\"enforced\":false";
+        }
         if (!request.settings.empty()) {
             comma();
             payload += "\"settings\":[";
@@ -791,6 +797,9 @@ namespace SessionAction
 
         if (request.kind != Kind::UpdateUserRole && !request.role.empty())
             return failField("role");
+        if (request.enforced && (request.kind != Kind::UpdateDeviceSettings ||
+                                 request.scope != "defaults" || request.settings.empty()))
+            return failField("enforced");
         if (request.kind != Kind::UpdateDeviceSettings &&
             request.kind != Kind::RollbackDeviceSettings) {
             if (!request.scope.empty())

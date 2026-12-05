@@ -42,16 +42,17 @@ namespace
         sqlite3* database {nullptr};
         EXPECT(sqlite3_open(path.c_str(), &database) == SQLITE_OK);
         exec(database,
-             "PRAGMA user_version = 2;"
+             "PRAGMA user_version = 3;"
              "CREATE TABLE global_settings ("
              " scope TEXT NOT NULL, key TEXT NOT NULL, value_type TEXT NOT NULL,"
-             " value_text TEXT NOT NULL, PRIMARY KEY (scope, key));"
+             " value_text TEXT NOT NULL, enforced INTEGER NOT NULL DEFAULT 0,"
+             " PRIMARY KEY (scope, key));"
              "CREATE TABLE revisions ("
              " id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL,"
              " parent_id INTEGER, actor_id TEXT, summary TEXT NOT NULL,"
              " created_at TEXT NOT NULL, snapshot TEXT NOT NULL);"
              "CREATE TABLE scope_heads (scope TEXT PRIMARY KEY, revision_id INTEGER NOT NULL);"
-             "INSERT INTO global_settings VALUES"
+             "INSERT INTO global_settings (scope, key, value_type, value_text) VALUES"
              " ('global_unprivileged', 'DisplayBrightness', 'int', '50'),"
              " ('global_privileged', 'EnableGuestProfile', 'bool', 'false');"
              "INSERT INTO revisions (id, scope, parent_id, actor_id, summary, created_at, snapshot)"

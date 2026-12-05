@@ -1,0 +1,12 @@
+wait-text "chooser focus=0 entries=Second|David" 300
+key right down
+key right up
+wait-text "chooser focus=1 entries=Second|David" 120
+key return down
+key return up
+wait-text "ENTER PASSCODE" 120
+text "000000"
+wait-frames 3
+key return down
+key return up
+expect-exit

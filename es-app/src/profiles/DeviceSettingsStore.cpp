@@ -123,7 +123,7 @@ namespace DeviceSettings
             return false;
         sqlite3_stmt* statement {nullptr};
         if (!prepare(database.handle(),
-                     "SELECT key, value_type, value_text FROM global_settings "
+                     "SELECT key, value_type, value_text, enforced FROM global_settings "
                      "WHERE scope = ?1 ORDER BY key",
                      &statement, error))
             return false;
@@ -136,6 +136,7 @@ namespace DeviceSettings
             setting.name = name != nullptr ? reinterpret_cast<const char*>(name) : "";
             setting.type = type != nullptr ? reinterpret_cast<const char*>(type) : "";
             setting.value = value != nullptr ? reinterpret_cast<const char*>(value) : "";
+            setting.enforced = sqlite3_column_int(statement, 3) != 0;
             settings.emplace_back(std::move(setting));
         }
         const int status {sqlite3_finalize(statement)};

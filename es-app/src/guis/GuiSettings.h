@@ -109,6 +109,7 @@ public:
     bool input(InputConfig* config, Input input) override;
     std::vector<HelpPrompt> getHelpPrompts() override;
     void openSettingScope(const std::string& key, const std::shared_ptr<GuiComponent>& control);
+    void refreshManagedPolicy(const std::string& key);
 
 private:
     Renderer* mRenderer;
@@ -116,6 +117,8 @@ private:
     std::vector<std::function<void()>> mSaveFuncs;
     std::map<int, std::string> mRowKeys;
     std::map<int, std::shared_ptr<GuiComponent>> mRowControls;
+    std::map<int, std::shared_ptr<GuiComponent>> mRowLabels;
+    std::map<int, std::string> mRowBaseLabels;
     std::function<void()> mCloseMenuFunction;
     SystemData* mGoToSystem;
 

@@ -17,6 +17,7 @@
 
 #include <functional>
 #include <string>
+#include <optional>
 #include <vector>
 
 namespace SessionAction
@@ -68,6 +69,7 @@ namespace SessionAction
             std::string value;
         };
         std::vector<Setting> settings;
+        std::optional<bool> enforced;
         std::vector<std::string> unsetKeys;
         std::string guestPasscode;
         long long targetRevisionId {0};

@@ -324,8 +324,12 @@ namespace ProfileSettings
         if (document.HasParseError() || !document.IsObject())
             return fail(error, "the profile settings bundle is not a JSON object");
 
-        if (!exactKeys(document, {"schema", "version", "policy", "profiles"}, "the bundle",
-                       error))
+        const bool hasAdminPolicy {document.HasMember("adminPolicy")};
+        if (!(hasAdminPolicy ?
+                  exactKeys(document, {"schema", "version", "policy", "profiles", "adminPolicy"},
+                            "the bundle", error) :
+                  exactKeys(document, {"schema", "version", "policy", "profiles"}, "the bundle",
+                            error)))
             return false;
 
         std::string schema;
@@ -339,6 +343,10 @@ namespace ProfileSettings
             return fail(error, "the bundle version is not 1");
 
         if (!readEntries(document["policy"], "the bundle policy", false, bundle.policy, error))
+            return false;
+        if (hasAdminPolicy &&
+            !readEntries(document["adminPolicy"], "the bundle administrator policy", false,
+                         bundle.adminPolicy, error))
             return false;
 
         const rapidjson::Value& profiles {document["profiles"]};

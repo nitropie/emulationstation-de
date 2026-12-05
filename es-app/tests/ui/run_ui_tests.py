@@ -1746,11 +1746,11 @@ def check_request(run_dir, fixture_root, request, nonce):
     return {"expect": "bytes", "bytes": normalized}
 
 
-def start_daemon_server(path):
+def start_daemon_server(path, refusal=None):
     """A one-shot nitropied stand-in for a non-supervised launch that performs a live action.
 
-    It accepts one framed request, records the body for the golden and replies ok with an empty
-    result. The UI test driver never talks to it; only the frontend client does.
+    It records one framed request for the golden and returns the fixture's reply.
+    The UI test driver never talks to it; only the frontend client does.
     """
     captured = {}
     ready = threading.Event()
@@ -1782,6 +1782,10 @@ def start_daemon_server(path):
                 "status": "ok",
                 "result": {},
             }
+            if refusal is not None:
+                response["status"] = "refused"
+                response["error"] = refusal
+                del response["result"]
             data = json.dumps(response, separators=(",", ":")).encode()
             connection.sendall(len(data).to_bytes(4, "big") + data)
         finally:
@@ -3487,14 +3491,23 @@ def check_device_settings(staging, expect):
                     fail(f"deviceSettings[{scope!r}] must be an object")
                 for key, value in entries.items():
                     row = connection.execute(
-                        "SELECT value_type, value_text FROM global_settings "
+                        "SELECT value_type, value_text, enforced FROM global_settings "
                         "WHERE scope = ? AND key = ?", (scope, key)).fetchone()
+                    if value is None:
+                        if row is not None:
+                            fail(f"deviceSettings[{scope!r}][{key!r}] should be absent, got {row}")
+                        continue
                     if row is None:
                         fail(f"deviceSettings[{scope!r}][{key!r}] is missing")
                     if isinstance(value, dict):
-                        if set(value) != {"type", "value"}:
-                            fail(f"deviceSettings[{scope!r}][{key!r}] needs type and value")
+                        if set(value) not in ({"type", "value"}, {"type", "value", "enforced"}):
+                            fail(f"deviceSettings[{scope!r}][{key!r}] needs type and value "
+                                 "and may specify enforced")
                         actual = {"type": row[0], "value": row[1]}
+                        if "enforced" in value:
+                            if not isinstance(value["enforced"], bool):
+                                fail(f"deviceSettings[{scope!r}][{key!r}].enforced must be boolean")
+                            actual["enforced"] = bool(row[2])
                         if actual != value:
                             fail(f"deviceSettings[{scope!r}][{key!r}] is {actual}, "
                                  f"expected {value}")
@@ -4474,8 +4487,9 @@ def main():
                     daemon_server = None
                     daemon_request = expectations.get("daemonRequest")
                     if daemon_request is not None:
-                        if set(daemon_request) != {"golden"}:
-                            fail(f"{name}: daemonRequest must be an object with only golden")
+                        if (not isinstance(daemon_request, dict) or "golden" not in daemon_request
+                                or set(daemon_request) - {"golden", "refusal", "defaults"}):
+                            fail(f"{name}: daemonRequest needs golden and only accepts refusal and defaults")
                         socket_path = os.path.join(
                             tempfile.gettempdir(),
                             f"esde-daemon-{os.getpid()}-{index}.sock")
@@ -4483,8 +4497,19 @@ def main():
                             os.unlink(socket_path)
                         except FileNotFoundError:
                             pass
-                        daemon_server = start_daemon_server(socket_path)
+                        daemon_server = start_daemon_server(socket_path, daemon_request.get("refusal"))
                         env["NITROPIE_DAEMON_SOCKET"] = socket_path
+                        if "defaults" in daemon_request:
+                            database = os.path.join(run_dir, "device.db")
+                            with sqlite3.connect(database) as connection:
+                                connection.execute(
+                                    "CREATE TABLE global_settings (scope TEXT, key TEXT, "
+                                    "value_type TEXT, value_text TEXT, enforced INTEGER)")
+                                connection.executemany(
+                                    "INSERT INTO global_settings VALUES ('defaults', ?, ?, ?, ?)",
+                                    [(row["name"], row["type"], row["value"], row["enforced"])
+                                     for row in daemon_request["defaults"]])
+                            env["NITROPIE_DEVICE_DB"] = database
                     for script_name in script_names:
                         script = os.path.join(args.scenarios, script_name)
                         if not os.path.isfile(script):

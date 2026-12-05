@@ -870,6 +870,56 @@ TEST_CASE(settingsExplicitOverrideSurvivesAMatchingDefaultChange)
     }
 }
 
+TEST_CASE(settingsAdminPolicyPreservesTheHiddenProfileOverride)
+{
+    resetSettings();
+    HandlerReset handlerReset;
+    DatabaseFixture fixture {"admin-policy"};
+    ProfileSettings::Bundle bundle;
+    bundle.seed = {{"ThemeColorScheme", "string", "dark"}};
+    std::string error;
+    {
+        ProfileSettings::Store store {*fixture.database, *fixture.revisions};
+        EXPECT(store.initialize(bundle, error));
+        store.installSaveHandler();
+        settings()->setString("ThemeColorScheme", "light");
+        EXPECT(settings()->saveFile());
+    }
+    {
+        resetSettings();
+        ProfileSettings::Bundle enforced {bundle};
+        enforced.adminPolicy = {{"ThemeColorScheme", "string", "contrast"}};
+        ProfileSettings::Store store {*fixture.database, *fixture.revisions};
+        EXPECT(store.initialize(enforced, error));
+        EXPECT(store.isAdminPolicy("ThemeColorScheme"));
+        EXPECT(settings()->isPolicyKey("ThemeColorScheme"));
+        EXPECT(settings()->getString("ThemeColorScheme") == "contrast");
+        store.installSaveHandler();
+        store.inheritKey("ThemeColorScheme");
+        EXPECT(settings()->saveFile());
+        EXPECT(store.buildPayload().find("light") != std::string::npos);
+    }
+    {
+        resetSettings();
+        ProfileSettings::Store store {*fixture.database, *fixture.revisions};
+        EXPECT(store.initialize(bundle, error));
+        EXPECT(!settings()->isPolicyKey("ThemeColorScheme"));
+        EXPECT(settings()->getString("ThemeColorScheme") == "light");
+    }
+    {
+        resetSettings();
+        ProfileSettings::Bundle policy {bundle};
+        policy.seed.clear();
+        policy.adminPolicy = {{"ThemeColorScheme", "string", "contrast"}};
+        policy.policy = {{"ThemeColorScheme", "string", "dark"}};
+        ProfileSettings::Store store {*fixture.database, *fixture.revisions};
+        EXPECT(store.initialize(policy, error));
+        EXPECT(!store.isAdminPolicy("ThemeColorScheme"));
+        EXPECT(settings()->isPolicyKey("ThemeColorScheme"));
+        EXPECT(settings()->getString("ThemeColorScheme") == "dark");
+    }
+}
+
 TEST_CASE(accountSwitchRestoresTheCommittedValueOnRefusal)
 {
     // Accepted: show the requested state.

@@ -1,0 +1,36 @@
+wait-text "Super Nintendo Entertainment System" 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+wait-text "THEME FONT SIZE" 200
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+controller y down
+controller y up
+wait-text "setting-scope key=ThemeFontSize enforce=off" 120
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+wait-text "Policy change refused" 120
+key return down
+key return up
+wait-text "setting-scope key=ThemeFontSize enforce=off" 120
+wait-frames 8
+capture enforcement-refused
+key backspace down
+key backspace up
+wait-text "UI SETTINGS" 120
+quit

@@ -27,6 +27,7 @@ namespace ProfileSettings
     };
 
     struct Bundle {
+        std::vector<BundleEntry> adminPolicy;
         std::vector<BundleEntry> policy;
         // The selected profile's settings seed.
         std::vector<BundleEntry> seed;

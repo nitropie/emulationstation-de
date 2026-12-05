@@ -4125,6 +4125,8 @@ def run_worker(args, name, index):
         command += ["--wifi-server", args.wifi_server]
     if args.supervisor:
         command += ["--supervisor", args.supervisor]
+    if args.discard_passed_frames:
+        command.append("--discard-passed-frames")
     completed = subprocess.run(command, capture_output=True, text=True)
     if completed.returncode != 0:
         preserve_failure_tree(args.work_dir, name, worker_root)
@@ -4240,6 +4242,16 @@ def run_parallel(args, scenarios):
         fail("scenarios failed: " + ", ".join(sorted(failures)))
 
 
+def select_scenarios(scenarios_dir, group):
+    names = sorted(os.path.splitext(name)[0]
+                   for name in os.listdir(scenarios_dir) if name.endswith(".json"))
+    if group == "legacy":
+        return [name for name in names if not name.startswith(("cra2-", "cra3-"))]
+    if group == "codec":
+        return [name for name in names if name.startswith(("cra2-", "cra3-"))]
+    return names
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--binary", required=True)
@@ -4248,6 +4260,8 @@ def main():
     parser.add_argument("--work-dir", required=True)
     parser.add_argument("--wifi-server")
     parser.add_argument("--scenario")
+    parser.add_argument("--scenario-group", choices=("legacy", "codec"))
+    parser.add_argument("--discard-passed-frames", action="store_true")
     parser.add_argument("--timeout", type=int, default=180)
     # The compiled session supervisor. Supervised scenarios never skip: without it they fail.
     # ctest owns the command line of the packaged check, so it supplies the path through the
@@ -4267,8 +4281,7 @@ def main():
         fail(f"the frontend binary {args.binary} is not executable")
 
     scenarios = ([args.scenario] if args.scenario
-                 else sorted(os.path.splitext(name)[0]
-                             for name in os.listdir(args.scenarios) if name.endswith(".json")))
+                 else select_scenarios(args.scenarios, args.scenario_group))
     if not scenarios:
         fail(f"no scenarios found in {args.scenarios}")
 
@@ -4807,6 +4820,13 @@ def main():
         }
         print(f"[ui-runner] PASS {name} ({runs} runs, {elapsed:.1f}s, identical scene text and "
               "persisted files)")
+        if args.discard_passed_frames and pixel_checker:
+            for index in range(runs):
+                run_dir = os.path.join(args.work_dir, f"{name}-run-{index}")
+                with os.scandir(run_dir) as entries:
+                    for entry in entries:
+                        if entry.name.endswith(".ppm") and entry.is_file(follow_symlinks=False):
+                            os.remove(entry.path)
 
     with open(os.path.join(args.work_dir, "results.json"), "w", encoding="utf-8") as handle:
         json.dump(results, handle, indent=2, sort_keys=True)

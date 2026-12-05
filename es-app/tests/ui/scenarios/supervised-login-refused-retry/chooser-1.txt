@@ -1,6 +1,6 @@
 # A login-gated profile. The wrong passcode is submitted to the supervisor,
 # which refuses it; the frontend never verifies the digits.
-wait-text "SELECT PROFILE" 300
+wait-text "chooser focus=0" 300
 assert-text "chooser focus=0"
 key return down
 key return up

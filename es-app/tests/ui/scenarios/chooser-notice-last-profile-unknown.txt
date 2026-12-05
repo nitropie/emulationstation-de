@@ -1,6 +1,6 @@
 # The last committed profile is no longer in the catalog; the chooser stays usable.
-wait-text "SELECT PROFILE" 300
-wait-text "chooser focus=1 entries=David|Dolly|Unresolved profile" 300
+wait-text "chooser focus=0" 300
+wait-text "chooser focus=0 entries=David|Dolly|Unresolved profile" 300
 wait-text "THE LAST PROFILE IS NO LONGER AVAILABLE" 300
 wait-text "the last profile was removed from the catalog" 300
 capture notice

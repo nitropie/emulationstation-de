@@ -1,8 +1,8 @@
 # First boot against the real supervisor: the device has no profile, so the
 # session starts the wizard. The wizard submits create-admin and the supervisor
 # builds the first profile, refreshes the catalog and launches it.
-wait-text "WELCOME" 300
-assert-text "onboarding purpose=onboarding step=welcome"
+wait-text "welcome focus=0" 300
+assert-text "Welcome"
 key return down
 key return up
 wait-text "step=name" 120
@@ -13,7 +13,7 @@ text "Ada"
 wait-frames 3
 key return down
 key return up
-wait-text "step=avatar" 120
+wait-text "CHOOSE AN AVATAR" 120
 capture onboarding-avatar
 key return down
 key return up

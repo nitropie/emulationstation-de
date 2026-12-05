@@ -1,4 +1,4 @@
-wait-text "SELECT PROFILE" 300
+wait-text "chooser focus=0" 300
 capture chooser
 key return down
 key return up

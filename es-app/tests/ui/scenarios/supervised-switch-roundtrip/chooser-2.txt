@@ -1,6 +1,6 @@
 # David logged out, so the chooser returns with David still highlighted from the preserved
 # last-profile file. Move to Second and accept it.
-wait-text "SELECT PROFILE" 300
+wait-text "chooser focus=0" 300
 wait-text "chooser focus=0 entries=David|Second" 300
 capture chooser-after-david
 key right down

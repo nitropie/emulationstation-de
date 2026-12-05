@@ -1,0 +1,9 @@
+# The Linear-style carousel: default profile first, catalog order, Guest and
+# New Profile last. Focus the middle entry so both sides of the carousel show.
+wait-text "chooser focus=0 entries=David|Dolly|Unresolved profile|Guest|New Profile" 300
+key right down
+key right up
+wait-text "chooser focus=0" 120
+wait-frames 30
+capture chooser-carousel
+quit

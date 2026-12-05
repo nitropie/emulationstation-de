@@ -1,7 +1,7 @@
 # Cold boot of a two-profile session: the supervisor starts the chooser in the neutral chooser
 # home, the catalog default (David) is highlighted, and a selection is still required. The
 # selection is made with real keyboard input and the process exits with the switch outcome.
-wait-text "SELECT PROFILE" 300
+wait-text "chooser focus=0" 300
 wait-text "chooser focus=0 entries=David|Second" 300
 capture chooser
 key return down

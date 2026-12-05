@@ -1,0 +1,18 @@
+# The zero-profile Welcome screen: lockup, copy, CTA and START menu. No
+# on-screen power buttons.
+wait-text "welcome focus=0" 300
+wait-frames 30
+assert-text "Welcome"
+assert-text "Create a profile to get started."
+assert-text "CREATE NEW PROFILE"
+assert-absent "SHUTDOWN SYSTEM"
+assert-absent "REBOOT SYSTEM"
+capture chooser-onboarding
+key escape down
+key escape up
+wait-text "SYSTEM MENU" 120
+assert-text "SUSPEND"
+key backspace down
+key backspace up
+wait-text "welcome focus=0" 120
+quit

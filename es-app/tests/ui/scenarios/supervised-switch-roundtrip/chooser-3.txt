@@ -1,11 +1,11 @@
-# Second logged out, so the chooser highlights Second (the last committed profile). Move back to
-# David and accept him.
-wait-text "SELECT PROFILE" 300
-wait-text "chooser focus=1 entries=David|Second" 300
+# Second logged out, so Second is the most recently used profile and leads the carousel.
+# David is the second entry now, to the right.
+wait-text "chooser focus=0" 300
+wait-text "chooser focus=0 entries=Second|David" 300
 capture chooser-after-second
-key left down
-key left up
-wait-text "chooser focus=0 entries=David|Second" 60
+key right down
+key right up
+wait-text "chooser focus=1 entries=Second|David" 60
 key return down
 key return up
 # The default profile is an admin: its login is gated at the chooser.

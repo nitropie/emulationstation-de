@@ -980,6 +980,9 @@ void Window::setHelpPrompts(const std::vector<HelpPrompt>& prompts)
         }
     }
     else if (mHelp != nullptr) {
+        // No theme is loaded (the chooser and the Welcome screen): keep the one
+        // native presentation, uppercase and left aligned.
+        mHelp->setLetterCase("uppercase");
         mHelp->setPrompts(addPrompts);
     }
 }

@@ -53,6 +53,7 @@ private:
     void advance();
     void back();
     void activateWelcome();
+    void openAvatarPicker();
     void openPasscodeStep();
     void openPasscodePrompt();
     void publish(const std::string& passcode);

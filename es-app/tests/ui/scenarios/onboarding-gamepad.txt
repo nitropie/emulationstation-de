@@ -3,14 +3,13 @@
 # the first Down enters the unshifted US grid at "1", and A types the focused
 # key. The path types "david", accepts with the OK key, picks the second
 # avatar, and enters the passcode with the ten-button digit mapping.
-wait-text "WELCOME" 300
-assert-text "onboarding purpose=onboarding step=welcome"
-# The wizard always offers the two confirmed power buttons.
-assert-text "SHUTDOWN SYSTEM"
-assert-text "REBOOT SYSTEM"
-assert-text "power=true"
+wait-text "welcome focus=0" 300
+assert-text "Welcome"
+# The Welcome screen has no on-screen power buttons; they live in the START menu.
+assert-absent "SHUTDOWN SYSTEM"
+assert-absent "REBOOT SYSTEM"
 
-# A starts; A opens the on-screen keyboard.
+# The CTA starts at Name; A opens the on-screen keyboard.
 controller a down
 controller a up
 wait-text "onboarding step=name" 120
@@ -107,14 +106,14 @@ controller right down
 controller right up
 controller a down
 controller a up
-wait-text "onboarding step=avatar" 120
-assert-text "name=david avatar=dog"
-capture onboarding-name
+wait-text "CHOOSE AN AVATAR" 120
+wait-text "avatar-picker focus=0" 120
+capture onboarding-avatar
 
 # Pick the second avatar (cat) and advance to the passcode.
 controller right down
 controller right up
-wait-text "avatarFocus=1" 120
+wait-text "avatar-picker focus=1" 120
 controller a down
 controller a up
 wait-text "SET PASSCODE" 120

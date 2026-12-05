@@ -1,7 +1,7 @@
 # A start failure names the profile that could not be started. The banner is a normal text
 # component, so the scene dump contains both the headline and the supervisor's message.
-wait-text "SELECT PROFILE" 300
-wait-text "chooser focus=1 entries=David|Dolly|Unresolved profile" 300
+wait-text "chooser focus=0" 300
+wait-text "chooser focus=0 entries=David|Dolly|Unresolved profile" 300
 wait-text "THE PROFILE COULD NOT BE STARTED: Dolly" 300
 wait-text "the supervisor could not start Dolly" 300
 capture notice

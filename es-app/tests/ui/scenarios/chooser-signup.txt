@@ -1,8 +1,8 @@
 # AllowSelfSignup exposes the "+ New Profile" entry, which opens the same
 # wizard as onboarding in self-signup mode. The passcode is optional here and
-# skipped with X; the supervisor stores the new user with false/false defaults.
-wait-text "SELECT PROFILE" 300
-assert-text "entries=David|Dolly|Unresolved profile|NEW PROFILE"
+# chosen in the PROTECT YOUR PROFILE? dialog; the supervisor stores the new user with false/false defaults.
+wait-text "chooser focus=0" 300
+assert-text "entries=David|Dolly|Unresolved profile|New Profile"
 assert-absent "GUEST"
 key right down
 key right up
@@ -15,13 +15,10 @@ capture chooser-signup
 
 key return down
 key return up
-wait-text "onboarding purpose=signup step=welcome" 120
-# The first frame of a freshly pushed screen can still be settling its font atlas.
-wait-frames 3
-capture signup-welcome
-key return down
-key return up
+# + New Profile skips Welcome and starts directly at Name.
 wait-text "step=name" 120
+wait-frames 3
+capture signup-name
 key return down
 key return up
 wait-frames 5
@@ -29,7 +26,7 @@ text "Robin"
 wait-frames 3
 key return down
 key return up
-wait-text "step=avatar" 120
+wait-text "CHOOSE AN AVATAR" 120
 key return down
 key return up
 # Self-signup asks first: the passcode is optional, so the dedicated dialog is

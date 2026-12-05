@@ -1,6 +1,6 @@
 # Two profiles with Phase 1 files and no database: the session migrates both before the spawn,
 # then the chooser selects the catalog default (David).
-wait-text "SELECT PROFILE" 300
+wait-text "chooser focus=0" 300
 wait-text "chooser focus=0 entries=David|Second" 300
 capture phase1-chooser
 key return down

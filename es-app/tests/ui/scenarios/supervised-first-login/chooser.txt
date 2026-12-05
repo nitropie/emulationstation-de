@@ -1,7 +1,7 @@
 # The imported admin carries must_set_password: the chooser does not gate it,
 # and the profile starts straight into the mandatory first-login modal.
-wait-text "SELECT PROFILE" 300
-assert-text "chooser focus=0 entries=David|Second|GUEST|NEW PROFILE"
+wait-text "chooser focus=0" 300
+assert-text "chooser focus=0 entries=David|Second|Guest|New Profile"
 key return down
 key return up
 expect-exit

@@ -175,7 +175,7 @@ TEST_CASE(chooserEntriesFollowTheCatalogOrder)
     EXPECT(a.avatarId == "dog");
     EXPECT(a.displayedAvatarId == "dog");
     EXPECT(a.avatarImagePath == (fixture.root / "dog.png").string());
-    EXPECT(a.resolved && a.isDefault && !a.isLast && a.problem.empty());
+    EXPECT(a.resolved && a.isDefault && a.isLast && a.problem.empty());
 
     const ProfileChooser::Entry& b {model.entries()[1]};
     EXPECT(b.id == sB);
@@ -266,15 +266,68 @@ TEST_CASE(chooserReplaysTheCatalogProjectionOverAStaleMetadataRow)
     EXPECT(model.entries()[0].resolved);
 }
 
-TEST_CASE(chooserHighlightUsesAValidLastProfile)
+TEST_CASE(chooserOrdersDefaultThenCatalogThenGuestAndNewProfile)
 {
+    Fixture fixture {"order", sB};
+    fixture.catalog.allowGuestProfile = true;
+    fixture.catalog.allowSelfSignup = true;
+    ProfileChooser::Model model {ProfileChooser::Model::load(
+        fixture.catalog, fixture.session().string(), "", ProfileState::systemFileOperations())};
+    EXPECT(model.entries().size() == 5);
+    // Default first, then the remaining catalog order.
+    EXPECT(model.entries()[0].id == sB);
+    EXPECT(model.entries()[0].isDefault);
+    EXPECT(model.entries()[1].id == sA);
+    EXPECT(model.entries()[2].id == sC);
+    EXPECT(model.entries()[3].kind == ProfileChooser::Kind::Guest);
+    EXPECT(model.entries()[4].kind == ProfileChooser::Kind::NewProfile);
+    // The carousel starts on the default profile.
+    EXPECT(model.highlight() == 0);
+
+    // Disabled toggles leave no Guest or New Profile entries.
+    fixture.catalog.allowGuestProfile = false;
+    fixture.catalog.allowSelfSignup = false;
+    ProfileChooser::Model plain {ProfileChooser::Model::load(
+        fixture.catalog, fixture.session().string(), "", ProfileState::systemFileOperations())};
+    EXPECT(plain.entries().size() == 3);
+    EXPECT(plain.entries()[0].id == sB);
+    EXPECT(plain.entries()[1].id == sA);
+    EXPECT(plain.entries()[2].id == sC);
+    EXPECT(plain.highlight() == 0);
+}
+
+TEST_CASE(chooserLastProfilePromotesTheProfileToTheFront)
+{
+    // The supervisor writes last-profile.json on a normal logout; the chooser must
+    // lead with that profile even when the catalog default is still another one.
     Fixture fixture {"highlight"};
     fixture.writeLast(sB);
     ProfileChooser::Model model {ProfileChooser::Model::load(
         fixture.catalog, fixture.session().string(), "", ProfileState::systemFileOperations())};
-    EXPECT(model.highlight() == 1);
-    EXPECT(model.entries()[1].isLast);
-    EXPECT(!model.entries()[0].isLast);
+    EXPECT(model.highlight() == 0);
+    EXPECT(model.entries().size() == 3);
+    EXPECT(model.entries()[0].id == sB);
+    EXPECT(model.entries()[0].isLast);
+    EXPECT(!model.entries()[0].isDefault);
+    EXPECT(model.entries()[1].id == sA);
+    EXPECT(model.entries()[1].isDefault);
+    EXPECT(model.entries()[2].id == sC);
+
+    // An unknown last-profile id falls back to the catalog default.
+    fixture.writeLast("44444444-4444-4444-8444-444444444444");
+    ProfileChooser::Model unknown {ProfileChooser::Model::load(
+        fixture.catalog, fixture.session().string(), "", ProfileState::systemFileOperations())};
+    EXPECT(unknown.entries()[0].id == sA);
+    EXPECT(unknown.entries()[0].isDefault);
+    EXPECT(unknown.highlight() == 0);
+
+    // Guest is not a permanent entry, so naming it cannot lead the catalog order.
+    fixture.catalog.allowGuestProfile = true;
+    fixture.writeLast("00000000-0000-4000-8000-000000000000");
+    ProfileChooser::Model guest {ProfileChooser::Model::load(
+        fixture.catalog, fixture.session().string(), "", ProfileState::systemFileOperations())};
+    EXPECT(guest.entries()[0].id == sA);
+    EXPECT(guest.entries().back().kind == ProfileChooser::Kind::Guest);
 }
 
 TEST_CASE(chooserHighlightFallsBackToTheDefault)
@@ -289,7 +342,8 @@ TEST_CASE(chooserHighlightFallsBackToTheDefault)
     ProfileChooser::Model first {ProfileChooser::Model::load(
         unknown.catalog, unknown.session().string(), "", ProfileState::systemFileOperations(),
         sink)};
-    EXPECT(first.highlight() == 1);
+    EXPECT(first.highlight() == 0);
+    EXPECT(first.entries()[0].isDefault);
     EXPECT(logs.size() == 1 && logs[0].find("outside the catalog") != std::string::npos);
 
     // Malformed file.
@@ -402,7 +456,7 @@ TEST_CASE(chooserNeverWritesAndSurvivesAFifo)
         fixture.catalog, fixture.session().string(),
         (fixture.session() / "session-notice.json").string(), files)};
     EXPECT(model.entries().size() == 3);
-    EXPECT(model.highlight() == 1);
+    EXPECT(model.highlight() == 0);
     EXPECT(model.notice().present);
     EXPECT(files.writes == 0 && files.renames == 0 && files.removes == 0 && files.syncs == 0);
 
@@ -466,12 +520,12 @@ TEST_CASE(chooserRendersGuestAndSignupFromTheCatalogToggles)
 
     const ProfileChooser::Entry& guest {model.entries()[2]};
     EXPECT(guest.kind == ProfileChooser::Kind::Guest);
-    EXPECT(guest.displayName == "GUEST");
+    EXPECT(guest.displayName == "Guest");
     EXPECT(guest.resolved && guest.id.empty());
 
     const ProfileChooser::Entry& signup {model.entries()[3]};
     EXPECT(signup.kind == ProfileChooser::Kind::NewProfile);
-    EXPECT(signup.displayName == "NEW PROFILE");
+    EXPECT(signup.displayName == "New Profile");
     EXPECT(signup.resolved && signup.id.empty());
 }
 

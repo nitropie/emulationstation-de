@@ -1,63 +1,25 @@
-# Six entries in rows of four: the second row is shorter, so a vertical move keeps the column
-# where it exists and clamps it to the shorter row's last tile. Rows never wrap into each other.
-wait-text "SELECT PROFILE" 300
-wait-text "chooser focus=4 entries=David|Dolly|Unresolved profile|Eve|Frank|Grace" 300
+# Six profiles in one carousel row. The most recently used profile (Frank) leads;
+# right walks to the last entry (Grace), clamps, and vertical directions stay inert.
+wait-text "chooser focus=0" 300
+wait-text "chooser focus=0 entries=Frank|David|Dolly|Unresolved profile|Eve|Grace" 300
 capture start
-
-# Entry 4 is the second row, first column; Up reaches the first row, first column.
-key up down
-key up up
-wait-text "chooser focus=0 entries=David|Dolly|Unresolved profile|Eve|Frank|Grace" 60
-key down down
-key down up
-wait-text "chooser focus=4 entries=David|Dolly|Unresolved profile|Eve|Frank|Grace" 60
-
-# Right/left inside the shorter row clamp at its own edges.
 key right down
 key right up
-wait-text "chooser focus=5 entries=David|Dolly|Unresolved profile|Eve|Frank|Grace" 60
 key right down
 key right up
-wait-frames 3
-assert-text "chooser focus=5 entries=David|Dolly|Unresolved profile|Eve|Frank|Grace"
-key left down
-key left up
-wait-text "chooser focus=4 entries=David|Dolly|Unresolved profile|Eve|Frank|Grace" 60
-key left down
-key left up
-wait-frames 3
-assert-text "chooser focus=4 entries=David|Dolly|Unresolved profile|Eve|Frank|Grace"
-
-# First row: right stops at the fourth entry instead of wrapping into the second row.
-key up down
-key up up
-wait-text "chooser focus=0 entries=David|Dolly|Unresolved profile|Eve|Frank|Grace" 60
 key right down
 key right up
-wait-text "chooser focus=1 entries=David|Dolly|Unresolved profile|Eve|Frank|Grace" 60
 key right down
 key right up
-wait-text "chooser focus=2 entries=David|Dolly|Unresolved profile|Eve|Frank|Grace" 60
 key right down
 key right up
-wait-text "chooser focus=3 entries=David|Dolly|Unresolved profile|Eve|Frank|Grace" 60
+wait-text "chooser focus=5 entries=Frank|David|Dolly|Unresolved profile|Eve|Grace" 60
 key right down
 key right up
 wait-frames 3
-assert-text "chooser focus=3 entries=David|Dolly|Unresolved profile|Eve|Frank|Grace"
-
-# Down from the fourth column of the first row clamps to the shorter row's last tile.
+assert-text "chooser focus=5 entries=Frank|David|Dolly|Unresolved profile|Eve|Grace"
 key down down
 key down up
-wait-text "chooser focus=5 entries=David|Dolly|Unresolved profile|Eve|Frank|Grace" 60
-
-# Down from the last row reaches the power row; Up returns to the remembered tile.
-key down down
-key down up
-wait-text "chooser focus=shutdown entries=David|Dolly|Unresolved profile|Eve|Frank|Grace" 60
-key up down
-key up up
-wait-text "chooser focus=5 entries=David|Dolly|Unresolved profile|Eve|Frank|Grace" 60
-
-capture end
+wait-frames 3
+assert-text "chooser focus=5 entries=Frank|David|Dolly|Unresolved profile|Eve|Grace"
 quit

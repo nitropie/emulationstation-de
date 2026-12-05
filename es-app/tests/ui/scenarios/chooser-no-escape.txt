@@ -1,56 +1,29 @@
-# No escape path: back, start, an unmapped key, X, Y and Back are pressed repeatedly, then the
-# chooser idles for several hundred frames. The scene and the focus must not change, and the
-# process must still be alive when the driver quits it.
-wait-text "SELECT PROFILE" 300
-wait-text "chooser focus=1 entries=David|Dolly|Unresolved profile" 300
+# There is no direct escape from the chooser: unrelated keys leave the focus
+# alone, and START is the only menu path (it opens and closes cleanly).
+wait-text "chooser focus=0" 300
+wait-text "chooser focus=0 entries=David|Dolly|Unresolved profile" 300
 capture idle-before
 
 key backspace down
 key backspace up
-wait-frames 2
-assert-text "chooser focus=1 entries=David|Dolly|Unresolved profile"
-
-key escape down
-key escape up
-wait-frames 2
-assert-text "chooser focus=1 entries=David|Dolly|Unresolved profile"
-
-# Select has no default keyboard mapping in ES-DE, so "s" reaches the chooser as an unknown key.
 key s down
 key s up
-wait-frames 2
-assert-text "chooser focus=1 entries=David|Dolly|Unresolved profile"
-
 key delete down
 key delete up
-wait-frames 2
-assert-text "chooser focus=1 entries=David|Dolly|Unresolved profile"
 key insert down
 key insert up
-wait-frames 2
-assert-text "chooser focus=1 entries=David|Dolly|Unresolved profile"
 key f1 down
 key f1 up
-wait-frames 2
-assert-text "chooser focus=1 entries=David|Dolly|Unresolved profile"
+wait-frames 30
+assert-text "chooser focus=0 entries=David|Dolly|Unresolved profile"
+assert-absent "MAIN MENU"
 
-# Repeat the whole set once more.
+# START opens the system menu; Back closes it to the same focus.
+key escape down
+key escape up
+wait-text "SYSTEM MENU" 120
 key backspace down
 key backspace up
-key escape down
-key escape up
-key s down
-key s up
-key delete down
-key delete up
-key insert down
-key insert up
-key f1 down
-key f1 up
-wait-frames 300
-
-assert-text "SELECT PROFILE"
-assert-text "chooser focus=1 entries=David|Dolly|Unresolved profile"
-assert-absent "MAIN MENU"
+wait-text "chooser focus=0 entries=David|Dolly|Unresolved profile" 120
 capture idle-after
 quit

@@ -1,0 +1,15 @@
+{
+  "runs": 2,
+  "chooser": {
+    "fixture": "chooser-boot",
+    "lastProfile": "david"
+  },
+  "launch": [
+    "chooser-system-menu.txt"
+  ],
+  "exitStatus": 0,
+  "request": {
+    "expect": "absent"
+  },
+  "unchanged": true
+}

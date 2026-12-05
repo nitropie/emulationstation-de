@@ -54,6 +54,12 @@ HelpComponent::HelpComponent(std::shared_ptr<Font> font)
     updateGrid();
 }
 
+void HelpComponent::setLetterCase(const std::string& letterCase)
+{
+    mLetterCase = letterCase;
+    updateGrid();
+}
+
 void HelpComponent::clearPrompts()
 {
     mPrompts.clear();

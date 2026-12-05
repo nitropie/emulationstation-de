@@ -17,6 +17,8 @@
 #include "guis/GuiOnboarding.h"
 #include "guis/GuiProfile.h"
 #include "guis/GuiProfileChooser.h"
+#include "guis/GuiWelcome.h"
+#include "guis/GuiAvatarPicker.h"
 #include "profiles/PasscodeHash.h"
 #include "renderers/Renderer.h"
 #include "utils/PlatformUtil.h"
@@ -117,6 +119,10 @@ namespace
             // the scenario assertions. Only the UI test driver reads it.
             if (auto* chooser = dynamic_cast<GuiProfileChooser*>(top))
                 sSceneText.push_back(chooser->sceneState());
+            if (auto* welcome = dynamic_cast<GuiWelcome*>(top))
+                sSceneText.push_back(welcome->sceneState());
+            if (auto* picker = dynamic_cast<GuiAvatarPicker*>(top))
+                sSceneText.push_back(picker->sceneState());
             if (auto* onboarding = dynamic_cast<GuiOnboarding*>(top))
                 sSceneText.push_back(onboarding->sceneState());
             // The PROFILE screen has the same need: a capture cannot assert that the history

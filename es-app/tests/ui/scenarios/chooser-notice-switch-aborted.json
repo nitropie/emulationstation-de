@@ -2,7 +2,7 @@
   "runs": 2,
   "chooser": {
     "fixture": "chooser-boot",
-    "lastProfile": "dolly",
+    "lastProfile": "david",
     "notice": {
       "kind": "switch-aborted",
       "message": "another process is still running"

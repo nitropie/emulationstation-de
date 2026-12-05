@@ -1,6 +1,6 @@
 # A switch interrupted by a supervisor restart has its own headline.
-wait-text "SELECT PROFILE" 300
-wait-text "chooser focus=1 entries=David|Dolly|Unresolved profile" 300
+wait-text "chooser focus=0" 300
+wait-text "chooser focus=0 entries=David|Dolly|Unresolved profile" 300
 wait-text "THE LAST PROFILE SWITCH WAS INTERRUPTED" 300
 wait-text "the switch was interrupted after the old child exited" 300
 capture notice

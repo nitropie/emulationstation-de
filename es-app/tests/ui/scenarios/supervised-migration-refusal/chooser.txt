@@ -2,7 +2,7 @@
 # the backup, and the section 3 fallback shows the chooser instead of the unresolved screen.
 # The catalog projection is authoritative even when the profile database is
 # corrupt, so the refused profile keeps its catalog name.
-wait-text "SELECT PROFILE" 300
+wait-text "chooser focus=0" 300
 wait-text "chooser focus=0 entries=David|Second" 300
 capture refusal-chooser
 key right down

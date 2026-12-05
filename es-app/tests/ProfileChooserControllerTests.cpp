@@ -256,17 +256,18 @@ TEST_CASE(chooser_controller_failure_resets_the_guard)
 
 TEST_CASE(chooser_controller_uses_the_model_highlight_and_count)
 {
-    // David is the default but Dolly was committed last, so the chooser starts on Dolly.
+    // David is the default (most recently used), so the carousel starts on index 0
+    // even though Dolly was committed last.
     Fixture fixture {"highlight", false, true};
     const ProfileChooser::Model model {fixture.model()};
     EXPECT(model.isUsable());
     EXPECT(model.entries().size() == 3);
-    EXPECT(model.highlight() == 1);
+    EXPECT(model.highlight() == 0);
 
     Controller controller {Controller::fromModel(model)};
     EXPECT(controller.count() == 3);
-    expectFocus(controller, 1);
-    EXPECT(controller.activate() == 1);
+    expectFocus(controller, 0);
+    EXPECT(controller.activate() == 0);
 }
 
 TEST_CASE(chooser_controller_unusable_model_has_no_selection)

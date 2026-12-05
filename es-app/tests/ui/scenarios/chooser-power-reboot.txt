@@ -1,17 +1,20 @@
-# The chooser power row: Right moves to REBOOT SYSTEM, Return opens the confirmation and YES
-# asks the platform to reboot.
-wait-text "SELECT PROFILE" 300
-assert-text "SHUTDOWN SYSTEM"
+# START opens the system menu; REBOOT SYSTEM asks and then asks the platform to reboot.
+wait-text "chooser focus=0" 300
+key escape down
+key escape up
+wait-text "SYSTEM MENU" 120
 assert-text "REBOOT SYSTEM"
-
+assert-absent "SHUTDOWN SYSTEM"
 key down down
 key down up
-wait-text "chooser focus=shutdown entries=David|Dolly|Unresolved profile" 60
-key right down
-key right up
-wait-text "chooser focus=reboot entries=David|Dolly|Unresolved profile" 60
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-frames 30
 capture power-reboot-focused
-
 key return down
 key return up
 wait-text "REALLY REBOOT?" 300

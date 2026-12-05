@@ -32,6 +32,7 @@
 #include "guis/GuiLaunchScreen.h"
 #include "guis/GuiMsgBox.h"
 #include "guis/GuiOnboarding.h"
+#include "guis/GuiWelcome.h"
 #include "guis/GuiPasscodePrompt.h"
 #include "guis/GuiProfileChooser.h"
 #include "utils/FileSystemUtil.h"
@@ -1170,7 +1171,7 @@ int main(int argc, char* argv[])
         if (onboarding != nullptr && std::string {onboarding} == "1") {
             // A device with no profile: the wizard has no catalog and gets the
             // avatar manifest directly from the supervisor.
-            window->pushGui(new GuiOnboarding(GuiOnboarding::Purpose::Onboarding));
+            window->pushGui(new GuiWelcome());
         }
         else {
             ProfileChooser::Model chooser {ProfileChooser::Model::fromEnvironment()};

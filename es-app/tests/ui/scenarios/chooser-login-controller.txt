@@ -1,6 +1,6 @@
 # The same login gate driven by a USB gamepad: the ten-button mapping types the
 # passcode (0 is L1) and Start submits the request.
-wait-text "SELECT PROFILE" 300
+wait-text "chooser focus=0" 300
 capture chooser-login-entry
 controller a down
 controller a up

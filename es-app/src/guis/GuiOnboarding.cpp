@@ -10,6 +10,7 @@
 
 #include "Settings.h"
 #include "Window.h"
+#include "guis/GuiAvatarPicker.h"
 #include "guis/GuiMsgBox.h"
 #include "guis/GuiPasscodePrompt.h"
 #include "guis/GuiSignupPasscodeChoice.h"
@@ -135,6 +136,11 @@ GuiOnboarding::GuiOnboarding(const Purpose purpose)
 
     buildTiles();
     layoutRows();
+    refresh();
+
+    // The New Profile flow starts at Name: Welcome is a separate zero-profile
+    // screen, and + New Profile never shows it.
+    mStep = Step::Name;
     refresh();
 }
 
@@ -274,8 +280,8 @@ void GuiOnboarding::advance()
             mStep = Step::Name;
             break;
         case Step::Name:
-            mStep = Step::Avatar;
-            break;
+            openAvatarPicker();
+            return;
         case Step::Avatar:
             openPasscodeStep();
             return;
@@ -293,8 +299,10 @@ void GuiOnboarding::back()
                 delete this;
             return;
         case Step::Name:
-            mStep = Step::Welcome;
-            break;
+            // Back from the first flow step cancels the wizard.
+            if (mPurpose == Purpose::Signup)
+                delete this;
+            return;
         case Step::Avatar:
             mStep = Step::Name;
             break;
@@ -313,6 +321,24 @@ void GuiOnboarding::activateWelcome()
         confirmPower(true);
     else if (mWelcomeFocus == 2)
         confirmPower(false);
+}
+
+void GuiOnboarding::openAvatarPicker()
+{
+    std::string error;
+    const std::optional<ProfileAvatars::Manifest> manifest {ProfileAvatars::Manifest::load(
+        envOrEmpty("NITROPIE_AVATAR_MANIFEST"), ProfileState::systemFileOperations(), error)};
+    if (!manifest.has_value()) {
+        setMessage(error.empty() ? _("NO AVATARS ARE AVAILABLE") : error);
+        return;
+    }
+    mWindow->pushGui(new GuiAvatarPicker(
+        manifest.value(), mSelectedAvatar,
+        [this](const std::string& id) {
+            mSelectedAvatar = id;
+            openPasscodeStep();
+        },
+        [] {}));
 }
 
 void GuiOnboarding::openPasscodeStep()

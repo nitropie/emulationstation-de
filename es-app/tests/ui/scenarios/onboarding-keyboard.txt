@@ -1,18 +1,17 @@
-# First boot: no profile exists. The wizard walks welcome -> name -> avatar ->
-# passcode and submits create-admin. The keyboard is the physical one, so the
-# name is typed straight into the text popup and the passcode is typed too.
-wait-text "WELCOME" 300
-assert-text "onboarding purpose=onboarding step=welcome"
-assert-text "SHUTDOWN SYSTEM"
-assert-text "REBOOT SYSTEM"
+# First boot: the zero-profile Welcome screen leads into the New Profile flow
+# (name -> shared avatar picker -> passcode) and submits create-admin.
+wait-text "welcome focus=0" 300
+assert-text "Welcome"
+assert-text "Create a profile to get started."
+assert-absent "SHUTDOWN SYSTEM"
+assert-absent "REBOOT SYSTEM"
 capture onboarding-welcome
 
-# A: start.
+# The CTA starts the flow directly at Name.
 key return down
 key return up
 wait-text "YOUR NAME" 120
 assert-text "onboarding step=name"
-# A opens the physical-keyboard popup; the name is typed into it and accepted.
 key return down
 key return up
 wait-frames 5
@@ -20,11 +19,11 @@ text "Adam"
 wait-frames 3
 key return down
 key return up
-wait-text "onboarding step=avatar" 120
-assert-text "name=Adam"
-assert-text "avatar=dog avatars=2"
+wait-text "CHOOSE AN AVATAR" 120
+wait-text "avatar-picker focus=0" 120
+capture avatar-picker
 
-# The default avatar (dog) is focused; A selects it and advances.
+# The default avatar is focused; Select accepts it and opens the passcode prompt.
 key return down
 key return up
 wait-text "SET PASSCODE" 120

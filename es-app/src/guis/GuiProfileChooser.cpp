@@ -3,19 +3,25 @@
 //  ES-DE Frontend
 //  GuiProfileChooser.cpp
 //
-//  The boot chooser screen.
+//  The Linear-style boot chooser carousel.
 //
 
 #include "guis/GuiProfileChooser.h"
 
 #include "Settings.h"
+#include "SystemStatus.h"
 #include "Window.h"
+#include "guis/CardDraw.h"
+#include "guis/GuiChooserSystemMenu.h"
 #include "guis/GuiMsgBox.h"
 #include "guis/GuiOnboarding.h"
 #include "guis/GuiPasscodePrompt.h"
 #include "renderers/Renderer.h"
+#include "views/ViewController.h"
 #include "utils/LocalizationUtil.h"
-#include "utils/PlatformUtil.h"
+#include "utils/TimeUtil.h"
+
+#include <cstdlib>
 
 #include <algorithm>
 #include <cmath>
@@ -23,20 +29,25 @@
 
 namespace
 {
-    constexpr float sTileSize {96.0f};
-    constexpr float sGap {24.0f};
-    constexpr float sNameHeight {26.0f};
-    constexpr float sGridTop {196.0f};
-    constexpr float sPowerTop {592.0f};
-    constexpr float sPowerHeight {44.0f};
-    constexpr float sPowerWidth {260.0f};
-    constexpr float sPowerGap {28.0f};
-    constexpr unsigned int sBackgroundColor {0x14141EFF};
-    constexpr unsigned int sTileColor {0x2A2A38FF};
-    constexpr unsigned int sPowerColor {0x22222EFF};
-    constexpr unsigned int sHighlightColor {0xF2C14EFF};
-    constexpr unsigned int sTextColor {0xF5F5F5FF};
-    constexpr unsigned int sDimTextColor {0x9A9AA8FF};
+    constexpr unsigned int sCanvasColor {0x373737FF};
+    constexpr float sFocusedSize {252.0f};
+    constexpr float sSideSize {108.0f};
+    constexpr float sFocusedTop {180.0f};
+    constexpr float sSideTop {292.0f};
+    constexpr float sFocusedHalfGap {324.0f};
+    constexpr float sSidePitch {184.0f};
+    constexpr float sLineTop {258.0f};
+    constexpr float sLineBottom {452.0f};
+    constexpr float sLineGapLeft {415.0f};
+    constexpr float sLineGapRight {865.0f};
+    constexpr float sNameFocusedTop {458.0f};
+    constexpr float sNameSideTop {410.0f};
+    constexpr unsigned int sTileColor {0x2E2E32FF};
+    constexpr unsigned int sTileFocusedFill {0x3E3E44FF};
+    constexpr unsigned int sBorderColor {0x8A8A90FF};
+    constexpr unsigned int sFrameLineColor {0x9A9AA0FF};
+    constexpr unsigned int sTextColor {0xFAFAFAFF};
+    constexpr unsigned int sDimTextColor {0xA8A8AEFF};
     constexpr unsigned int sErrorColor {0xFF8A80FF};
 
     std::string entryName(const ProfileChooser::Entry& entry)
@@ -44,8 +55,6 @@ namespace
         return entry.resolved ? entry.displayName : _(ProfileChooser::PLACEHOLDER_NAME);
     }
 
-    // The supervisor's message is English diagnostics. Never render control characters, and cap
-    // the line at 160 characters of text plus an ellipsis, backing off UTF-8 continuation bytes.
     std::string noticeDetailText(const std::string& message)
     {
         std::string clean;
@@ -65,92 +74,96 @@ namespace
 
 GuiProfileChooser::GuiProfileChooser(ProfileChooser::Model model)
     : mModel {std::move(model)}
-    , mController {ProfileChooser::Controller::fromModel(mModel, false)}
 {
     mWidth = Renderer::getInstance()->getScreenWidth();
     mHeight = Renderer::getInstance()->getScreenHeight();
     setPosition(0.0f, 0.0f);
     setSize(mWidth, mHeight);
 
-    // The chooser Start menu always offers the two confirmed power buttons. They
-    // are pointless where ES-DE cannot reboot or power off the machine.
-#if !defined(__APPLE__) && !defined(__ANDROID__)
-    mPowerActionsEnabled = true;
-#endif
-    mController = ProfileChooser::Controller::fromModel(mModel, mPowerActionsEnabled);
-
     const float s {scale()};
 
-    mTitle = std::make_shared<TextComponent>(
-        _("SELECT PROFILE"), Font::get(FONT_SIZE_LARGE), sTextColor, ALIGN_CENTER, ALIGN_CENTER,
-        glm::ivec2 {0, 0}, glm::vec3 {0.0f, 48.0f * s, 0.0f}, glm::vec2 {mWidth, 56.0f * s});
-    addChild(mTitle.get());
-
-    const float messageWidth {mWidth * 0.8f};
-    mMessage = std::make_shared<TextComponent>(
-        "", Font::get(FONT_SIZE_MEDIUM), sErrorColor, ALIGN_CENTER, ALIGN_CENTER,
-        glm::ivec2 {0, 0}, glm::vec3 {(mWidth - messageWidth) / 2.0f, 330.0f * s, 0.0f},
-        glm::vec2 {messageWidth, 120.0f * s});
+    mMessage = std::make_shared<TextComponent>("", Font::get(FONT_SIZE_MEDIUM), sErrorColor,
+                                               ALIGN_CENTER, ALIGN_CENTER, glm::ivec2 {0, 0},
+                                               glm::vec3 {mWidth * 0.1f, 96.0f * s, 0.0f},
+                                               glm::vec2 {mWidth * 0.8f, 60.0f * s});
     addChild(mMessage.get());
 
-    const float detailWidth {mWidth * 0.9f};
     mNoticeDetail = std::make_shared<TextComponent>(
         "", Font::get(FONT_SIZE_SMALL), sDimTextColor, ALIGN_CENTER, ALIGN_CENTER,
-        glm::ivec2 {0, 0}, glm::vec3 {(mWidth - detailWidth) / 2.0f, 150.0f * s, 0.0f},
-        glm::vec2 {detailWidth, 24.0f * s});
+        glm::ivec2 {0, 0}, glm::vec3 {mWidth * 0.05f, 64.0f * s, 0.0f},
+        glm::vec2 {mWidth * 0.9f, 24.0f * s});
     addChild(mNoticeDetail.get());
 
-    mHint = std::make_shared<TextComponent>(
-        "", Font::get(FONT_SIZE_SMALL), sDimTextColor, ALIGN_CENTER, ALIGN_CENTER,
-        glm::ivec2 {0, 0}, glm::vec3 {0.0f, 664.0f * s, 0.0f}, glm::vec2 {mWidth, 28.0f * s});
-    addChild(mHint.get());
+    mAdminBadge = std::make_shared<TextComponent>(
+        std::string {_("ADMIN")} + "  \uf132", Font::get(FONT_SIZE_SMALL), sTextColor,
+        ALIGN_CENTER, ALIGN_CENTER, glm::ivec2 {0, 0}, glm::vec3 {0.0f, 532.0f * s, 0.0f},
+        glm::vec2 {200.0f * s, 26.0f * s});
+    addChild(mAdminBadge.get());
 
-    if (mPowerActionsEnabled)
-        buildPowerButtons();
+    // Chrome: clock top-left, connectivity top-right, using the same status flags and
+    // resources as SystemStatusComponent (which needs a loaded theme).
+    mClock = std::make_shared<TextComponent>(
+        std::getenv("ES_DE_UI_TEST_SCRIPT") != nullptr ?
+            std::string {"00:00"} :
+            Utils::Time::timeToString(Utils::Time::now(), "%H:%M"),
+        Font::get(FONT_SIZE_SMALL),
+        sDimTextColor, ALIGN_LEFT, ALIGN_CENTER, glm::ivec2 {0, 0},
+        glm::vec3 {24.0f * s, 14.0f * s, 0.0f}, glm::vec2 {160.0f * s, 22.0f * s});
+    addChild(mClock.get());
+
+    mWifi.setImage(":/graphics/systemstatus/wifi.svg");
+    mWifi.setResize(0.0f, 18.0f * s);
+    mWifi.setPosition(mWidth - 58.0f * s, 16.0f * s);
+    mWifi.setVisible(false);
+    addChild(&mWifi);
+    mBluetooth.setImage(":/graphics/systemstatus/bluetooth.svg");
+    mBluetooth.setResize(0.0f, 18.0f * s);
+    mBluetooth.setPosition(mWidth - 30.0f * s, 16.0f * s);
+    mBluetooth.setVisible(false);
+    addChild(&mBluetooth);
 
     if (!mModel.isUsable()) {
-        // A broken catalog is not fixed by a restart, and the supervisor's retry would only
-        // flicker the display. Stay here with the reason; the power buttons still work.
         mMessage->setText(std::string {_("THE PROFILE CHOOSER IS NOT USABLE")} + "\n" +
                           mModel.error());
-        refreshFocus();
         return;
     }
 
+    mFocus = std::max(0, mModel.highlight());
     buildTiles();
     refreshFocus();
-    mHint->setText(_("A: SELECT PROFILE"));
     if (mModel.notice().present)
         showNotice();
+
+    // First chrome sample without waiting for the poll interval.
+    const SystemStatus::Status status {SystemStatus::getInstance().getStatus(false)};
+    mWifi.setVisible(status.hasWifi);
+    mBluetooth.setVisible(status.hasBluetooth);
 }
 
-void GuiProfileChooser::buildPowerButtons()
+void GuiProfileChooser::buildTiles()
 {
-    const glm::vec2 shutdownPosition {powerPosition(false)};
-    const glm::vec2 rebootPosition {powerPosition(true)};
-    const float s {scale()};
+    for (std::size_t index {0}; index < mModel.entries().size(); ++index) {
+        const ProfileChooser::Entry& entry {mModel.entries()[index]};
+        const int position {static_cast<int>(index)};
 
-    mShutdownButton = std::make_shared<TextComponent>(
-        _("SHUTDOWN SYSTEM"), Font::get(FONT_SIZE_MEDIUM), sDimTextColor, ALIGN_CENTER,
-        ALIGN_CENTER, glm::ivec2 {0, 0},
-        glm::vec3 {shutdownPosition.x, shutdownPosition.y, 0.0f},
-        glm::vec2 {sPowerWidth * s, sPowerHeight * s});
-    addChild(mShutdownButton.get());
+        std::shared_ptr<ImageComponent> tile {std::make_shared<ImageComponent>()};
+        if (entry.kind == ProfileChooser::Kind::Profile ||
+            entry.kind == ProfileChooser::Kind::Guest)
+            tile->setImage(entry.avatarImagePath);
+        tile->setResize(sSideSize * scale(), sSideSize * scale());
+        addChild(tile.get());
+        mTiles.push_back(tile);
 
-    mRebootButton = std::make_shared<TextComponent>(
-        _("REBOOT SYSTEM"), Font::get(FONT_SIZE_MEDIUM), sDimTextColor, ALIGN_CENTER,
-        ALIGN_CENTER, glm::ivec2 {0, 0},
-        glm::vec3 {rebootPosition.x, rebootPosition.y, 0.0f},
-        glm::vec2 {sPowerWidth * s, sPowerHeight * s});
-    addChild(mRebootButton.get());
+        std::shared_ptr<TextComponent> name {std::make_shared<TextComponent>(
+            entryName(entry), Font::get(FONT_SIZE_SMALL), sDimTextColor, ALIGN_CENTER,
+            ALIGN_CENTER)};
+        addChild(name.get());
+        mNames.push_back(name);
+    }
 }
 
 void GuiProfileChooser::showNotice()
 {
-    const float s {scale()};
-    const float width {mWidth * 0.9f};
-    mMessage->setPosition((mWidth - width) / 2.0f, 110.0f * s);
-    mMessage->setSize(width, 34.0f * s);
     mMessage->setColor(sErrorColor);
     mMessage->setText(noticeHeadline());
     mNoticeDetail->setText(noticeDetailText(mModel.notice().message));
@@ -171,9 +184,8 @@ std::string GuiProfileChooser::noticeHeadline() const
         }
         return headline;
     }
-    if (notice.kind == "switch-aborted") {
+    if (notice.kind == "switch-aborted")
         return _("THE PROFILE SWITCH WAS CANCELLED BECAUSE ANOTHER PROCESS IS STILL RUNNING");
-    }
     if (notice.kind == "switch-interrupted")
         return _("THE LAST PROFILE SWITCH WAS INTERRUPTED");
     if (notice.kind == "last-profile-unknown")
@@ -190,97 +202,72 @@ float GuiProfileChooser::scale() const
     return mHeight / 720.0f;
 }
 
-float GuiProfileChooser::tileSize() const
+float GuiProfileChooser::focusedSize() const
 {
-    return sTileSize * scale();
+    return sFocusedSize * scale();
 }
 
-float GuiProfileChooser::tileGap() const
+float GuiProfileChooser::sideSize() const
 {
-    return sGap * scale();
-}
-
-float GuiProfileChooser::nameHeight() const
-{
-    return sNameHeight * scale();
-}
-
-float GuiProfileChooser::gridTop() const
-{
-    return sGridTop * scale();
+    return sSideSize * scale();
 }
 
 glm::vec2 GuiProfileChooser::tilePosition(const int index) const
 {
-    const int column {index % ProfileChooser::Controller::COLUMNS};
-    const int row {index / ProfileChooser::Controller::COLUMNS};
-    const float size {tileSize()};
-    const float gap {tileGap()};
-    const float gridWidth {ProfileChooser::Controller::COLUMNS * size +
-                           (ProfileChooser::Controller::COLUMNS - 1) * gap};
-    return {(mWidth - gridWidth) / 2.0f + column * (size + gap),
-            gridTop() + row * (size + nameHeight() + gap)};
+    const int focus {mFocus};
+    const int distance {index - focus};
+    const float size {distance == 0 ? focusedSize() : sideSize()};
+    const float centerX {
+        mWidth / 2.0f +
+        (distance == 0 ? 0.0f :
+                         (distance > 0 ? sFocusedHalfGap + (distance - 1) * sSidePitch :
+                                         -sFocusedHalfGap + (distance + 1) * sSidePitch) *
+                             scale())};
+    const float top {(distance == 0 ? sFocusedTop : sSideTop) * scale()};
+    return {centerX - size / 2.0f, top};
 }
 
-glm::vec2 GuiProfileChooser::namePosition(const int index) const
+glm::vec2 GuiProfileChooser::labelPosition(const int index) const
 {
-    const glm::vec2 position {tilePosition(index)};
-    return {position.x, position.y + tileSize() + 4.0f * scale()};
-}
-
-glm::vec2 GuiProfileChooser::powerPosition(const bool reboot) const
-{
-    const float s {scale()};
-    const float total {2.0f * sPowerWidth * s + sPowerGap * s};
-    const float left {(mWidth - total) / 2.0f};
-    return {reboot ? left + sPowerWidth * s + sPowerGap * s : left, sPowerTop * s};
-}
-
-void GuiProfileChooser::buildTiles()
-{
-    const float size {tileSize()};
-    for (std::size_t index {0}; index < mModel.entries().size(); ++index) {
-        const ProfileChooser::Entry& entry {mModel.entries()[index]};
-        const int position {static_cast<int>(index)};
-
-        std::shared_ptr<ImageComponent> tile {std::make_shared<ImageComponent>()};
-        const glm::vec2 tilePosition {this->tilePosition(position)};
-        tile->setPosition(tilePosition.x, tilePosition.y);
-        tile->setResize(size, size);
-        tile->setImage(entry.avatarImagePath);
-        addChild(tile.get());
-        mTiles.push_back(tile);
-
-        std::shared_ptr<TextComponent> name {std::make_shared<TextComponent>(
-            entryName(entry), Font::get(FONT_SIZE_SMALL), sTextColor, ALIGN_CENTER,
-            ALIGN_CENTER, glm::ivec2 {0, 0},
-            glm::vec3 {namePosition(position).x, namePosition(position).y, 0.0f},
-            glm::vec2 {size, nameHeight()})};
-        addChild(name.get());
-        mNames.push_back(name);
-    }
+    const glm::vec2 tile {tilePosition(index)};
+    const bool focused {index == mFocus};
+    return {tile.x, (focused ? sNameFocusedTop : sNameSideTop) * scale()};
 }
 
 void GuiProfileChooser::refreshFocus()
 {
-    const bool powerFocused {
-        mController.powerFocus() != ProfileChooser::Controller::PowerAction::None};
-
+    const int focus {mFocus};
     for (std::size_t index {0}; index < mTiles.size(); ++index) {
-        const bool focused {!powerFocused && static_cast<int>(index) == mController.focus()};
-        mTiles[index]->setOpacity(focused ? 1.0f : 0.55f);
-        mNames[index]->setColor(focused ? sHighlightColor : sDimTextColor);
+        const int distance {static_cast<int>(index) - focus};
+        const bool visible {std::abs(distance) <= 2};
+        mTiles[index]->setVisible(visible);
+        mNames[index]->setVisible(visible);
+        if (!visible)
+            continue;
+        const bool isFocused {distance == 0};
+        const float size {isFocused ? focusedSize() : sideSize()};
+        mTiles[index]->setImage(mModel.entries()[index].avatarImagePath);
+        mTiles[index]->setResize(size, size);
+        const glm::vec2 tile {tilePosition(static_cast<int>(index))};
+        mTiles[index]->setPosition(tile.x, tile.y);
+        mTiles[index]->setOpacity(isFocused ? 1.0f : (std::abs(distance) == 1 ? 0.75f : 0.5f));
+
+        const glm::vec2 label {labelPosition(static_cast<int>(index))};
+        const float labelWidth {isFocused ? focusedSize() : sSidePitch * scale()};
+        mNames[index]->setText(entryName(mModel.entries()[index]));
+        mNames[index]->setColor(isFocused ? sTextColor : sDimTextColor);
+        mNames[index]->setPosition(
+            std::round(label.x + (labelWidth - mNames[index]->getSize().x) / 2.0f), label.y);
     }
 
-    if (mShutdownButton != nullptr) {
-        const bool focused {
-            mController.powerFocus() == ProfileChooser::Controller::PowerAction::Shutdown};
-        mShutdownButton->setColor(focused ? sHighlightColor : sDimTextColor);
-    }
-    if (mRebootButton != nullptr) {
-        const bool focused {
-            mController.powerFocus() == ProfileChooser::Controller::PowerAction::Reboot};
-        mRebootButton->setColor(focused ? sHighlightColor : sDimTextColor);
+    const bool admin {focus >= 0 && focus < static_cast<int>(mModel.entries().size()) &&
+                      mModel.entries()[focus].kind == ProfileChooser::Kind::Profile &&
+                      mModel.entries()[focus].role == "admin"};
+    mAdminBadge->setVisible(admin);
+    if (admin) {
+        mAdminBadge->setSize(180.0f * scale(), 26.0f * scale());
+        mAdminBadge->setPosition(std::round((mWidth - 180.0f * scale()) / 2.0f),
+                                 532.0f * scale());
     }
 }
 
@@ -291,13 +278,9 @@ void GuiProfileChooser::select(const int index)
 
     const ProfileChooser::Entry entry {mModel.entries()[index]};
     switch (entry.kind) {
-        case ProfileChooser::Kind::NewProfile: {
-            // The supervisor owns AllowSelfSignup: a refused create-user comes
-            // back as a notice, never as a local decision.
+        case ProfileChooser::Kind::NewProfile:
             mWindow->pushGui(new GuiOnboarding(GuiOnboarding::Purpose::Signup));
-            mController.releaseAfterFailure();
             return;
-        }
         case ProfileChooser::Kind::Guest: {
             SessionAction::Request request;
             request.kind = SessionAction::Kind::SelectGuest;
@@ -306,14 +289,12 @@ void GuiProfileChooser::select(const int index)
         }
         case ProfileChooser::Kind::Profile:
             if (entry.passcodeRequired) {
-                // Collect only: the supervisor verifies the digits. The chooser
-                // has no hash and never decides a login locally.
                 mWindow->pushGui(new GuiPasscodePrompt(
                     GuiPasscodePrompt::Mode::Collect,
                     [this, id = entry.id](const std::string& passcode) {
                         selectProfile(id, passcode);
                     },
-                    [this] { mController.releaseAfterFailure(); }, true));
+                    [this] {}, true));
                 return;
             }
             selectProfile(entry.id, "");
@@ -335,36 +316,20 @@ void GuiProfileChooser::publish(const SessionAction::Request& request)
 {
     std::string error;
     if (SessionAction::publish(request, error)) {
-        // The quit event is already queued; ignore everything until the loop ends.
         mSelectionSent = true;
-        mHint->setText(_("STARTING PROFILE"));
+        mMessage->setText(_("STARTING PROFILE"));
         return;
     }
-
-    // Nothing was written: stay on the chooser and let the user pick again.
-    mController.releaseAfterFailure();
     mWindow->pushGui(new GuiMsgBox(error));
 }
 
-void GuiProfileChooser::confirmPower(
-    const ProfileChooser::Controller::PowerAction action)
+void GuiProfileChooser::openSystemMenu()
 {
-    const bool shutdown {action == ProfileChooser::Controller::PowerAction::Shutdown};
-    mWindow->pushGui(new GuiMsgBox(
-        shutdown ? _("REALLY POWER OFF?") : _("REALLY REBOOT?"), _("YES"),
-        [this, shutdown] { executePowerAction(shutdown); }, _("NO"),
-        [this] { mController.releaseAfterFailure(); }, "", nullptr, "", nullptr,
-        [this] { mController.releaseAfterFailure(); }));
-}
-
-void GuiProfileChooser::executePowerAction(const bool shutdown)
-{
-    if (mSelectionSent)
-        return;
-    mSelectionSent = true;
-    mHint->setText(shutdown ? _("POWERING OFF SYSTEM") : _("REBOOTING SYSTEM"));
-    Utils::Platform::quitES(shutdown ? Utils::Platform::QuitMode::POWEROFF :
-                                       Utils::Platform::QuitMode::REBOOT);
+    // The chooser runs without a theme; use the same menu colours the settings
+    // screens use, with a dark selector so the white row text stays readable.
+    ViewController::getInstance()->setMenuColors();
+    mMenuColorSelector = 0x3E3E46FF;
+    mWindow->pushGui(new GuiChooserSystemMenu());
 }
 
 bool GuiProfileChooser::input(InputConfig* config, Input input)
@@ -372,34 +337,44 @@ bool GuiProfileChooser::input(InputConfig* config, Input input)
     if (input.value == 0)
         return false;
 
-    ProfileChooser::Controller::Action action;
-    if (config->isMappedTo("left", input))
-        action = ProfileChooser::Controller::Action::Left;
-    else if (config->isMappedTo("right", input))
-        action = ProfileChooser::Controller::Action::Right;
-    else if (config->isMappedTo("up", input))
-        action = ProfileChooser::Controller::Action::Up;
-    else if (config->isMappedTo("down", input))
-        action = ProfileChooser::Controller::Action::Down;
-    else if (config->isMappedTo("a", input))
-        action = ProfileChooser::Controller::Action::Accept;
-    else if (config->isMappedTo("b", input))
-        action = ProfileChooser::Controller::Action::Cancel;
-    else if (config->isMappedTo("start", input))
-        action = ProfileChooser::Controller::Action::Start;
-    else if (config->isMappedTo("select", input) || config->isMappedTo("back", input))
-        action = ProfileChooser::Controller::Action::Select;
-    else
-        return false;
+    if (config->isMappedTo("start", input)) {
+        openSystemMenu();
+        return true;
+    }
+    if (config->isMappedLike("left", input)) {
+        if (mFocus > 0) {
+            --mFocus;
+            refreshFocus();
+        }
+        return true;
+    }
+    if (config->isMappedLike("right", input)) {
+        if (mFocus + 1 < static_cast<int>(mTiles.size())) {
+            ++mFocus;
+            refreshFocus();
+        }
+        return true;
+    }
+    if (config->isMappedTo("a", input)) {
+        select(mFocus);
+        return true;
+    }
+    return false;
+}
 
-    const ProfileChooser::Controller::Result result {mController.handle(action)};
-    if (result.handled)
-        refreshFocus();
-    if (result.activatedPower != ProfileChooser::Controller::PowerAction::None)
-        confirmPower(result.activatedPower);
-    if (result.activated >= 0)
-        select(result.activated);
-    return true;
+void GuiProfileChooser::update(const int deltaTime)
+{
+    mTestClock = std::getenv("ES_DE_UI_TEST_SCRIPT") != nullptr;
+    mClockAccumulator += deltaTime;
+    if (mClockAccumulator >= 500) {
+        mClockAccumulator = 0;
+        if (!mTestClock)
+            mClock->setText(Utils::Time::timeToString(Utils::Time::now(), "%H:%M"));
+        const SystemStatus::Status status {SystemStatus::getInstance().getStatus(false)};
+        mWifi.setVisible(status.hasWifi);
+        mBluetooth.setVisible(status.hasBluetooth);
+    }
+    GuiComponent::update(deltaTime);
 }
 
 std::vector<HelpPrompt> GuiProfileChooser::getHelpPrompts()
@@ -407,27 +382,15 @@ std::vector<HelpPrompt> GuiProfileChooser::getHelpPrompts()
     std::vector<HelpPrompt> prompts;
     if (!mModel.isUsable())
         return prompts;
-    // No back prompt: the chooser must always end with a selection.
-    prompts.emplace_back("a", _("select"));
+    prompts.emplace_back("left/right", _("Navigate"));
+    prompts.emplace_back("a", _("Select"));
+    prompts.emplace_back("start", _("System menu"));
     return prompts;
 }
 
 std::string GuiProfileChooser::sceneState() const
 {
-    std::string focus;
-    switch (mController.powerFocus()) {
-        case ProfileChooser::Controller::PowerAction::Shutdown:
-            focus = "shutdown";
-            break;
-        case ProfileChooser::Controller::PowerAction::Reboot:
-            focus = "reboot";
-            break;
-        case ProfileChooser::Controller::PowerAction::None:
-            focus = std::to_string(mController.focus());
-            break;
-    }
-
-    std::string state {"chooser focus=" + focus + " entries="};
+    std::string state {"chooser focus=" + std::to_string(mFocus) + " entries="};
     for (std::size_t index {0}; index < mModel.entries().size(); ++index) {
         if (index > 0)
             state += "|";
@@ -436,85 +399,82 @@ std::string GuiProfileChooser::sceneState() const
     return state;
 }
 
+void GuiProfileChooser::drawTile(const glm::mat4& trans, const int index)
+{
+    Renderer* renderer {Renderer::getInstance()};
+    const bool focused {index == mFocus};
+    const float size {focused ? focusedSize() : sideSize()};
+    const glm::vec2 position {tilePosition(index)};
+    const float radius {(focused ? 14.0f : 8.0f) * scale()};
+    const float border {std::max(1.0f, 1.0f * scale())};
+
+    renderer->setMatrix(trans);
+    CardDraw::rounded(renderer, position.x, position.y, size, size, radius, border,
+                      focused ? sTileFocusedFill : sTileColor, sBorderColor);
+
+    if (mModel.entries()[index].kind == ProfileChooser::Kind::NewProfile) {
+        // A drawn plus, no extra asset.
+        const float arm {(focused ? size : size * 0.8f) * 0.18f};
+        const float bar {std::max(2.0f, 2.0f * scale())};
+        renderer->drawRect(position.x + size / 2.0f - arm, position.y + size / 2.0f - bar / 2.0f,
+                           arm * 2.0f, bar, sTextColor, sTextColor);
+        renderer->drawRect(position.x + size / 2.0f - bar / 2.0f, position.y + size / 2.0f - arm,
+                           bar, arm * 2.0f, sTextColor, sTextColor);
+    }
+}
+
 void GuiProfileChooser::render(const glm::mat4& parentTrans)
 {
     Renderer* renderer {Renderer::getInstance()};
     const glm::mat4 trans {parentTrans * getTransform()};
-    const float border {std::max(1.0f, std::round(3.0f * scale()))};
-
     renderer->setMatrix(trans);
-    renderer->drawRect(0.0f, 0.0f, mWidth, mHeight, sBackgroundColor, sBackgroundColor);
+    renderer->drawRect(0.0f, 0.0f, mWidth, mHeight, sCanvasColor, sCanvasColor);
 
     if (!mModel.isUsable()) {
-        // The catalog is broken, but the power buttons remain usable.
-        if (mPowerActionsEnabled) {
-            const glm::vec2 shutdownPosition {powerPosition(false)};
-            const glm::vec2 rebootPosition {powerPosition(true)};
-            const float s {scale()};
-            renderer->drawRect(shutdownPosition.x, shutdownPosition.y, sPowerWidth * s,
-                               sPowerHeight * s, sPowerColor, sPowerColor);
-            renderer->drawRect(rebootPosition.x, rebootPosition.y, sPowerWidth * s,
-                               sPowerHeight * s, sPowerColor, sPowerColor);
-        }
         GuiComponent::render(trans);
         return;
     }
 
-    // Tiles in catalog order, four per row.
-    const float size {tileSize()};
+    // Signature framing lines around the side tiles.
+    const float line {std::max(1.0f, 1.0f * scale())};
+    renderer->drawRect(0.0f, sLineTop * scale(), sLineGapLeft * scale(), line, sFrameLineColor,
+                       sFrameLineColor);
+    renderer->drawRect(sLineGapRight * scale(), sLineTop * scale(),
+                       mWidth - sLineGapRight * scale(), line, sFrameLineColor,
+                       sFrameLineColor);
+    renderer->drawRect(0.0f, sLineBottom * scale(), sLineGapLeft * scale(), line,
+                       sFrameLineColor, sFrameLineColor);
+    renderer->drawRect(sLineGapRight * scale(), sLineBottom * scale(),
+                       mWidth - sLineGapRight * scale(), line, sFrameLineColor,
+                       sFrameLineColor);
+
     for (std::size_t index {0}; index < mTiles.size(); ++index) {
-        const glm::vec2 position {tilePosition(static_cast<int>(index))};
-        renderer->drawRect(position.x, position.y, size, size, sTileColor, sTileColor);
+        if (std::abs(static_cast<int>(index) - mFocus) > 2)
+            continue;
+        drawTile(trans, static_cast<int>(index));
     }
 
-    // Power buttons: the backdrop belongs below the label, so it is drawn before the children.
-    const float s {scale()};
-    if (mPowerActionsEnabled) {
-        const glm::vec2 shutdownPosition {powerPosition(false)};
-        const glm::vec2 rebootPosition {powerPosition(true)};
-        renderer->drawRect(shutdownPosition.x, shutdownPosition.y, sPowerWidth * s,
-                           sPowerHeight * s, sPowerColor, sPowerColor);
-        renderer->drawRect(rebootPosition.x, rebootPosition.y, sPowerWidth * s,
-                           sPowerHeight * s, sPowerColor, sPowerColor);
-        if (mController.powerFocus() == ProfileChooser::Controller::PowerAction::Shutdown) {
-            renderer->drawRect(shutdownPosition.x, shutdownPosition.y, sPowerWidth * s, border,
-                               sHighlightColor, sHighlightColor);
-            renderer->drawRect(shutdownPosition.x, shutdownPosition.y + sPowerHeight * s - border,
-                               sPowerWidth * s, border, sHighlightColor, sHighlightColor);
-            renderer->drawRect(shutdownPosition.x, shutdownPosition.y, border,
-                               sPowerHeight * s, sHighlightColor, sHighlightColor);
-            renderer->drawRect(shutdownPosition.x + sPowerWidth * s - border,
-                               shutdownPosition.y, border, sPowerHeight * s, sHighlightColor,
-                               sHighlightColor);
-        }
-        if (mController.powerFocus() == ProfileChooser::Controller::PowerAction::Reboot) {
-            renderer->drawRect(rebootPosition.x, rebootPosition.y, sPowerWidth * s, border,
-                               sHighlightColor, sHighlightColor);
-            renderer->drawRect(rebootPosition.x, rebootPosition.y + sPowerHeight * s - border,
-                               sPowerWidth * s, border, sHighlightColor, sHighlightColor);
-            renderer->drawRect(rebootPosition.x, rebootPosition.y, border, sPowerHeight * s,
-                               sHighlightColor, sHighlightColor);
-            renderer->drawRect(rebootPosition.x + sPowerWidth * s - border, rebootPosition.y,
-                               border, sPowerHeight * s, sHighlightColor, sHighlightColor);
-        }
+    // Admin pill under the focused label.
+    if (mAdminBadge->isVisible()) {
+        const std::string badge {mAdminBadge->getValue()};
+        const float width {mAdminBadge->getSize().x};
+        const float height {mAdminBadge->getSize().y};
+        const float x {(mWidth - width) / 2.0f};
+        const float y {mAdminBadge->getPosition().y};
+        renderer->setMatrix(trans);
+        renderer->drawRect(x, y, width, line, sBorderColor, sBorderColor);
+        renderer->drawRect(x, y + height - line, width, line, sBorderColor, sBorderColor);
+        renderer->drawRect(x, y, line, height, sBorderColor, sBorderColor);
+        renderer->drawRect(x + width - line, y, line, height, sBorderColor, sBorderColor);
+        (void)badge;
     }
 
     GuiComponent::render(trans);
 
-    // Focus border around the avatar and its name.
-    const int focus {mController.focus()};
-    if (focus >= 0 &&
-        mController.powerFocus() == ProfileChooser::Controller::PowerAction::None) {
-        const glm::vec2 position {tilePosition(focus)};
-        const float height {size + nameHeight() + 8.0f * scale()};
-        renderer->setMatrix(trans);
-        renderer->drawRect(position.x - border, position.y - border, size + 2.0f * border, border,
-                           sHighlightColor, sHighlightColor);
-        renderer->drawRect(position.x - border, position.y + height, size + 2.0f * border, border,
-                           sHighlightColor, sHighlightColor);
-        renderer->drawRect(position.x - border, position.y, border, height, sHighlightColor,
-                           sHighlightColor);
-        renderer->drawRect(position.x + size, position.y, border, height, sHighlightColor,
-                           sHighlightColor);
-    }
+    // The native help bar is drawn by the window before the top GUI, so a
+    // full-screen canvas must draw it again on top of the solid black strip.
+    renderer->setMatrix(trans);
+    renderer->drawRect(0.0f, mHeight - 44.0f * scale(), mWidth, 44.0f * scale(), 0x000000FF,
+                       0x000000FF);
+    Window::getInstance()->renderHelpPromptsEarly();
 }

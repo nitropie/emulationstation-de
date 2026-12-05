@@ -1,7 +1,7 @@
 # Self-signup with an optional passcode. The passcode is stored, but the new
 # user's login and kiosk flags stay false and it enters directly.
-wait-text "SELECT PROFILE" 300
-assert-text "chooser focus=0 entries=David|Second|GUEST|NEW PROFILE"
+wait-text "chooser focus=0" 300
+assert-text "chooser focus=0 entries=David|Second|Guest|New Profile"
 key right down
 key right up
 key right down
@@ -12,9 +12,6 @@ wait-text "chooser focus=3" 60
 capture chooser-signup
 key return down
 key return up
-wait-text "onboarding purpose=signup step=welcome" 120
-key return down
-key return up
 wait-text "step=name" 120
 key return down
 key return up
@@ -23,7 +20,7 @@ text "Robin"
 wait-frames 3
 key return down
 key return up
-wait-text "step=avatar" 120
+wait-text "CHOOSE AN AVATAR" 120
 key return down
 key return up
 wait-text "PROTECT YOUR PROFILE?" 120

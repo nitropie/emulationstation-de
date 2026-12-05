@@ -250,6 +250,37 @@ namespace ProfileChooser
             model.mEntries.emplace_back(std::move(item));
         }
 
+        // The most recently used permanent profile leads the carousel: the
+        // supervisor updates last-profile.json on a normal logout, while the
+        // catalog default only follows a committed selection. Prefer the
+        // last-profile entry, fall back to the catalog default, and keep the
+        // remaining permanent profiles in catalog order. A future last_used_at
+        // ordering in the catalog becomes the full LRU with no change here.
+        std::string lastId;
+        std::string lastError;
+        const std::string lastPath {sessionRoot + "/last-profile.json"};
+        const bool haveLast {!sessionRoot.empty() &&
+                             readLastProfile(files, lastPath, lastId, lastError)};
+        const bool lastInCatalog {
+            haveLast &&
+            std::any_of(model.mEntries.cbegin(), model.mEntries.cend(),
+                        [&lastId](const Entry& entry) {
+                            return entry.kind == Kind::Profile && entry.id == lastId;
+                        })};
+        if (haveLast && !lastInCatalog)
+            sink("last-profile names a profile outside the catalog: ignored");
+        else if (!sessionRoot.empty() && !haveLast && lastError != "the file does not exist")
+            sink("last-profile ignored: " + lastError);
+
+        const std::string leaderId {lastInCatalog ? lastId : catalog.defaultProfile};
+        const auto leaderEntry {
+            std::find_if(model.mEntries.begin(), model.mEntries.end(),
+                         [&leaderId](const Entry& entry) {
+                             return entry.kind == Kind::Profile && entry.id == leaderId;
+                         })};
+        if (leaderEntry != model.mEntries.end() && leaderEntry != model.mEntries.begin())
+            std::rotate(model.mEntries.begin(), leaderEntry, std::next(leaderEntry));
+
         // The ephemeral Guest and the self-signup wizard are chooser entries only
         // when the supervisor's device settings allow them. They carry no
         // metadata file and no profile id.
@@ -257,7 +288,7 @@ namespace ProfileChooser
             Entry guest;
             guest.kind = Kind::Guest;
             guest.resolved = true;
-            guest.displayName = "GUEST";
+            guest.displayName = "Guest";
             guest.displayedAvatarId = manifestDefault;
             guest.avatarImagePath =
                 manifest.has_value() ? manifest->pathFor(manifest->displayFor(manifestDefault))
@@ -268,7 +299,7 @@ namespace ProfileChooser
             Entry signup;
             signup.kind = Kind::NewProfile;
             signup.resolved = true;
-            signup.displayName = "NEW PROFILE";
+            signup.displayName = "New Profile";
             signup.displayedAvatarId = manifestDefault;
             signup.avatarImagePath =
                 manifest.has_value() ? manifest->pathFor(manifest->displayFor(manifestDefault))
@@ -292,33 +323,10 @@ namespace ProfileChooser
             sink(message);
         }
 
-        const std::size_t defaultIndex {
-            static_cast<std::size_t>(std::distance(
-                catalog.profiles.cbegin(),
-                std::find_if(catalog.profiles.cbegin(), catalog.profiles.cend(),
-                             [&catalog](const ProfileSession::CatalogEntry& entry) {
-                                 return entry.id == catalog.defaultProfile;
-                             })))};
-
-        // Highlight the valid last-profile entry, otherwise the catalog default.
-        model.mHighlight = static_cast<int>(defaultIndex);
-        std::string lastId;
-        std::string lastError;
-        const std::string lastPath {sessionRoot + "/last-profile.json"};
-        if (!sessionRoot.empty() && readLastProfile(files, lastPath, lastId, lastError)) {
-            const int lastIndex {catalogIndex(catalog, lastId)};
-            if (lastIndex >= 0) {
-                model.mHighlight = lastIndex;
-                model.mEntries[static_cast<std::size_t>(lastIndex)].isLast = true;
-            }
-            else {
-                sink("last-profile names a profile outside the catalog: ignored");
-            }
-        }
-        else if (!sessionRoot.empty() && lastError != "the file does not exist") {
-            // An absent file is a cold boot, not a problem worth logging.
-            sink("last-profile ignored: " + lastError);
-        }
+        // The carousel starts on the leading (most recently used) profile.
+        model.mHighlight = model.mEntries.empty() ? -1 : 0;
+        if (!model.mEntries.empty() && model.mEntries.front().kind == Kind::Profile)
+            model.mEntries.front().isLast = true;
 
         if (!noticePath.empty()) {
             std::string noticeError;

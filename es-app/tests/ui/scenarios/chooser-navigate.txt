@@ -1,14 +1,12 @@
-# Keyboard navigation on a single row of three entries: left/right clamp at the edges and the
-# vertical directions are inert. The last committed profile (Dolly) is the initial focus.
-wait-text "SELECT PROFILE" 300
-wait-text "chooser focus=1 entries=David|Dolly|Unresolved profile" 300
+# Keyboard navigation on the carousel: left/right clamp at the ends, vertical
+# directions are inert (there is no power row; power lives in the START menu).
+wait-text "chooser focus=0" 300
+wait-text "chooser focus=0 entries=David|Dolly|Unresolved profile" 300
 capture start
 
 key left down
 key left up
 wait-text "chooser focus=0 entries=David|Dolly|Unresolved profile" 60
-
-# Clamp: left from the first entry does not wrap to the last one.
 key left down
 key left up
 wait-frames 3
@@ -20,27 +18,19 @@ wait-text "chooser focus=1 entries=David|Dolly|Unresolved profile" 60
 key right down
 key right up
 wait-text "chooser focus=2 entries=David|Dolly|Unresolved profile" 60
-
-# Clamp: right from the last entry does not wrap to the first one.
 key right down
 key right up
 wait-frames 3
 assert-text "chooser focus=2 entries=David|Dolly|Unresolved profile"
 
-# One row: Up does nothing, Down reaches the power row and Up returns to the tile.
 key up down
 key up up
 wait-frames 3
 assert-text "chooser focus=2 entries=David|Dolly|Unresolved profile"
 key down down
 key down up
-wait-text "chooser focus=reboot entries=David|Dolly|Unresolved profile" 60
-key left down
-key left up
-wait-text "chooser focus=shutdown entries=David|Dolly|Unresolved profile" 60
-key up down
-key up up
-wait-text "chooser focus=2 entries=David|Dolly|Unresolved profile" 60
+wait-frames 3
+assert-text "chooser focus=2 entries=David|Dolly|Unresolved profile"
 
 capture end
 quit

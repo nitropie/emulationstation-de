@@ -1,5 +1,5 @@
 # Cold boot: accept David. His start is killed after the favourite below has been written.
-wait-text "SELECT PROFILE" 300
+wait-text "chooser focus=0" 300
 wait-text "chooser focus=0 entries=David|Second" 300
 capture chooser
 key return down

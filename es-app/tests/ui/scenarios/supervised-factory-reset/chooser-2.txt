@@ -1,4 +1,4 @@
-wait-text "WELCOME" 300
-assert-text "onboarding purpose=onboarding step=welcome"
+wait-text "welcome focus=0" 300
+assert-text "Welcome"
 capture factory-onboarding
 quit

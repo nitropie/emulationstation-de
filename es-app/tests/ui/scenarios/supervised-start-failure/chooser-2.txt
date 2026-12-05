@@ -1,6 +1,6 @@
 # The supervisor returned to the chooser after the logout; the last committed profile is still
 # David, so he is highlighted. Move to Second and accept it.
-wait-text "SELECT PROFILE" 300
+wait-text "chooser focus=0" 300
 wait-text "chooser focus=0 entries=David|Second" 300
 capture chooser-after-logout
 key right down

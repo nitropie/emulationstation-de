@@ -3,26 +3,22 @@
 //  ES-DE Frontend
 //  GuiOnboarding.h
 //
-//  The first-boot wizard and the chooser's self-signup. Both walk the same
-//  welcome, name and avatar steps and submit `nitropie.session-request`:
-//  create-admin from onboarding (a mandatory six-digit passcode) and create-user
-//  from the chooser (an optional passcode chosen in the PROTECT YOUR PROFILE?
-//  dialog). The passcode itself is collected by the unified GuiPasscodePrompt;
-//  the supervisor owns validation, hashing and the new profile.
+//  The first-boot and chooser self-signup wizard. Uses the native menu dialog
+//  for the name step, then opens the shared avatar picker and the unified
+//  passcode flow before submitting `nitropie.session-request`.
 //
 
 #ifndef ES_APP_GUIS_GUI_ONBOARDING_H
 #define ES_APP_GUIS_GUI_ONBOARDING_H
 
-#include "GuiComponent.h"
-#include "components/ImageComponent.h"
-#include "components/TextComponent.h"
+#include "guis/GuiSettings.h"
 
 #include <memory>
 #include <string>
-#include <vector>
 
-class GuiOnboarding : public GuiComponent
+class TextComponent;
+
+class GuiOnboarding : public GuiSettings
 {
 public:
     enum class Purpose {
@@ -34,72 +30,22 @@ public:
 
     explicit GuiOnboarding(Purpose purpose);
 
-    void render(const glm::mat4& parentTrans) override;
-    bool input(InputConfig* config, Input input) override;
-    std::vector<HelpPrompt> getHelpPrompts() override;
-
-    // The step and focus state as one line, for the native UI test driver.
     std::string sceneState() const;
 
 private:
-    enum class Step { Welcome, Name, Avatar };
-
-    void loadManifest();
-    void buildTiles();
-    void layoutRows();
-    void refresh();
     void openNameEditor();
     void applyName(const std::string& value);
-    void advance();
-    void back();
-    void activateWelcome();
     void openAvatarPicker();
     void openPasscodeStep();
     void openPasscodePrompt();
     void publish(const std::string& passcode);
-    void confirmPower(bool shutdown);
-    void executePowerAction(bool shutdown);
-    void setMessage(const std::string& text);
-    int welcomeItemCount() const;
-    int avatarCount() const;
-    float scale() const;
-    float tileSize() const;
-    float tileGap() const;
-    glm::vec2 tilePosition(int index) const;
-    float welcomeItemTop(int index) const;
-    std::string avatarId() const;
+    void refreshNameRow();
 
     Purpose mPurpose {Purpose::Onboarding};
-    Step mStep {Step::Welcome};
-    bool mPowerActionsEnabled {false};
     bool mSubmitted {false};
     std::string mName;
     std::string mSelectedAvatar;
-    int mWelcomeFocus {0};
-    int mAvatarFocus {0};
-    std::string mManifestError;
-
-    // Manifest data, resolved from NITROPIE_AVATAR_MANIFEST or the baked-in resources.
-    std::string mManifestDirectory;
-    std::string mManifestDefault;
-    std::vector<std::string> mAvatarIds;
-    std::vector<std::string> mAvatarFiles;
-    std::vector<std::string> mAvatarLabels;
-
-    float mWidth {1280.0f};
-    float mHeight {720.0f};
-
-    std::shared_ptr<TextComponent> mTitle;
-    std::shared_ptr<TextComponent> mBody;
-    std::shared_ptr<TextComponent> mNameRow;
-    std::shared_ptr<TextComponent> mAvatarLabel;
-    std::shared_ptr<TextComponent> mAvatarName;
-    std::shared_ptr<TextComponent> mMessage;
-    std::shared_ptr<TextComponent> mHint;
-    std::shared_ptr<TextComponent> mWelcomeStart;
-    std::shared_ptr<TextComponent> mWelcomeShutdown;
-    std::shared_ptr<TextComponent> mWelcomeReboot;
-    std::vector<std::shared_ptr<ImageComponent>> mTiles;
+    std::shared_ptr<TextComponent> mNameValue;
 };
 
 #endif // ES_APP_GUIS_GUI_ONBOARDING_H

@@ -37,7 +37,7 @@ public:
 
 private:
     void buildTiles();
-    void refreshFocus();
+    void updateCarouselLayout();
     void showNotice();
     void openSystemMenu();
     std::string noticeHeadline() const;
@@ -47,12 +47,14 @@ private:
     float scale() const;
     float focusedSize() const;
     float sideSize() const;
+    float tileSizeFor(int index) const;
     glm::vec2 tilePosition(int index) const;
     glm::vec2 labelPosition(int index) const;
     void drawTile(const glm::mat4& trans, int index);
 
     ProfileChooser::Model mModel;
     int mFocus {0};
+    float mAnimatedFocus {0.0f};
     bool mSelectionSent {false};
     float mWidth {1280.0f};
     float mHeight {720.0f};

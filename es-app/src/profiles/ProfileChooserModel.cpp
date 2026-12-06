@@ -274,10 +274,19 @@ namespace ProfileChooser
             guest.kind = Kind::Guest;
             guest.resolved = true;
             guest.displayName = "Guest";
-            guest.displayedAvatarId = manifestDefault;
-            guest.avatarImagePath =
-                manifest.has_value() ? manifest->pathFor(manifest->displayFor(manifestDefault))
-                                     : "";
+            if (manifest.has_value()) {
+                if (const ProfileAvatars::AvatarEntry* entry = manifest->find("trenchcoat")) {
+                    guest.displayedAvatarId = entry->id;
+                    guest.avatarImagePath = manifest->pathFor(*entry);
+                }
+                else {
+                    guest.displayedAvatarId = manifestDefault;
+                    guest.avatarImagePath = manifest->pathFor(manifest->displayFor(manifestDefault));
+                }
+            }
+            else {
+                guest.displayedAvatarId = manifestDefault;
+            }
             model.mEntries.emplace_back(std::move(guest));
         }
         if (catalog.allowSelfSignup) {
@@ -285,10 +294,6 @@ namespace ProfileChooser
             signup.kind = Kind::NewProfile;
             signup.resolved = true;
             signup.displayName = "New Profile";
-            signup.displayedAvatarId = manifestDefault;
-            signup.avatarImagePath =
-                manifest.has_value() ? manifest->pathFor(manifest->displayFor(manifestDefault))
-                                     : "";
             model.mEntries.emplace_back(std::move(signup));
         }
 

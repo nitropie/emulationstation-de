@@ -10,241 +10,53 @@
 
 #include "Settings.h"
 #include "Window.h"
+#include "components/TextComponent.h"
 #include "guis/GuiAvatarPicker.h"
 #include "guis/GuiMsgBox.h"
 #include "guis/GuiPasscodePrompt.h"
-#include "guis/GuiSignupPasscodeChoice.h"
 #include "guis/GuiTextEditKeyboardPopup.h"
 #include "guis/GuiTextEditPopup.h"
 #include "profiles/AvatarManifest.h"
 #include "profiles/ProfileStateFile.h"
 #include "profiles/SessionAction.h"
-#include "renderers/Renderer.h"
 #include "utils/LocalizationUtil.h"
-#include "utils/PlatformUtil.h"
 #include "utils/StringUtil.h"
 
-#include <algorithm>
-#include <cmath>
 #include <cstdlib>
-#include <utility>
 
 namespace
 {
-    constexpr int sColumns {4};
-    constexpr float sTileSize {76.0f};
-    constexpr float sTileGap {14.0f};
-    constexpr float sGridTop {160.0f};
-    constexpr float sWelcomeTop {300.0f};
-    constexpr float sWelcomeStep {64.0f};
-    constexpr float sWelcomeWidth {420.0f};
-    constexpr float sWelcomeHeight {48.0f};
-    constexpr unsigned int sBackgroundColor {0x14141EFF};
-    constexpr unsigned int sTileColor {0x2A2A38FF};
-    constexpr unsigned int sRowColor {0x22222EFF};
-    constexpr unsigned int sHighlightColor {0xF2C14EFF};
-    constexpr unsigned int sTextColor {0xF5F5F5FF};
-    constexpr unsigned int sDimTextColor {0x9A9AA8FF};
-    constexpr unsigned int sErrorColor {0xFF8A80FF};
-    constexpr unsigned int sHintColor {0x8A8A92FF};
-
     const char* envOrEmpty(const char* name)
     {
         const char* value {std::getenv(name)};
         return value != nullptr ? value : "";
     }
-
-    // A four-sided border around a focus row or tile.
-    void drawFocusBorder(Renderer* renderer,
-                         const glm::mat4& trans,
-                         const float x,
-                         const float y,
-                         const float width,
-                         const float height,
-                         const unsigned int color,
-                         const float border)
-    {
-        renderer->setMatrix(trans);
-        renderer->drawRect(x, y, width, border, color, color);
-        renderer->drawRect(x, y + height - border, width, border, color, color);
-        renderer->drawRect(x, y, border, height, color, color);
-        renderer->drawRect(x + width - border, y, border, height, color, color);
-    }
-
 } // namespace
 
 GuiOnboarding::GuiOnboarding(const Purpose purpose)
-    : mPurpose {purpose}
-    , mWidth {Renderer::getInstance()->getScreenWidth()}
-    , mHeight {Renderer::getInstance()->getScreenHeight()}
+    : GuiSettings(_("YOUR NAME"))
+    , mPurpose {purpose}
 {
-    setPosition(0.0f, 0.0f);
-    setSize(mWidth, mHeight);
+    ComponentListRow row;
+    row.makeAcceptInputHandler([this] { openNameEditor(); });
+    auto label = std::make_shared<TextComponent>(_("NAME"), Font::get(FONT_SIZE_MEDIUM),
+                                                 mMenuColorPrimary);
+    label->setSelectable(true);
+    row.addElement(label, true);
+    mNameValue = std::make_shared<TextComponent>("-  ", Font::get(FONT_SIZE_MEDIUM),
+                                                 mMenuColorSecondary);
+    row.addElement(mNameValue, false);
+    row.addElement(getMenu().makeArrow(), false);
+    addRow(row);
 
-    // The welcome screen offers the same always-available power actions as the
-    // chooser. They are pointless where ES-DE cannot reboot or power off.
-#if !defined(__APPLE__) && !defined(__ANDROID__)
-    mPowerActionsEnabled = true;
-#endif
-
-    loadManifest();
-    mSelectedAvatar = mManifestDefault;
-
-    mTitle = std::make_shared<TextComponent>(
-        "", Font::get(FONT_SIZE_LARGE), sTextColor, ALIGN_CENTER, ALIGN_CENTER,
-        glm::ivec2 {0, 0}, glm::vec3 {0.0f, 48.0f * scale(), 0.0f},
-        glm::vec2 {mWidth, 56.0f * scale()});
-    mBody = std::make_shared<TextComponent>(
-        "", Font::get(FONT_SIZE_MEDIUM), sDimTextColor, ALIGN_CENTER, ALIGN_CENTER,
-        glm::ivec2 {0, 0}, glm::vec3 {mWidth * 0.1f, 140.0f * scale(), 0.0f},
-        glm::vec2 {mWidth * 0.8f, 92.0f * scale()});
-    mNameRow = std::make_shared<TextComponent>(
-        "", Font::get(FONT_SIZE_MEDIUM), sTextColor, ALIGN_CENTER, ALIGN_CENTER,
-        glm::ivec2 {0, 0}, glm::vec3 {0.0f, 300.0f * scale(), 0.0f},
-        glm::vec2 {std::min(600.0f * scale(), mWidth * 0.85f), 48.0f * scale()});
-    mAvatarLabel = std::make_shared<TextComponent>(
-        "", Font::get(FONT_SIZE_MEDIUM), sTextColor, ALIGN_CENTER, ALIGN_CENTER,
-        glm::ivec2 {0, 0}, glm::vec3 {0.0f, 110.0f * scale(), 0.0f},
-        glm::vec2 {mWidth, 32.0f * scale()});
-    mAvatarName = std::make_shared<TextComponent>(
-        "", Font::get(FONT_SIZE_SMALL), sDimTextColor, ALIGN_CENTER, ALIGN_CENTER,
-        glm::ivec2 {0, 0}, glm::vec3 {0.0f, 500.0f * scale(), 0.0f},
-        glm::vec2 {mWidth, 24.0f * scale()});
-    mMessage = std::make_shared<TextComponent>(
-        "", Font::get(FONT_SIZE_MEDIUM), sErrorColor, ALIGN_CENTER, ALIGN_CENTER,
-        glm::ivec2 {0, 0}, glm::vec3 {0.0f, 560.0f * scale(), 0.0f},
-        glm::vec2 {mWidth, 40.0f * scale()});
-    mHint = std::make_shared<TextComponent>(
-        "", Font::get(FONT_SIZE_SMALL), sHintColor, ALIGN_CENTER, ALIGN_CENTER,
-        glm::ivec2 {0, 0}, glm::vec3 {0.0f, 668.0f * scale(), 0.0f},
-        glm::vec2 {mWidth, 28.0f * scale()});
-
-    mWelcomeStart = std::make_shared<TextComponent>(
-        _("START"), Font::get(FONT_SIZE_MEDIUM), sTextColor, ALIGN_CENTER, ALIGN_CENTER);
-    mWelcomeShutdown = std::make_shared<TextComponent>(
-        _("SHUTDOWN SYSTEM"), Font::get(FONT_SIZE_MEDIUM), sTextColor, ALIGN_CENTER,
-        ALIGN_CENTER);
-    mWelcomeReboot = std::make_shared<TextComponent>(
-        _("REBOOT SYSTEM"), Font::get(FONT_SIZE_MEDIUM), sTextColor, ALIGN_CENTER,
-        ALIGN_CENTER);
-
-    for (const std::shared_ptr<TextComponent>& row :
-         {mTitle, mBody, mNameRow, mAvatarLabel, mAvatarName, mMessage, mHint, mWelcomeStart,
-          mWelcomeShutdown, mWelcomeReboot}) {
-        addChild(row.get());
-    }
-
-    buildTiles();
-    layoutRows();
-    refresh();
-
-    // The New Profile flow starts at Name: Welcome is a separate zero-profile
-    // screen, and + New Profile never shows it.
-    mStep = Step::Name;
-    refresh();
+    centerMenu(560.0f);
 }
 
-void GuiOnboarding::loadManifest()
+void GuiOnboarding::refreshNameRow()
 {
-    const std::string path {
-        ProfileAvatars::resolveManifestPath(envOrEmpty("NITROPIE_AVATAR_MANIFEST"))};
-    if (path.empty()) {
-        mManifestError = "no avatar manifest is available";
-        return;
-    }
-    std::string error;
-    const std::optional<ProfileAvatars::Manifest> manifest {ProfileAvatars::Manifest::load(
-        path, ProfileState::systemFileOperations(), error)};
-    if (!manifest.has_value()) {
-        mManifestError = error;
-        return;
-    }
-    mManifestDirectory = manifest->directory();
-    mManifestDefault = manifest->defaultId();
-    for (const ProfileAvatars::AvatarEntry& entry : manifest->avatars()) {
-        mAvatarIds.push_back(entry.id);
-        mAvatarFiles.push_back(manifest->pathFor(entry));
-        mAvatarLabels.push_back(entry.label);
-    }
-}
-
-void GuiOnboarding::buildTiles()
-{
-    const float size {tileSize()};
-    for (std::size_t index {0}; index < mAvatarFiles.size(); ++index) {
-        std::shared_ptr<ImageComponent> tile {std::make_shared<ImageComponent>()};
-        const glm::vec2 position {tilePosition(static_cast<int>(index))};
-        tile->setPosition(position.x, position.y);
-        tile->setResize(size, size);
-        tile->setImage(mAvatarFiles[index]);
-        addChild(tile.get());
-        mTiles.push_back(tile);
-    }
-}
-
-void GuiOnboarding::layoutRows()
-{
-    const float s {scale()};
-    mWelcomeStart->setPosition((mWidth - sWelcomeWidth * s) / 2.0f, welcomeItemTop(0));
-    mWelcomeStart->setSize(sWelcomeWidth * s, sWelcomeHeight * s);
-    if (mPowerActionsEnabled) {
-        mWelcomeShutdown->setPosition((mWidth - sWelcomeWidth * s) / 2.0f, welcomeItemTop(1));
-        mWelcomeShutdown->setSize(sWelcomeWidth * s, sWelcomeHeight * s);
-        mWelcomeReboot->setPosition((mWidth - sWelcomeWidth * s) / 2.0f, welcomeItemTop(2));
-        mWelcomeReboot->setSize(sWelcomeWidth * s, sWelcomeHeight * s);
-    }
-
-    for (std::size_t index {0}; index < mTiles.size(); ++index) {
-        const glm::vec2 position {tilePosition(static_cast<int>(index))};
-        mTiles[index]->setPosition(position.x, position.y);
-    }
-}
-
-void GuiOnboarding::refresh()
-{
-    const bool onboarding {mPurpose == Purpose::Onboarding};
-    const bool welcome {mStep == Step::Welcome};
-    const bool name {mStep == Step::Name};
-    const bool avatar {mStep == Step::Avatar};
-
-    mWelcomeStart->setVisible(welcome);
-    mWelcomeShutdown->setVisible(welcome && mPowerActionsEnabled);
-    mWelcomeReboot->setVisible(welcome && mPowerActionsEnabled);
-    mBody->setVisible(welcome);
-    mNameRow->setVisible(name);
-    mAvatarLabel->setVisible(avatar);
-    mAvatarName->setVisible(avatar);
-    for (const std::shared_ptr<ImageComponent>& tile : mTiles)
-        tile->setVisible(avatar);
-    mTitle->setVisible(true);
-    mMessage->setVisible(!mMessage->getValue().empty());
-    mHint->setVisible(!mSubmitted);
-
-    switch (mStep) {
-        case Step::Welcome:
-            mTitle->setText(onboarding ? _("WELCOME") : _("NEW PROFILE"));
-            mBody->setText(onboarding ? _("SET UP THE FIRST PROFILE ON THIS DEVICE") :
-                                        _("CREATE A NEW PROFILE"));
-            mHint->setText(mPowerActionsEnabled ? _("A: SELECT   B: BACK") : _("A: START"));
-            break;
-        case Step::Name:
-            mTitle->setText(_("YOUR NAME"));
-            mNameRow->setText(std::string {_("NAME")} + "   " +
-                              (mName.empty() ? std::string {"-"} : mName));
-            mHint->setText(_("A: EDIT NAME   B: BACK"));
-            break;
-        case Step::Avatar:
-            mTitle->setText(_("PICK AN AVATAR"));
-            mAvatarLabel->setText(mManifestError.empty() ? _("AVATAR") : mManifestError);
-            mAvatarName->setText(avatarCount() == 0 ? "" :
-                                                      mAvatarLabels[std::clamp(
-                                                          mAvatarFocus, 0, avatarCount() - 1)]);
-            mHint->setText(_("A: SELECT   B: BACK"));
-            break;
-    }
-
-    if (mSubmitted)
-        mHint->setText(_("CREATING PROFILE"));
+    if (mNameValue != nullptr)
+        mNameValue->setText((mName.empty() ? std::string {"-"} : mName) + "  ");
+    getMenu().onSizeChanged();
 }
 
 void GuiOnboarding::openNameEditor()
@@ -257,71 +69,20 @@ void GuiOnboarding::openNameEditor()
         mWindow->pushGui(new GuiTextEditKeyboardPopup(0.0f, _("YOUR NAME"), mName, ok, false,
                                                       _("SAVE"), _("SAVE CHANGES?")));
     else
-        mWindow->pushGui(
-            new GuiTextEditPopup(_("YOUR NAME"), mName, ok, false, _("SAVE"),
-                                 _("SAVE CHANGES?")));
+        mWindow->pushGui(new GuiTextEditPopup(_("YOUR NAME"), mName, ok, false, _("SAVE"),
+                                              _("SAVE CHANGES?")));
 }
 
 void GuiOnboarding::applyName(const std::string& value)
 {
     const std::string trimmed {Utils::String::trim(value)};
     if (trimmed.empty()) {
-        setMessage(_("A NAME IS REQUIRED"));
+        mWindow->pushGui(new GuiMsgBox(_("A NAME IS REQUIRED")));
         return;
     }
     mName = trimmed;
-    setMessage("");
-    advance();
-}
-
-void GuiOnboarding::advance()
-{
-    switch (mStep) {
-        case Step::Welcome:
-            mStep = Step::Name;
-            break;
-        case Step::Name:
-            openAvatarPicker();
-            return;
-        case Step::Avatar:
-            openPasscodeStep();
-            return;
-    }
-    refresh();
-}
-
-void GuiOnboarding::back()
-{
-    switch (mStep) {
-        case Step::Welcome:
-            // Signup is a chooser entry, so leaving returns to the chooser.
-            // Onboarding has nowhere to go until the first profile exists.
-            if (mPurpose == Purpose::Signup)
-                delete this;
-            return;
-        case Step::Name:
-            // Back from the first flow step cancels the wizard.
-            if (mPurpose == Purpose::Signup)
-                delete this;
-            return;
-        case Step::Avatar:
-            mStep = Step::Name;
-            break;
-    }
-    setMessage("");
-    refresh();
-}
-
-void GuiOnboarding::activateWelcome()
-{
-    if (mWelcomeFocus == 0) {
-        advance();
-        return;
-    }
-    if (mWelcomeFocus == 1)
-        confirmPower(true);
-    else if (mWelcomeFocus == 2)
-        confirmPower(false);
+    refreshNameRow();
+    openAvatarPicker();
 }
 
 void GuiOnboarding::openAvatarPicker()
@@ -331,9 +92,12 @@ void GuiOnboarding::openAvatarPicker()
         ProfileAvatars::resolveManifestPath(envOrEmpty("NITROPIE_AVATAR_MANIFEST")),
         ProfileState::systemFileOperations(), error)};
     if (!manifest.has_value()) {
-        setMessage(error.empty() ? _("NO AVATARS ARE AVAILABLE") : error);
+        mWindow->pushGui(
+            new GuiMsgBox(error.empty() ? _("NO AVATARS ARE AVAILABLE") : error));
         return;
     }
+    if (mSelectedAvatar.empty())
+        mSelectedAvatar = manifest->defaultId();
     mWindow->pushGui(new GuiAvatarPicker(
         manifest.value(), mSelectedAvatar,
         [this](const std::string& id) {
@@ -348,11 +112,15 @@ void GuiOnboarding::openPasscodeStep()
     // Self-signup chooses first; the first admin has no skip and goes straight
     // to the unified prompt in its set-and-confirm mode.
     if (mPurpose == Purpose::Signup) {
-        // B closes the dialog and leaves the avatar step on screen, like Back everywhere else;
+        const std::string prompt {
+            std::string {_("PROTECT YOUR PROFILE?")} + "\n\n" +
+            _("Set a button passcode to require at login or kiosk exit.") + "\n" +
+            _("You can add or change this later in Security settings.")};
+        // B closes the dialog and returns to the wizard without creating a profile;
         // only SKIP FOR NOW creates the profile without a passcode.
-        mWindow->pushGui(new GuiSignupPasscodeChoice([this] { openPasscodePrompt(); },
-                                                     [this] { publish(std::string()); },
-                                                     [] {}));
+        mWindow->pushGui(new GuiMsgBox(
+            prompt, _("SET PASSCODE"), [this] { openPasscodePrompt(); }, _("SKIP FOR NOW"),
+            [this] { publish(std::string()); }, "", nullptr, "", nullptr, [] {}));
         return;
     }
     openPasscodePrompt();
@@ -365,12 +133,8 @@ void GuiOnboarding::openPasscodePrompt()
     mWindow->pushGui(new GuiPasscodePrompt(
         GuiPasscodePrompt::Mode::CollectNew,
         [this](const std::string& digits) { publish(digits); },
-        [this] {
-            // Cancelling returns to the avatar step; the wizard stays open.
-            mStep = Step::Avatar;
-            refresh();
-        },
-        mPurpose == Purpose::Signup));
+        [this] { openAvatarPicker(); },
+        true));
 }
 
 void GuiOnboarding::publish(const std::string& passcode)
@@ -379,11 +143,11 @@ void GuiOnboarding::publish(const std::string& passcode)
         return;
 
     if (mName.empty()) {
-        setMessage(_("A NAME IS REQUIRED"));
+        mWindow->pushGui(new GuiMsgBox(_("A NAME IS REQUIRED")));
         return;
     }
-    if (avatarId().empty()) {
-        setMessage(mManifestError.empty() ? _("AN AVATAR IS REQUIRED") : mManifestError);
+    if (mSelectedAvatar.empty()) {
+        mWindow->pushGui(new GuiMsgBox(_("AN AVATAR IS REQUIRED")));
         return;
     }
 
@@ -391,233 +155,24 @@ void GuiOnboarding::publish(const std::string& passcode)
     request.kind = mPurpose == Purpose::Onboarding ? SessionAction::Kind::CreateAdmin :
                                                      SessionAction::Kind::CreateUser;
     request.displayName = mName;
-    request.avatar = avatarId();
+    request.avatar = mSelectedAvatar;
     request.passcode = passcode;
 
     std::string error;
     if (!SessionAction::publish(request, error)) {
-        // Nothing was written: stay on the wizard and let the user try again.
-        setMessage(error);
-        refresh();
+        mWindow->pushGui(new GuiMsgBox(error));
         return;
     }
     mSubmitted = true;
-    refresh();
-}
-
-void GuiOnboarding::confirmPower(const bool shutdown)
-{
-    mWindow->pushGui(new GuiMsgBox(
-        shutdown ? _("REALLY POWER OFF?") : _("REALLY REBOOT?"), _("YES"),
-        [this, shutdown] { executePowerAction(shutdown); }, _("NO"), nullptr, "", nullptr, "",
-        nullptr, [] {}));
-}
-
-void GuiOnboarding::executePowerAction(const bool shutdown)
-{
-    mSubmitted = true;
-    Utils::Platform::quitES(shutdown ? Utils::Platform::QuitMode::POWEROFF :
-                                       Utils::Platform::QuitMode::REBOOT);
-}
-
-bool GuiOnboarding::input(InputConfig* config, Input input)
-{
-    if (input.value == 0)
-        return true;
-    if (mSubmitted)
-        return true;
-
-    switch (mStep) {
-        case Step::Welcome:
-            if (config->isMappedTo("left", input)) {
-                mWelcomeFocus = std::max(0, mWelcomeFocus - 1);
-                return true;
-            }
-            if (config->isMappedTo("right", input)) {
-                mWelcomeFocus = std::min(welcomeItemCount() - 1, mWelcomeFocus + 1);
-                return true;
-            }
-            if (config->isMappedTo("a", input)) {
-                activateWelcome();
-                return true;
-            }
-            if (config->isMappedTo("b", input) || config->isMappedTo("start", input)) {
-                back();
-                return true;
-            }
-            return true;
-        case Step::Name:
-            if (config->isMappedTo("a", input)) {
-                openNameEditor();
-                return true;
-            }
-            if (config->isMappedTo("b", input) || config->isMappedTo("start", input)) {
-                back();
-                return true;
-            }
-            return true;
-        case Step::Avatar: {
-            if (config->isMappedTo("left", input)) {
-                if (mAvatarFocus % sColumns > 0)
-                    --mAvatarFocus;
-                return true;
-            }
-            if (config->isMappedTo("right", input)) {
-                if (mAvatarFocus % sColumns < sColumns - 1 && mAvatarFocus + 1 < avatarCount())
-                    ++mAvatarFocus;
-                return true;
-            }
-            if (config->isMappedTo("up", input)) {
-                if (mAvatarFocus >= sColumns)
-                    mAvatarFocus -= sColumns;
-                return true;
-            }
-            if (config->isMappedTo("down", input)) {
-                if (mAvatarFocus + sColumns < avatarCount())
-                    mAvatarFocus += sColumns;
-                return true;
-            }
-            if (config->isMappedTo("a", input)) {
-                if (avatarCount() == 0) {
-                    setMessage(mManifestError.empty() ? _("NO AVATARS ARE AVAILABLE") :
-                                                        mManifestError);
-                    return true;
-                }
-                mSelectedAvatar = mAvatarIds[mAvatarFocus];
-                advance();
-                return true;
-            }
-            if (config->isMappedTo("b", input) || config->isMappedTo("start", input)) {
-                back();
-                return true;
-            }
-            return true;
-        }
-    }
-    return true;
-}
-
-void GuiOnboarding::setMessage(const std::string& text)
-{
-    mMessage->setText(text);
-    mMessage->setVisible(!text.empty());
-}
-
-int GuiOnboarding::welcomeItemCount() const
-{
-    return mPowerActionsEnabled ? 3 : 1;
-}
-
-int GuiOnboarding::avatarCount() const
-{
-    return static_cast<int>(mAvatarIds.size());
-}
-
-float GuiOnboarding::scale() const
-{
-    return mHeight / 720.0f;
-}
-
-float GuiOnboarding::tileSize() const
-{
-    return sTileSize * scale();
-}
-
-float GuiOnboarding::tileGap() const
-{
-    return sTileGap * scale();
-}
-
-glm::vec2 GuiOnboarding::tilePosition(const int index) const
-{
-    const int column {index % sColumns};
-    const int row {index / sColumns};
-    const float size {tileSize()};
-    const float gap {tileGap()};
-    const float gridWidth {sColumns * size + (sColumns - 1) * gap};
-    return {(mWidth - gridWidth) / 2.0f + column * (size + gap),
-            sGridTop * scale() + row * (size + gap)};
-}
-
-float GuiOnboarding::welcomeItemTop(const int index) const
-{
-    return (sWelcomeTop + index * sWelcomeStep) * scale();
-}
-
-std::string GuiOnboarding::avatarId() const
-{
-    if (!mSelectedAvatar.empty())
-        return mSelectedAvatar;
-    return mManifestDefault;
-}
-
-void GuiOnboarding::render(const glm::mat4& parentTrans)
-{
-    Renderer* renderer {Renderer::getInstance()};
-    const glm::mat4 trans {parentTrans * getTransform()};
-    const float border {std::max(1.0f, std::round(3.0f * scale()))};
-    const float s {scale()};
-
-    renderer->setMatrix(trans);
-    renderer->drawRect(0.0f, 0.0f, mWidth, mHeight, sBackgroundColor, sBackgroundColor);
-
-    if (mStep == Step::Welcome) {
-        for (int index {0}; index < welcomeItemCount(); ++index) {
-            renderer->drawRect((mWidth - sWelcomeWidth * s) / 2.0f, welcomeItemTop(index),
-                               sWelcomeWidth * s, sWelcomeHeight * s, sRowColor, sRowColor);
-        }
-    }
-    if (mStep == Step::Name) {
-        const glm::vec2 size {mNameRow->getSize()};
-        const glm::vec3 position {mNameRow->getPosition()};
-        renderer->drawRect(position.x, position.y, size.x, size.y, sRowColor, sRowColor);
-    }
-    else if (mStep == Step::Avatar) {
-        const float size {tileSize()};
-        for (std::size_t index {0}; index < mTiles.size(); ++index) {
-            const glm::vec2 position {tilePosition(static_cast<int>(index))};
-            renderer->drawRect(position.x, position.y, size, size, sTileColor, sTileColor);
-        }
-    }
-
-    if (mStep == Step::Welcome) {
-        drawFocusBorder(renderer, trans, (mWidth - sWelcomeWidth * s) / 2.0f,
-                        welcomeItemTop(mWelcomeFocus), sWelcomeWidth * s, sWelcomeHeight * s,
-                        sHighlightColor, border);
-    }
-    else if (mStep == Step::Name) {
-        const glm::vec2 size {mNameRow->getSize()};
-        const glm::vec3 position {mNameRow->getPosition()};
-        drawFocusBorder(renderer, trans, position.x, position.y, size.x, size.y,
-                        sHighlightColor, border);
-    }
-
-    GuiComponent::render(trans);
-
-    if (mStep == Step::Avatar && !mTiles.empty()) {
-        const glm::vec2 position {tilePosition(mAvatarFocus)};
-        const float size {tileSize()};
-        drawFocusBorder(renderer, trans, position.x - border, position.y - border,
-                        size + 2.0f * border, size + 2.0f * border, sHighlightColor, border);
-    }
+    // Close the name dialog immediately so it does not flash before ES-DE exits.
+    delete this;
 }
 
 std::string GuiOnboarding::sceneState() const
 {
-    static const char* steps[] {"welcome", "name", "avatar"};
     return "onboarding purpose=" +
            std::string {mPurpose == Purpose::Onboarding ? "onboarding" : "signup"} +
-           " step=" + steps[static_cast<int>(mStep)] + " name=" +
-           (mName.empty() ? "-" : mName) + " avatar=" + avatarId() + " avatars=" +
-           std::to_string(avatarCount()) + " welcomeFocus=" +
-           std::to_string(mWelcomeFocus) + " avatarFocus=" + std::to_string(mAvatarFocus) +
-           " power=" + (mPowerActionsEnabled ? "true" : "false") + " submitted=" +
+           " step=name name=" + (mName.empty() ? "-" : mName) + " avatar=" +
+           (mSelectedAvatar.empty() ? "-" : mSelectedAvatar) + " submitted=" +
            (mSubmitted ? "true" : "false");
-}
-
-std::vector<HelpPrompt> GuiOnboarding::getHelpPrompts()
-{
-    std::vector<HelpPrompt> prompts;
-    prompts.emplace_back("a", _("select"));
-    return prompts;
 }

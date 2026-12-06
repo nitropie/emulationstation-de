@@ -6,8 +6,6 @@
 
 #include "guis/GuiDeviceSettings.h"
 
-#include "guis/GuiCardDialog.h"
-
 #include "Log.h"
 #include "Window.h"
 #include "components/ImageComponent.h"
@@ -47,8 +45,12 @@
 
 namespace
 {
-    constexpr unsigned int sDimTextColor {0x9A9AA8FF};
     constexpr const char* sShield {"\uf132"};
+
+    struct MenuPalette : GuiComponent {
+        static unsigned int secondary() { return mMenuColorSecondary; }
+        static unsigned int badgeBg() { return mMenuColorButtonFlatUnfocused; }
+    };
 
     void addActionRow(GuiSettings& menu,
                       const std::string& label,
@@ -67,7 +69,7 @@ namespace
     {
         ComponentListRow row;
         auto text = std::make_shared<TextComponent>(label, Font::get(FONT_SIZE_MEDIUM),
-                                                    sDimTextColor);
+                                                    MenuPalette::secondary());
         text->setSelectable(false);
         row.addElement(text, true);
         menu.addRow(row);
@@ -480,12 +482,11 @@ GuiDeviceSettingsHistory::GuiDeviceSettingsHistory(std::string scope, std::strin
 
 void GuiDeviceSettingsHistory::rollback(long long revisionId)
 {
-    mWindow->pushGui(new GuiCardDialog(
-        _("RESTORE REVISION?"),
-        {_("Restore this scope from the selected revision?"),
-         _("A new revision will be recorded in History.")},
-        {{_("RESTORE"), [this, revisionId] { publish(revisionId); }},
-         {_("CANCEL"), nullptr}}));
+    const std::string prompt {
+        std::string {_("RESTORE REVISION?")} + "\n\n" +
+        _("Restore this scope from the selected revision?\nA new revision will be recorded in History.")};
+    mWindow->pushGui(new GuiMsgBox(
+        prompt, _("RESTORE"), [this, revisionId] { publish(revisionId); }, _("CANCEL"), nullptr));
 }
 
 void GuiDeviceSettingsHistory::publish(long long revisionId)
@@ -530,8 +531,8 @@ namespace
         auto current = std::make_shared<TextComponent>(
             "  " + std::string {_("CURRENT")} + "  ", Font::get(FONT_SIZE_SMALL), color);
         current->setSelectable(false);
-        current->setBackgroundColor(0x34343EFF);
-        current->setBackgroundCornerRadius(4.0f);
+        current->setBackgroundColor(MenuPalette::badgeBg());
+        current->setBackgroundCornerRadius(0.0f);
         current->setRenderBackground(true);
         auto gap = std::make_shared<TextComponent>("  ", Font::get(FONT_SIZE_SMALL), color);
         gap->setSelectable(false);
@@ -977,12 +978,12 @@ void GuiUnifiedHistory::restore(const std::string& scope, long long revisionId,
 {
     const std::string scopeLabel {scope == "profile" ? _("MY PROFILE") :
                                   scope == "defaults" ? _("DEVICE DEFAULTS") : _("ACCOUNTS")};
-    mWindow->pushGui(new GuiCardDialog(
-        _("RESTORE REVISION?"),
-        {scopeLabel + "  ·  " + relativeTime(createdAt),
-         _("A new revision will be recorded in History.")},
-        {{_("RESTORE"), [this, scope, revisionId] { publishRestore(scope, revisionId); }},
-         {_("CANCEL"), nullptr}}));
+    const std::string prompt {
+        std::string {_("RESTORE REVISION?")} + "\n\n" + scopeLabel + "  \u00B7  " +
+        relativeTime(createdAt) + "\n" + _("A new revision will be recorded in History.")};
+    mWindow->pushGui(new GuiMsgBox(
+        prompt, _("RESTORE"), [this, scope, revisionId] { publishRestore(scope, revisionId); },
+        _("CANCEL"), nullptr));
 }
 
 void GuiUnifiedHistory::publishRestore(const std::string& scope, long long revisionId)

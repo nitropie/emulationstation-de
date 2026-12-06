@@ -10,7 +10,6 @@
 #include "Window.h"
 #include "components/SwitchComponent.h"
 #include "components/TextComponent.h"
-#include "guis/GuiCardDialog.h"
 #include "guis/GuiMsgBox.h"
 #include "guis/GuiPasscodePrompt.h"
 #include "profiles/KioskExit.h"
@@ -25,7 +24,6 @@
 
 namespace
 {
-    constexpr unsigned int sDimTextColor {0x8A8A8AFF};
     constexpr const char* sLock {"\uf023"};
 
     void addActionRow(GuiSettings& menu,
@@ -67,23 +65,24 @@ void GuiProfileSecurity::buildRows()
         ComponentListRow row;
         auto label = std::make_shared<TextComponent>(_("REQUIRE PASSCODE AT LOGIN"),
                                                      Font::get(FONT_SIZE_MEDIUM),
-                                                     mAdmin ? sDimTextColor : mMenuColorPrimary);
+                                                     mAdmin ? mMenuColorSecondary :
+                                                              mMenuColorPrimary);
         label->setSelectable(!mAdmin);
         row.addElement(label, true);
         if (mAdmin) {
             const float scale {Renderer::getInstance()->getScreenWidth() / 1280.0f};
             auto spacer = std::make_shared<TextComponent>(
-                "", Font::get(FONT_SIZE_SMALL), sDimTextColor, ALIGN_CENTER, ALIGN_CENTER,
+                "", Font::get(FONT_SIZE_SMALL), mMenuColorSecondary, ALIGN_CENTER, ALIGN_CENTER,
                 glm::ivec2 {0, 0}, glm::vec3 {0.0f, 0.0f, 0.0f},
                 glm::vec2 {14.0f * scale, 1.0f});
             spacer->setSelectable(false);
             row.addElement(spacer, false);
             auto lock = std::make_shared<TextComponent>(sLock, Font::get(FONT_SIZE_MEDIUM),
-                                                        sDimTextColor);
+                                                        mMenuColorSecondary);
             lock->setSelectable(false);
             row.addElement(lock, false);
             auto gap = std::make_shared<TextComponent>(
-                "", Font::get(FONT_SIZE_SMALL), sDimTextColor, ALIGN_CENTER, ALIGN_CENTER,
+                "", Font::get(FONT_SIZE_SMALL), mMenuColorSecondary, ALIGN_CENTER, ALIGN_CENTER,
                 glm::ivec2 {0, 0}, glm::vec3 {0.0f, 0.0f, 0.0f},
                 glm::vec2 {10.0f * scale, 1.0f});
             gap->setSelectable(false);
@@ -103,7 +102,7 @@ void GuiProfileSecurity::buildRows()
         auto label = std::make_shared<TextComponent>(_("REQUIRE PASSCODE TO EXIT KIOSK"),
                                                      Font::get(FONT_SIZE_MEDIUM),
                                                      mHasPasscode ? mMenuColorPrimary :
-                                                                    sDimTextColor);
+                                                                    mMenuColorSecondary);
         label->setSelectable(true);
         row.addElement(label, true);
         mKioskToggle = std::make_shared<SwitchComponent>(mRequireForKiosk);
@@ -163,9 +162,9 @@ void GuiProfileSecurity::submit(const bool clearPasscode,
     std::string error;
     SessionAction::Result result;
     if (!SessionAction::publish(request, error, &result)) {
-        mWindow->pushGui(new GuiCardDialog(_("SECURITY NOT UPDATED"),
-                                           {error.empty() ? _("THE CHANGE WAS REFUSED") : error},
-                                           {{_("OK"), nullptr}}));
+        mWindow->pushGui(new GuiMsgBox(
+            std::string {_("SECURITY NOT UPDATED")} + "\n\n" +
+            (error.empty() ? _("THE CHANGE WAS REFUSED") : error)));
         refreshToggles();
         return;
     }
@@ -178,9 +177,8 @@ void GuiProfileSecurity::applyResult(const SessionAction::Result& result)
         // The set-passcode contract always returns the committed row and its live gates.
         // An incomplete reply must not move the controls or the gate off the last committed
         // state, and the request is never a substitute for authority.
-        mWindow->pushGui(new GuiCardDialog(
-            _("SECURITY NOT UPDATED"), {_("THE SECURITY REPLY WAS INCOMPLETE")},
-            {{_("OK"), nullptr}}));
+        mWindow->pushGui(new GuiMsgBox(std::string {_("SECURITY NOT UPDATED")} + "\n\n" +
+                                       _("THE SECURITY REPLY WAS INCOMPLETE")));
         refreshToggles();
         return;
     }

@@ -6,21 +6,17 @@
 
 #include "guis/GuiWelcome.h"
 
-#include "UiTestDriver.h"
-
 #include "SystemStatus.h"
+#include "UiTestDriver.h"
 #include "Window.h"
-#include "guis/CardDraw.h"
 #include "guis/GuiChooserSystemMenu.h"
 #include "guis/GuiOnboarding.h"
 #include "renderers/Renderer.h"
-#include "views/ViewController.h"
 #include "utils/LocalizationUtil.h"
 #include "utils/TimeUtil.h"
 
-#include <cstdlib>
-
 #include <algorithm>
+#include <cmath>
 
 namespace
 {
@@ -29,8 +25,6 @@ namespace
     constexpr unsigned int sDimTextColor {0xA8A8AEFF};
     constexpr unsigned int sLineColor {0x9A9AA0FF};
     constexpr float sLogoHeight {170.0f};
-    constexpr unsigned int sCtaFill {0xFAFAFAFF};
-    constexpr unsigned int sCtaText {0x1A1A1AFF};
 } // namespace
 
 GuiWelcome::GuiWelcome()
@@ -43,9 +37,7 @@ GuiWelcome::GuiWelcome()
     const float s {scale()};
 
     mLogo.setImage(":/graphics/nitropie.svg");
-    // Keep the SVG's aspect; 2x the previous area (height x sqrt(2)), centred.
-    const float logoHeight {sLogoHeight * s};
-    mLogo.setResize(0.0f, logoHeight);
+    mLogo.setResize(0.0f, sLogoHeight * s);
     mLogo.setPosition(0.0f, 174.0f * s);
     addChild(&mLogo);
 
@@ -63,27 +55,18 @@ GuiWelcome::GuiWelcome()
                                             glm::vec2 {mWidth, 30.0f * s});
     addChild(mBody.get());
 
-    // The label sits at the left of the bar and the arrow at the right, as in the mock.
-    mCta = std::make_shared<TextComponent>(_("CREATE NEW PROFILE"), Font::get(FONT_SIZE_MEDIUM),
-                                           sCtaText, ALIGN_LEFT, ALIGN_CENTER, glm::ivec2 {0, 0},
-                                           glm::vec3 {(mWidth - 420.0f * s) / 2.0f + 24.0f * s,
-                                                      468.0f * s, 0.0f},
-                                           glm::vec2 {360.0f * s, 42.0f * s});
+    mCta = std::make_shared<ButtonComponent>(
+        _("CREATE NEW PROFILE"), _("Select"), [this] { createProfile(); });
+    mCta->setSize(std::round(420.0f * s), std::round(52.0f * s));
+    mCta->setPosition(std::round((mWidth - mCta->getSize().x) / 2.0f), std::round(460.0f * s));
+    mCta->onFocusGained();
     addChild(mCta.get());
-    mCtaArrow = std::make_shared<TextComponent>(
-        "\u203A", Font::get(FONT_SIZE_MEDIUM), sCtaText, ALIGN_RIGHT, ALIGN_CENTER,
-        glm::ivec2 {0, 0},
-        glm::vec3 {(mWidth - 420.0f * s) / 2.0f + 420.0f * s - 24.0f * s - 24.0f * s,
-                   468.0f * s, 0.0f},
-        glm::vec2 {24.0f * s, 42.0f * s});
-    addChild(mCtaArrow.get());
 
     mClock = std::make_shared<TextComponent>(
         UiTest::isActive() ?
             std::string {"00:00"} :
             Utils::Time::timeToString(Utils::Time::now(), "%H:%M"),
-        Font::get(FONT_SIZE_SMALL),
-        sDimTextColor, ALIGN_LEFT, ALIGN_CENTER, glm::ivec2 {0, 0},
+        Font::get(FONT_SIZE_SMALL), sDimTextColor, ALIGN_LEFT, ALIGN_CENTER, glm::ivec2 {0, 0},
         glm::vec3 {24.0f * s, 14.0f * s, 0.0f}, glm::vec2 {160.0f * s, 22.0f * s});
     addChild(mClock.get());
 
@@ -110,10 +93,6 @@ float GuiWelcome::scale() const
 
 void GuiWelcome::openSystemMenu()
 {
-    // The chooser runs without a theme; use the same menu colours the settings
-    // screens use, with a dark selector so the white row text stays readable.
-    ViewController::getInstance()->setMenuColors();
-    mMenuColorSelector = 0x3E3E46FF;
     mWindow->pushGui(new GuiChooserSystemMenu());
 }
 
@@ -130,8 +109,7 @@ bool GuiWelcome::input(InputConfig* config, Input input)
         openSystemMenu();
         return true;
     }
-    if (config->isMappedTo("a", input) || config->isMappedLike("down", input) ||
-        config->isMappedLike("up", input)) {
+    if (config->isMappedTo("a", input)) {
         createProfile();
         return true;
     }
@@ -160,7 +138,7 @@ std::vector<HelpPrompt> GuiWelcome::getHelpPrompts()
 
 std::string GuiWelcome::sceneState() const
 {
-    return "welcome focus=0";
+    return "welcome focus=0 cta=" + (mCta != nullptr ? mCta->getText() : std::string());
 }
 
 void GuiWelcome::render(const glm::mat4& parentTrans)
@@ -170,24 +148,17 @@ void GuiWelcome::render(const glm::mat4& parentTrans)
     const float s {scale()};
     renderer->setMatrix(trans);
     renderer->drawRect(0.0f, 0.0f, mWidth, mHeight, sCanvasColor, sCanvasColor);
+    renderer->drawRect(0.0f, mHeight - 44.0f * s, mWidth, 44.0f * s, 0x000000FF, 0x000000FF);
 
-    // Framing hairlines flanking the lockup.
-    const float line {std::max(1.0f, 1.0f * s)};
-    // The rules strike the lockup through its middle.
+    const float line {std::max(1.0f, s)};
     const float ruleY {262.0f * s};
     renderer->drawRect(200.0f * s, ruleY, 220.0f * s, line, sLineColor, sLineColor);
     renderer->drawRect(860.0f * s, ruleY, 220.0f * s, line, sLineColor, sLineColor);
 
-    // The focused call to action: a white padded bar.
-    CardDraw::roundedFill(renderer, (mWidth - 420.0f * s) / 2.0f, 460.0f * s, 420.0f * s,
-                          58.0f * s, 6.0f * s, sCtaFill);
-
-    // The SVG's natural width is known after the image resolves; centre it here.
     if (mLogo.getSize().x > 0.0f)
         mLogo.setPosition(std::round((mWidth - mLogo.getSize().x) / 2.0f), 174.0f * s);
     GuiComponent::render(trans);
 
-    renderer->setMatrix(trans);
-    renderer->drawRect(0.0f, mHeight - 44.0f * s, mWidth, 44.0f * s, 0x000000FF, 0x000000FF);
-    Window::getInstance()->renderHelpPromptsEarly();
+    if (Window::getInstance()->peekGui() == this)
+        Window::getInstance()->renderHelpPromptsEarly();
 }

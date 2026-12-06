@@ -62,14 +62,11 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiSettingScopeDialog.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiSettings.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiAccountsMenu.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiCardDialog.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/ProfileHeaderStrip.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiChooserSystemMenu.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiWelcome.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiAvatarPicker.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiSoundSettings.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/CardDraw.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiSignupPasscodeChoice.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiSystemStatusOptions.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiThemeDownloader.h
 
@@ -169,13 +166,11 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiSettingScopeDialog.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiSettings.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiAccountsMenu.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiCardDialog.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/ProfileHeaderStrip.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiChooserSystemMenu.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiWelcome.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiAvatarPicker.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiSoundSettings.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiSignupPasscodeChoice.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiSystemStatusOptions.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiThemeDownloader.cpp
 

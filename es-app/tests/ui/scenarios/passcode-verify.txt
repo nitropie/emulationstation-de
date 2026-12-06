@@ -3,7 +3,7 @@
 wait-text "Super Nintendo Entertainment System" 600
 passcode-verify
 wait-text "ENTER PASSCODE" 120
-assert-text "passcode-state=verify phase=enter count=0 status=none card=330,178 620x365"
+assert-text "passcode-state=verify phase=enter count=0 status=none card=380,224 520x228"
 
 # Mixed input proves keyboard and gamepad digits share one entry:
 # 1 1 then Down Down Left Right Left Right then B A.
@@ -63,7 +63,7 @@ controller b up
 controller start down
 controller start up
 wait-frames 20
-assert-text "passcode-state=verify phase=enter count=0 status=wrong card=330,178 620x365"
+assert-text "passcode-state=verify phase=enter count=0 status=wrong card=380,224 520x228"
 assert-text "ENTER PASSCODE"
 assert-absent "WRONG PASSCODE"
 assert-absent "passcode-result=verified"

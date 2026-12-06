@@ -10,7 +10,6 @@
 #include "Settings.h"
 #include "Window.h"
 #include "components/TextComponent.h"
-#include "guis/GuiCardDialog.h"
 #include "guis/GuiDeviceSettings.h"
 #include "guis/GuiHistory.h"
 #include "guis/GuiMsgBox.h"
@@ -32,7 +31,6 @@
 
 namespace
 {
-    constexpr unsigned int sDimTextColor {0x8A8A8AFF};
     constexpr const char* sLock {"\uf023"};
 
     int adminCount()
@@ -113,11 +111,11 @@ GuiProfileMenu::GuiProfileMenu()
             row.makeAcceptInputHandler([this] { requestDelete(); });
             auto label = std::make_shared<TextComponent>(_("DELETE PROFILE"),
                                                          Font::get(FONT_SIZE_MEDIUM),
-                                                         sDimTextColor);
+                                                         mMenuColorSecondary);
             label->setSelectable(true);
             row.addElement(label, true);
             auto lock = std::make_shared<TextComponent>(sLock, Font::get(FONT_SIZE_MEDIUM),
-                                                        sDimTextColor);
+                                                        mMenuColorSecondary);
             lock->setSelectable(false);
             row.addElement(lock, false);
             addRow(row);
@@ -139,11 +137,13 @@ void GuiProfileMenu::enterKiosk()
 
 void GuiProfileMenu::resetToSeed()
 {
-    mWindow->pushGui(new GuiCardDialog(
-        _("RESET PROFILE SETTINGS?"),
-        {_("Clear custom overrides and inherit device defaults"),
-         _("for all settings?")},
-        {{_("RESET"), [this] { resetToSeedConfirmed(); }}, {_("CANCEL"), nullptr}}));
+    const std::string prompt {
+        std::string {_("RESET PROFILE SETTINGS?")} + "\n\n" +
+        _("Clear custom overrides and inherit device defaults for all settings?")};
+    auto* box = new GuiMsgBox(
+        prompt, _("RESET"), [this] { resetToSeedConfirmed(); }, _("CANCEL"), nullptr);
+    box->setButtonDestructive(0);
+    mWindow->pushGui(box);
 }
 
 void GuiProfileMenu::resetToSeedConfirmed()
@@ -194,10 +194,9 @@ void GuiProfileMenu::requestDelete()
     const bool admin {ProfileRbac::permanentRole() == ProfileRbac::Role::Admin};
     if (admin) {
         if (adminCount() <= 1) {
-            mWindow->pushGui(new GuiCardDialog(
-                _("CANNOT DELETE PROFILE"),
-                {_("This is the only admin profile."), _("Promote another user to admin first.")},
-                {{_("OK"), nullptr}}));
+            mWindow->pushGui(new GuiMsgBox(
+                std::string {_("CANNOT DELETE PROFILE")} + "\n\n" +
+                _("This is the only admin profile.\nPromote another user to admin first.")));
             return;
         }
     }

@@ -18,7 +18,6 @@
 #include "guis/GuiSoundSettings.h"
 
 #include "guis/GuiAccountsMenu.h"
-#include "guis/GuiCardDialog.h"
 #include "guis/GuiProfileMenu.h"
 #include "guis/ProfileHeaderStrip.h"
 #include "profiles/DeviceSettingsStore.h"
@@ -2330,11 +2329,13 @@ void GuiMenu::openUtilities()
         dummyArrow->setOpacity(0.0f);
         factoryRow.addElement(dummyArrow, false);
         factoryRow.makeAcceptInputHandler([this] {
-            mWindow->pushGui(new GuiCardDialog(
-                std::string {_("FACTORY RESET")} + "  \uf132",
-                {_("FACTORY RESET ERASES ALL PROFILES, SAVES AND SETTINGS."),
-                 _("Wireless pairings are cleared. The shared ROM library is kept.")},
-                {{_("RESET DEVICE"), [this] {
+            const std::string prompt {
+                std::string {_("FACTORY RESET")} + "  \uf132\n\n" +
+                _("FACTORY RESET ERASES ALL PROFILES, SAVES AND SETTINGS.") + "\n" +
+                _("Wireless pairings are cleared. The shared ROM library is kept.")};
+            auto* box = new GuiMsgBox(
+                prompt, _("RESET DEVICE"),
+                [this] {
                     mWindow->pushGui(new GuiPasscodePrompt(
                         GuiPasscodePrompt::Mode::Collect,
                         [this](const std::string& passcode) {
@@ -2347,7 +2348,11 @@ void GuiMenu::openUtilities()
                                     error.empty() ? _("THE DEVICE WAS NOT RESET") : error));
                         },
                         [] {}, true));
-                }, true}, {_("CANCEL"), nullptr}}));
+                },
+                _("CANCEL"), nullptr);
+            box->setButtonDestructive(0);
+            box->setFocusButton(1);
+            mWindow->pushGui(box);
         });
         s->addRow(factoryRow);
     }

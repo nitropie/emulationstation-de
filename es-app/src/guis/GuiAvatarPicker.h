@@ -3,7 +3,7 @@
 //  ES-DE Frontend
 //  GuiAvatarPicker.h
 //
-//  The shared 4x4 avatar picker. It reads a loaded manifest and reports the
+//  The shared 4x4 avatar picker dialog. Reads a loaded manifest and reports the
 //  chosen id; the caller owns the flow around it. Reused by the New Profile
 //  flow and by PROFILE INFO.
 //
@@ -12,6 +12,7 @@
 #define ES_APP_GUIS_GUI_AVATAR_PICKER_H
 
 #include "GuiComponent.h"
+#include "components/BackgroundComponent.h"
 #include "components/ImageComponent.h"
 #include "components/TextComponent.h"
 #include "profiles/AvatarManifest.h"
@@ -45,12 +46,16 @@ private:
     int visibleRows() const;
     void ensureFocusVisible();
 
+    BackgroundComponent mBackground;
     ProfileAvatars::Manifest mManifest;
     std::string mSelectedId;
     std::function<void(const std::string&)> mOnChosen;
     std::function<void()> mOnBack;
-    float mWidth {1280.0f};
-    float mHeight {720.0f};
+    float mTileSize {96.0f};
+    float mTileGap {14.0f};
+    float mGridLeft {0.0f};
+    float mGridTop {0.0f};
+    float mTitleDividerY {0.0f};
     int mFocus {0};
     int mScrollRow {0};
     std::vector<std::shared_ptr<ImageComponent>> mTiles;

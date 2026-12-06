@@ -9,7 +9,7 @@
 //
 
 #include "guis/GuiSettings.h"
-#include "guis/GuiCardDialog.h"
+#include "guis/GuiMsgBox.h"
 
 #include "CollectionSystemsManager.h"
 #include "FileFilterIndex.h"
@@ -474,18 +474,17 @@ bool GuiSettings::input(InputConfig* config, Input input)
         const bool canManage {ProfileRbac::canManageGlobalPrivileged(ProfileRbac::current())};
         if (config->isMappedTo("a", input) ||
             (config->isMappedTo("y", input) && (!adminPolicy || !canManage))) {
-            std::vector<std::string> lines;
+            std::string body {adminPolicy ? _("SETTING ENFORCED") : _("SETTING LOCKED")};
+            body += "\n\n";
             if (adminPolicy) {
-                lines = {_("This setting is enforced by"),
-                         _("administrators and cannot be edited.")};
+                body += _("This setting is enforced by administrators and cannot be edited.");
                 if (canManage)
-                    lines.push_back(_("Press Y to edit or remove enforcement."));
+                    body += std::string {"\n"} + _("Press Y to edit or remove enforcement.");
             }
             else {
-                lines.push_back(_("Managed by system configuration"));
+                body += _("Managed by system configuration");
             }
-            mWindow->pushGui(new GuiCardDialog(
-                adminPolicy ? _("SETTING ENFORCED") : _("SETTING LOCKED"), std::move(lines), {}));
+            mWindow->pushGui(new GuiMsgBox(body));
             return true;
         }
     }

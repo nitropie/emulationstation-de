@@ -257,12 +257,14 @@ TEST_CASE(chooserFallsBackToTheBakedInAvatarsWithoutACatalogManifest)
 {
     Fixture fixture {"baked-in-avatars"};
     fixture.catalog.avatarManifest.clear();
+    fixture.catalog.allowGuestProfile = true;
+    fixture.catalog.allowSelfSignup = true;
     Utils::FileSystem::setExePath("");
 
     const ProfileChooser::Model model {ProfileChooser::Model::load(
         fixture.catalog, "", "", ProfileState::systemFileOperations())};
     EXPECT(model.isUsable());
-    EXPECT(!model.entries().empty());
+    EXPECT(model.entries().size() == 5);
     // A is seeded with the real "dog" avatar; the catalog names no manifest, so
     // the chooser must resolve it from the baked-in resources.
     const std::string bakedIn {fs::path {ES_APP_RESOURCES_DIR} / "avatars" / "dog.png"};
@@ -270,6 +272,20 @@ TEST_CASE(chooserFallsBackToTheBakedInAvatarsWithoutACatalogManifest)
     EXPECT(!model.entries()[0].avatarImagePath.empty());
     if (fs::exists(bakedIn) && !model.entries()[0].avatarImagePath.empty())
         EXPECT(fs::equivalent(model.entries()[0].avatarImagePath, bakedIn));
+
+    // Guest uses the trenchcoat icon; New Profile carries no avatar image over its plus sign.
+    const ProfileChooser::Entry& guest {model.entries()[3]};
+    const std::string trenchcoat {fs::path {ES_APP_RESOURCES_DIR} / "avatars" / "trenchcoat.png"};
+    EXPECT(guest.kind == ProfileChooser::Kind::Guest);
+    EXPECT(guest.displayedAvatarId == "trenchcoat");
+    EXPECT(fs::exists(trenchcoat) && !guest.avatarImagePath.empty());
+    if (fs::exists(trenchcoat) && !guest.avatarImagePath.empty())
+        EXPECT(fs::equivalent(guest.avatarImagePath, trenchcoat));
+
+    const ProfileChooser::Entry& signup {model.entries()[4]};
+    EXPECT(signup.kind == ProfileChooser::Kind::NewProfile);
+    EXPECT(signup.displayedAvatarId.empty());
+    EXPECT(signup.avatarImagePath.empty());
 }
 
 TEST_CASE(chooserReplaysTheCatalogProjectionOverAStaleMetadataRow)

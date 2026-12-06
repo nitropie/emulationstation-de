@@ -13,7 +13,6 @@
 #include "components/SliderComponent.h"
 #include "components/SwitchComponent.h"
 #include "components/TextComponent.h"
-#include "guis/CardDraw.h"
 #include "guis/GuiMsgBox.h"
 #include "guis/GuiSettings.h"
 #include "guis/GuiTextEditKeyboardPopup.h"
@@ -38,7 +37,6 @@ namespace
 {
     constexpr float sReferenceWidth {1280.0f};
     constexpr float sCardWidth {610.0f};
-    constexpr float sRowRadius {5.0f};
     constexpr float sSidePadding {22.0f};
     constexpr float sRowTextInset {14.0f};
     constexpr float sSectionTopPadding {14.0f};
@@ -599,7 +597,6 @@ void GuiSettingScopeDialog::update(int deltaTime)
 void GuiSettingScopeDialog::render(const glm::mat4& parentTrans)
 {
     const glm::mat4 trans {parentTrans * getTransform()};
-    const float s {mScale};
     const float border {std::max(1.0f, 1.0f * mRenderer->getScreenResolutionModifier())};
     const unsigned int focusedFill {isLightMenuScheme() ? mMenuColorButtonFocused :
                                                           mMenuColorSelector};
@@ -616,14 +613,11 @@ void GuiSettingScopeDialog::render(const glm::mat4& parentTrans)
     for (std::size_t index {0}; index < mRows.size(); ++index) {
         const glm::vec4& rect {mRows[index].rect};
         const bool focused {static_cast<int>(index) == mFocus};
-        if (focused) {
-            CardDraw::rounded(mRenderer, rect.x, rect.y, rect.z, rect.w, sRowRadius * s, border,
-                              focusedFill, mMenuColorScrollIndicators);
-        }
-        else {
-            CardDraw::rounded(mRenderer, rect.x, rect.y, rect.z, rect.w, sRowRadius * s, border,
-                              mMenuColorButtonFlatUnfocused, mMenuColorSeparators);
-        }
+        const unsigned int fill {focused ? focusedFill : mMenuColorButtonFlatUnfocused};
+        const unsigned int outline {focused ? mMenuColorScrollIndicators : mMenuColorSeparators};
+        mRenderer->drawRect(rect.x, rect.y, rect.z, rect.w, outline, outline);
+        mRenderer->drawRect(rect.x + border, rect.y + border, rect.z - border * 2.0f,
+                            rect.w - border * 2.0f, fill, fill);
     }
 
     renderChildren(trans);

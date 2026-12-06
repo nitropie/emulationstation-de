@@ -8,22 +8,16 @@
 
 #include "guis/GuiProfileChooser.h"
 
-#include "UiTestDriver.h"
-
-#include "Settings.h"
 #include "SystemStatus.h"
+#include "UiTestDriver.h"
 #include "Window.h"
-#include "guis/CardDraw.h"
 #include "guis/GuiChooserSystemMenu.h"
 #include "guis/GuiMsgBox.h"
 #include "guis/GuiOnboarding.h"
 #include "guis/GuiPasscodePrompt.h"
 #include "renderers/Renderer.h"
-#include "views/ViewController.h"
 #include "utils/LocalizationUtil.h"
 #include "utils/TimeUtil.h"
-
-#include <cstdlib>
 
 #include <algorithm>
 #include <cmath>
@@ -50,7 +44,6 @@ namespace
     constexpr unsigned int sFrameLineColor {0x9A9AA0FF};
     constexpr unsigned int sTextColor {0xFAFAFAFF};
     constexpr unsigned int sDimTextColor {0xA8A8AEFF};
-    constexpr unsigned int sErrorColor {0xFF8A80FF};
 
     std::string entryName(const ProfileChooser::Entry& entry)
     {
@@ -84,7 +77,7 @@ GuiProfileChooser::GuiProfileChooser(ProfileChooser::Model model)
 
     const float s {scale()};
 
-    mMessage = std::make_shared<TextComponent>("", Font::get(FONT_SIZE_MEDIUM), sErrorColor,
+    mMessage = std::make_shared<TextComponent>("", Font::get(FONT_SIZE_MEDIUM), mMenuColorRed,
                                                ALIGN_CENTER, ALIGN_CENTER, glm::ivec2 {0, 0},
                                                glm::vec3 {mWidth * 0.1f, 96.0f * s, 0.0f},
                                                glm::vec2 {mWidth * 0.8f, 60.0f * s});
@@ -97,19 +90,16 @@ GuiProfileChooser::GuiProfileChooser(ProfileChooser::Model model)
     addChild(mNoticeDetail.get());
 
     mAdminBadge = std::make_shared<TextComponent>(
-        std::string {_("ADMIN")} + "  \uf132", Font::get(14.0f * s), sTextColor,
+        std::string {_("ADMIN")} + "  \uf132", Font::get(FONT_SIZE_SMALL), sTextColor,
         ALIGN_CENTER, ALIGN_CENTER, glm::ivec2 {0, 0}, glm::vec3 {0.0f, 508.0f * s, 0.0f},
-        glm::vec2 {96.0f * s, 24.0f * s});
+        glm::vec2 {108.0f * s, 26.0f * s});
     addChild(mAdminBadge.get());
 
-    // Chrome: clock top-left, connectivity top-right, using the same status flags and
-    // resources as SystemStatusComponent (which needs a loaded theme).
     mClock = std::make_shared<TextComponent>(
         UiTest::isActive() ?
             std::string {"00:00"} :
             Utils::Time::timeToString(Utils::Time::now(), "%H:%M"),
-        Font::get(FONT_SIZE_SMALL),
-        sDimTextColor, ALIGN_LEFT, ALIGN_CENTER, glm::ivec2 {0, 0},
+        Font::get(FONT_SIZE_SMALL), sDimTextColor, ALIGN_LEFT, ALIGN_CENTER, glm::ivec2 {0, 0},
         glm::vec3 {24.0f * s, 14.0f * s, 0.0f}, glm::vec2 {160.0f * s, 22.0f * s});
     addChild(mClock.get());
 
@@ -131,12 +121,12 @@ GuiProfileChooser::GuiProfileChooser(ProfileChooser::Model model)
     }
 
     mFocus = std::max(0, mModel.highlight());
+    mAnimatedFocus = static_cast<float>(mFocus);
     buildTiles();
-    refreshFocus();
+    updateCarouselLayout();
     if (mModel.notice().present)
         showNotice();
 
-    // First chrome sample without waiting for the poll interval.
     const SystemStatus::Status status {SystemStatus::getInstance().getStatus(false)};
     mWifi.setVisible(status.hasWifi);
     mBluetooth.setVisible(status.hasBluetooth);
@@ -148,10 +138,10 @@ void GuiProfileChooser::buildTiles()
         const ProfileChooser::Entry& entry {mModel.entries()[index]};
 
         std::shared_ptr<ImageComponent> tile {std::make_shared<ImageComponent>()};
-        if (entry.kind == ProfileChooser::Kind::Profile ||
-            entry.kind == ProfileChooser::Kind::Guest)
+        if (entry.kind != ProfileChooser::Kind::NewProfile && !entry.avatarImagePath.empty())
             tile->setImage(entry.avatarImagePath);
         tile->setResize(sSideSize * scale(), sSideSize * scale());
+        tile->setCornerAntiAliasing(true);
         addChild(tile.get());
         mTiles.push_back(tile);
 
@@ -165,7 +155,7 @@ void GuiProfileChooser::buildTiles()
 
 void GuiProfileChooser::showNotice()
 {
-    mMessage->setColor(sErrorColor);
+    mMessage->setColor(mMenuColorRed);
     mMessage->setText(noticeHeadline());
     mNoticeDetail->setText(noticeDetailText(mModel.notice().message));
 }
@@ -213,62 +203,81 @@ float GuiProfileChooser::sideSize() const
     return sSideSize * scale();
 }
 
+float GuiProfileChooser::tileSizeFor(const int index) const
+{
+    const float absDist {std::abs(static_cast<float>(index) - mAnimatedFocus)};
+    const float t {std::clamp(1.0f - absDist, 0.0f, 1.0f)};
+    return sideSize() + (focusedSize() - sideSize()) * t;
+}
+
 glm::vec2 GuiProfileChooser::tilePosition(const int index) const
 {
-    const int focus {mFocus};
-    const int distance {index - focus};
-    const float size {distance == 0 ? focusedSize() : sideSize()};
-    const float centerX {
-        mWidth / 2.0f +
-        (distance == 0 ? 0.0f :
-                         (distance > 0 ? sFocusedHalfGap + (distance - 1) * sSidePitch :
-                                         -sFocusedHalfGap + (distance + 1) * sSidePitch) *
-                             scale())};
-    const float top {(distance == 0 ? sFocusedTop : sSideTop) * scale()};
+    const float distance {static_cast<float>(index) - mAnimatedFocus};
+    const float absDist {std::abs(distance)};
+    const float t {std::clamp(1.0f - absDist, 0.0f, 1.0f)};
+    const float size {tileSizeFor(index)};
+    float offsetX {0.0f};
+    if (absDist <= 1.0f)
+        offsetX = distance * sFocusedHalfGap;
+    else if (distance > 0.0f)
+        offsetX = sFocusedHalfGap + (distance - 1.0f) * sSidePitch;
+    else
+        offsetX = -sFocusedHalfGap + (distance + 1.0f) * sSidePitch;
+    const float centerX {mWidth / 2.0f + offsetX * scale()};
+    const float top {(sSideTop + (sFocusedTop - sSideTop) * t) * scale()};
     return {centerX - size / 2.0f, top};
 }
 
 glm::vec2 GuiProfileChooser::labelPosition(const int index) const
 {
+    const float absDist {std::abs(static_cast<float>(index) - mAnimatedFocus)};
+    const float t {std::clamp(1.0f - absDist, 0.0f, 1.0f)};
     const glm::vec2 tile {tilePosition(index)};
-    const bool focused {index == mFocus};
-    return {tile.x, (focused ? sNameFocusedTop : sNameSideTop) * scale()};
+    return {tile.x, (sNameSideTop + (sNameFocusedTop - sNameSideTop) * t) * scale()};
 }
 
-void GuiProfileChooser::refreshFocus()
+void GuiProfileChooser::updateCarouselLayout()
 {
-    const int focus {mFocus};
     for (std::size_t index {0}; index < mTiles.size(); ++index) {
-        const int distance {static_cast<int>(index) - focus};
-        const bool visible {std::abs(distance) <= 2};
-        mTiles[index]->setVisible(visible);
+        const float absDist {std::abs(static_cast<float>(index) - mAnimatedFocus)};
+        const bool visible {absDist <= 2.5f};
+        const ProfileChooser::Entry& entry {mModel.entries()[index]};
+        const bool hasImage {entry.kind != ProfileChooser::Kind::NewProfile &&
+                             !entry.avatarImagePath.empty()};
+        mTiles[index]->setVisible(visible && hasImage);
         mNames[index]->setVisible(visible);
         if (!visible)
             continue;
-        const bool isFocused {distance == 0};
-        const float size {isFocused ? focusedSize() : sideSize()};
-        mTiles[index]->setImage(mModel.entries()[index].avatarImagePath);
-        mTiles[index]->setResize(size, size);
+        const float size {tileSizeFor(static_cast<int>(index))};
+        const float focusWeight {std::clamp(1.0f - absDist, 0.0f, 1.0f)};
         const glm::vec2 tile {tilePosition(static_cast<int>(index))};
-        mTiles[index]->setPosition(tile.x, tile.y);
-        mTiles[index]->setOpacity(isFocused ? 1.0f : (std::abs(distance) == 1 ? 0.75f : 0.5f));
+        if (hasImage) {
+            mTiles[index]->setResize(size, size);
+            mTiles[index]->setCornerRadius((8.0f + 6.0f * focusWeight) * scale());
+            mTiles[index]->setPosition(tile.x, tile.y);
+            const float opacity {
+                absDist <= 1.0f ? (1.0f - 0.25f * absDist) :
+                                  std::clamp(0.75f - 0.25f * (absDist - 1.0f), 0.25f, 0.75f)};
+            mTiles[index]->setOpacity(opacity);
+        }
 
         const glm::vec2 label {labelPosition(static_cast<int>(index))};
-        const float labelWidth {isFocused ? focusedSize() : sideSize()};
-        mNames[index]->setText(entryName(mModel.entries()[index]));
-        mNames[index]->setColor(isFocused ? sTextColor : sDimTextColor);
+        mNames[index]->setText(entryName(entry));
+        mNames[index]->setColor(static_cast<int>(index) == mFocus ? sTextColor : sDimTextColor);
         mNames[index]->setPosition(
-            std::round(label.x + (labelWidth - mNames[index]->getSize().x) / 2.0f), label.y);
+            std::round(label.x + (size - mNames[index]->getSize().x) / 2.0f), label.y);
     }
 
-    const bool admin {focus >= 0 && focus < static_cast<int>(mModel.entries().size()) &&
-                      mModel.entries()[focus].kind == ProfileChooser::Kind::Profile &&
-                      mModel.entries()[focus].role == "admin"};
+    const bool admin {mFocus >= 0 && mFocus < static_cast<int>(mModel.entries().size()) &&
+                      mModel.entries()[mFocus].kind == ProfileChooser::Kind::Profile &&
+                      mModel.entries()[mFocus].role == "admin"};
     mAdminBadge->setVisible(admin);
     if (admin) {
-        mAdminBadge->setSize(96.0f * scale(), 24.0f * scale());
-        mAdminBadge->setPosition(std::round((mWidth - 96.0f * scale()) / 2.0f),
-                                 508.0f * scale());
+        const glm::vec2 focusedPos {tilePosition(mFocus)};
+        const float focusedW {tileSizeFor(mFocus)};
+        mAdminBadge->setPosition(
+            std::round(focusedPos.x + (focusedW - mAdminBadge->getSize().x) / 2.0f),
+            508.0f * scale());
     }
 }
 
@@ -318,7 +327,6 @@ void GuiProfileChooser::publish(const SessionAction::Request& request)
     std::string error;
     if (SessionAction::publish(request, error)) {
         mSelectionSent = true;
-        mMessage->setText(_("STARTING PROFILE"));
         return;
     }
     mWindow->pushGui(new GuiMsgBox(error));
@@ -326,10 +334,6 @@ void GuiProfileChooser::publish(const SessionAction::Request& request)
 
 void GuiProfileChooser::openSystemMenu()
 {
-    // The chooser runs without a theme; use the same menu colours the settings
-    // screens use, with a dark selector so the white row text stays readable.
-    ViewController::getInstance()->setMenuColors();
-    mMenuColorSelector = 0x3E3E46FF;
     mWindow->pushGui(new GuiChooserSystemMenu());
 }
 
@@ -345,14 +349,18 @@ bool GuiProfileChooser::input(InputConfig* config, Input input)
     if (config->isMappedLike("left", input)) {
         if (mFocus > 0) {
             --mFocus;
-            refreshFocus();
+            if (UiTest::isActive())
+                mAnimatedFocus = static_cast<float>(mFocus);
+            updateCarouselLayout();
         }
         return true;
     }
     if (config->isMappedLike("right", input)) {
         if (mFocus + 1 < static_cast<int>(mTiles.size())) {
             ++mFocus;
-            refreshFocus();
+            if (UiTest::isActive())
+                mAnimatedFocus = static_cast<float>(mFocus);
+            updateCarouselLayout();
         }
         return true;
     }
@@ -366,6 +374,15 @@ bool GuiProfileChooser::input(InputConfig* config, Input input)
 void GuiProfileChooser::update(const int deltaTime)
 {
     mTestClock = UiTest::isActive();
+    const float target {static_cast<float>(mFocus)};
+    if (std::abs(mAnimatedFocus - target) > 0.001f) {
+        const float step {1.0f - std::exp(-static_cast<float>(deltaTime) / 70.0f)};
+        mAnimatedFocus += (target - mAnimatedFocus) * step;
+        if (std::abs(mAnimatedFocus - target) <= 0.002f)
+            mAnimatedFocus = target;
+        updateCarouselLayout();
+    }
+
     mClockAccumulator += deltaTime;
     if (mClockAccumulator >= 500) {
         mClockAccumulator = 0;
@@ -403,19 +420,35 @@ std::string GuiProfileChooser::sceneState() const
 void GuiProfileChooser::drawTile(const glm::mat4& trans, const int index)
 {
     Renderer* renderer {Renderer::getInstance()};
-    const bool focused {index == mFocus};
-    const float size {focused ? focusedSize() : sideSize()};
+    const float absDist {std::abs(static_cast<float>(index) - mAnimatedFocus)};
+    const float focusWeight {std::clamp(1.0f - absDist, 0.0f, 1.0f)};
+    const float size {tileSizeFor(index)};
     const glm::vec2 position {tilePosition(index)};
-    const float radius {(focused ? 14.0f : 8.0f) * scale()};
-    const float border {std::max(1.0f, 1.0f * scale())};
+    const float radius {(8.0f + 6.0f * focusWeight) * scale()};
+    const float border {std::max(1.0f, scale())};
+    const bool showBorder {index == mFocus ||
+                           mModel.entries()[index].kind == ProfileChooser::Kind::NewProfile};
 
-    renderer->setMatrix(trans);
-    CardDraw::rounded(renderer, position.x, position.y, size, size, radius, border,
-                      focused ? sTileFocusedFill : sTileColor, sBorderColor);
+    if (showBorder) {
+        const glm::mat4 borderTrans {glm::translate(
+            trans,
+            glm::vec3 {std::round(position.x - border), std::round(position.y - border), 0.0f})};
+        renderer->setMatrix(borderTrans);
+        renderer->drawRect(0.0f, 0.0f, size + border * 2.0f, size + border * 2.0f, sBorderColor,
+                           sBorderColor, false, 1.0f, 1.0f, Renderer::BlendFactor::SRC_ALPHA,
+                           Renderer::BlendFactor::ONE_MINUS_SRC_ALPHA, radius + border);
+    }
+    const unsigned int fill {index == mFocus ? sTileFocusedFill : sTileColor};
+    const glm::mat4 tileTrans {
+        glm::translate(trans, glm::vec3 {std::round(position.x), std::round(position.y), 0.0f})};
+    renderer->setMatrix(tileTrans);
+    renderer->drawRect(0.0f, 0.0f, size, size, fill, fill, false, 1.0f, 1.0f,
+                       Renderer::BlendFactor::SRC_ALPHA,
+                       Renderer::BlendFactor::ONE_MINUS_SRC_ALPHA, radius);
 
     if (mModel.entries()[index].kind == ProfileChooser::Kind::NewProfile) {
-        // A drawn plus, no extra asset.
-        const float arm {(focused ? size : size * 0.8f) * 0.18f};
+        renderer->setMatrix(trans);
+        const float arm {(index == mFocus ? size : size * 0.8f) * 0.18f};
         const float bar {std::max(2.0f, 2.0f * scale())};
         renderer->drawRect(position.x + size / 2.0f - arm, position.y + size / 2.0f - bar / 2.0f,
                            arm * 2.0f, bar, sTextColor, sTextColor);
@@ -431,65 +464,49 @@ void GuiProfileChooser::render(const glm::mat4& parentTrans)
     renderer->setMatrix(trans);
     renderer->drawRect(0.0f, 0.0f, mWidth, mHeight, sCanvasColor, sCanvasColor);
 
+    // Bottom help bar panel matching Linear's helpsystemPanel.
+    renderer->drawRect(0.0f, mHeight - 44.0f * scale(), mWidth, 44.0f * scale(), 0x000000FF,
+                       0x000000FF);
+
     if (!mModel.isUsable()) {
         GuiComponent::render(trans);
+        if (Window::getInstance()->peekGui() == this)
+            Window::getInstance()->renderHelpPromptsEarly();
         return;
     }
 
-    // Signature framing lines around the side tiles.
-    const float line {std::max(1.0f, 1.0f * scale())};
+    const float line {std::max(1.0f, scale())};
     renderer->drawRect(0.0f, sLineTop * scale(), sLineGapLeft * scale(), line, sFrameLineColor,
                        sFrameLineColor);
     renderer->drawRect(sLineGapRight * scale(), sLineTop * scale(),
-                       mWidth - sLineGapRight * scale(), line, sFrameLineColor,
+                       mWidth - sLineGapRight * scale(), line, sFrameLineColor, sFrameLineColor);
+    renderer->drawRect(0.0f, sLineBottom * scale(), sLineGapLeft * scale(), line, sFrameLineColor,
                        sFrameLineColor);
-    renderer->drawRect(0.0f, sLineBottom * scale(), sLineGapLeft * scale(), line,
-                       sFrameLineColor, sFrameLineColor);
     renderer->drawRect(sLineGapRight * scale(), sLineBottom * scale(),
-                       mWidth - sLineGapRight * scale(), line, sFrameLineColor,
-                       sFrameLineColor);
+                       mWidth - sLineGapRight * scale(), line, sFrameLineColor, sFrameLineColor);
 
     for (std::size_t index {0}; index < mTiles.size(); ++index) {
-        if (std::abs(static_cast<int>(index) - mFocus) > 2)
+        if (std::abs(static_cast<float>(index) - mAnimatedFocus) > 2.5f)
             continue;
         drawTile(trans, static_cast<int>(index));
     }
 
-    // Admin pill under the focused label.
     if (mAdminBadge->isVisible()) {
-        const std::string badge {mAdminBadge->getValue()};
         const float width {mAdminBadge->getSize().x};
         const float height {mAdminBadge->getSize().y};
-        const float x {(mWidth - width) / 2.0f};
+        const float x {mAdminBadge->getPosition().x};
         const float y {mAdminBadge->getPosition().y};
         renderer->setMatrix(trans);
-        CardDraw::roundedOutline(renderer, x, y, width, height, 4.0f * scale(), line, sBorderColor);
-        (void)badge;
+        renderer->drawRect(x, y, width, line, sBorderColor, sBorderColor);
+        renderer->drawRect(x, y + height - line, width, line, sBorderColor, sBorderColor);
+        renderer->drawRect(x, y, line, height, sBorderColor, sBorderColor);
+        renderer->drawRect(x + width - line, y, line, height, sBorderColor, sBorderColor);
     }
 
     GuiComponent::render(trans);
 
-    // The avatar images are square; round their corners over the solid canvas and draw the
-    // light outline on the focused tile and on the New Profile tile.
-    renderer->setMatrix(trans);
-    for (std::size_t index {0}; index < mTiles.size(); ++index) {
-        if (std::abs(static_cast<int>(index) - mFocus) > 2)
-            continue;
-        const bool focused {static_cast<int>(index) == mFocus};
-        const float size {focused ? focusedSize() : sideSize()};
-        const glm::vec2 position {tilePosition(static_cast<int>(index))};
-        const float radius {(focused ? 14.0f : 8.0f) * scale()};
-        CardDraw::cornerMask(renderer, position.x, position.y, size, size, radius,
-                             sCanvasColor);
-        if (focused || mModel.entries()[index].kind == ProfileChooser::Kind::NewProfile)
-            CardDraw::roundedOutline(renderer, position.x, position.y, size, size, radius, line,
-                                     sBorderColor);
-    }
-
-    // The native help bar is drawn by the window before the top GUI, so a
-    // full-screen canvas must draw it again on top of the solid black strip.
-    renderer->setMatrix(trans);
-    renderer->drawRect(0.0f, mHeight - 44.0f * scale(), mWidth, 44.0f * scale(), 0x000000FF,
-                       0x000000FF);
-    Window::getInstance()->renderHelpPromptsEarly();
+    // Only draw the chooser's own help bar when no menu/dialog is stacked above it,
+    // matching ViewController::render() so stacked menus cleanly replace the help bar.
+    if (Window::getInstance()->peekGui() == this)
+        Window::getInstance()->renderHelpPromptsEarly();
 }

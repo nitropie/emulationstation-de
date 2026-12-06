@@ -11,6 +11,7 @@
 #define ES_APP_GUIS_GUI_WELCOME_H
 
 #include "GuiComponent.h"
+#include "components/ButtonComponent.h"
 #include "components/ImageComponent.h"
 #include "components/TextComponent.h"
 
@@ -38,8 +39,7 @@ private:
     std::shared_ptr<TextComponent> mClock;
     std::shared_ptr<TextComponent> mHeading;
     std::shared_ptr<TextComponent> mBody;
-    std::shared_ptr<TextComponent> mCta;
-    std::shared_ptr<TextComponent> mCtaArrow;
+    std::shared_ptr<ButtonComponent> mCta;
     ImageComponent mLogo;
     ImageComponent mWifi;
     ImageComponent mBluetooth;

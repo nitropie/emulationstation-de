@@ -6,7 +6,6 @@
 
 #include "guis/ProfileHeaderStrip.h"
 
-#include "guis/CardDraw.h"
 #include "profiles/ProfileMode.h"
 #include "profiles/ProfileRbac.h"
 #include "renderers/Renderer.h"
@@ -19,8 +18,6 @@
 namespace
 {
     constexpr float sReferenceWidth {1280.0f};
-    constexpr unsigned int sTextColor {0xFAFAFAFF};
-    constexpr unsigned int sBadgeBorder {0x8A8A90FF};
     constexpr const char* sShield {"\uf132"};
 } // namespace
 
@@ -43,7 +40,7 @@ ProfileHeaderStrip::ProfileHeaderStrip(std::string displayName,
 
     mName = std::make_shared<TextComponent>(mDisplayName, Font::get(FONT_SIZE_MEDIUM,
                                                                    FONT_PATH_BOLD),
-                                            sTextColor, ALIGN_LEFT, ALIGN_CENTER);
+                                            mMenuColorTitle, ALIGN_LEFT, ALIGN_CENTER);
     addChild(mName.get());
 
     std::string badgeText;
@@ -62,7 +59,7 @@ ProfileHeaderStrip::ProfileHeaderStrip(std::string displayName,
     }
     if (!badgeText.empty()) {
         mBadgeText = std::make_shared<TextComponent>(
-            badgeText, Font::get(FONT_SIZE_SMALL), sTextColor, ALIGN_CENTER, ALIGN_CENTER,
+            badgeText, Font::get(FONT_SIZE_SMALL), mMenuColorPrimary, ALIGN_CENTER, ALIGN_CENTER,
             glm::ivec2 {0, 0}, glm::vec3 {0.0f, 0.0f, 0.0f},
             glm::vec2 {108.0f * s, 24.0f * s});
         addChild(mBadgeText.get());
@@ -134,7 +131,8 @@ void ProfileHeaderStrip::render(const glm::mat4& parentTrans)
     const float avatarSize {52.0f * s};
     const float avatarX {edge};
     const float avatarY {(mSize.y - avatarSize) / 2.0f};
-    renderer->drawRect(avatarX, avatarY, avatarSize, avatarSize, 0x3A3A40FF, 0x3A3A40FF);
+    renderer->drawRect(avatarX, avatarY, avatarSize, avatarSize, mMenuColorButtonFlatUnfocused,
+                       mMenuColorButtonFlatUnfocused);
     if (!mAvatarPath.empty()) {
         mAvatar.setImage(mAvatarPath);
         mAvatar.setResize(avatarSize, avatarSize);
@@ -152,8 +150,15 @@ void ProfileHeaderStrip::render(const glm::mat4& parentTrans)
         const float badgeHeight {40.0f * s};
         const float badgeX {mSize.x - badgeWidth - edge};
         const float badgeY {(mSize.y - badgeHeight) / 2.0f};
-        CardDraw::roundedOutline(renderer, badgeX, badgeY, badgeWidth, badgeHeight, 4.0f * s,
-                                 std::max(1.0f, 1.0f * s), sBadgeBorder);
+        const float line {std::max(1.0f, renderer->getScreenResolutionModifier())};
+        renderer->drawRect(badgeX, badgeY, badgeWidth, line, mMenuColorSeparators,
+                           mMenuColorSeparators);
+        renderer->drawRect(badgeX, badgeY + badgeHeight - line, badgeWidth, line,
+                           mMenuColorSeparators, mMenuColorSeparators);
+        renderer->drawRect(badgeX, badgeY, line, badgeHeight, mMenuColorSeparators,
+                           mMenuColorSeparators);
+        renderer->drawRect(badgeX + badgeWidth - line, badgeY, line, badgeHeight,
+                           mMenuColorSeparators, mMenuColorSeparators);
         mBadgeText->setSize(badgeWidth, badgeHeight);
         mBadgeText->setPosition(std::round(badgeX), std::round(badgeY));
         mBadgeText->render(trans);

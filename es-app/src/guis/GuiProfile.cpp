@@ -11,7 +11,7 @@
 #include "components/ImageComponent.h"
 #include "components/TextComponent.h"
 #include "guis/GuiAvatarPicker.h"
-#include "guis/GuiCardDialog.h"
+#include "guis/GuiMsgBox.h"
 #include "guis/GuiTextEditKeyboardPopup.h"
 #include "guis/GuiTextEditPopup.h"
 #include "profiles/AvatarManifest.h"
@@ -46,7 +46,7 @@ GuiProfile::GuiProfile()
                                                     ProfileMode::metadata()->avatarId());
     }
 
-    mMessage = std::make_shared<TextComponent>("", Font::get(FONT_SIZE_SMALL), 0xFF8A80FF,
+    mMessage = std::make_shared<TextComponent>("", Font::get(FONT_SIZE_SMALL), mMenuColorRed,
                                                ALIGN_CENTER, ALIGN_CENTER);
     addChild(mMessage.get());
     buildRows();
@@ -175,8 +175,8 @@ void GuiProfile::commitOnExit()
     Window* window {mWindow};
     const auto refuse = [window](const std::string& message) {
         window->defer([window, message] {
-            window->pushGui(new GuiCardDialog(_("PROFILE NOT UPDATED"), {message},
-                                              {{_("OK"), nullptr}}));
+            window->pushGui(new GuiMsgBox(std::string {_("PROFILE NOT UPDATED")} + "\n\n" +
+                                          message));
         });
     };
 
@@ -223,7 +223,7 @@ void GuiProfile::commitOnExit()
 
 void GuiProfile::setMessage(const std::string& text, const bool isError)
 {
-    mMessage->setColor(isError ? 0xFF8A80FF : mMenuColorSecondary);
+    mMessage->setColor(isError ? mMenuColorRed : mMenuColorSecondary);
     mMessage->setText(text);
     mMessage->setVisible(!text.empty());
     mMessage->setPosition((mSize.x - mMessage->getSize().x) / 2.0f, mSize.y - 40.0f);

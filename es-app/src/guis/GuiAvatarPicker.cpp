@@ -6,24 +6,12 @@
 
 #include "guis/GuiAvatarPicker.h"
 
-#include "guis/CardDraw.h"
-
-#include "Window.h"
 #include "renderers/Renderer.h"
+#include "resources/Font.h"
 #include "utils/LocalizationUtil.h"
 
 #include <algorithm>
 #include <cmath>
-
-namespace
-{
-    constexpr unsigned int sCanvasColor {0x373737FF};
-    constexpr unsigned int sTextColor {0xFAFAFAFF};
-    constexpr unsigned int sDimTextColor {0xA8A8AEFF};
-    constexpr unsigned int sBorderColor {0xFAFAFAFF};
-    constexpr unsigned int sTrackColor {0x4A4A50FF};
-    constexpr unsigned int sThumbColor {0xA8A8AEFF};
-} // namespace
 
 GuiAvatarPicker::GuiAvatarPicker(ProfileAvatars::Manifest manifest,
                                  std::string selectedId,
@@ -34,26 +22,41 @@ GuiAvatarPicker::GuiAvatarPicker(ProfileAvatars::Manifest manifest,
     , mOnChosen {std::move(onChosen)}
     , mOnBack {std::move(onBack)}
 {
-    mWidth = Renderer::getInstance()->getScreenWidth();
-    mHeight = Renderer::getInstance()->getScreenHeight();
-    setPosition(0.0f, 0.0f);
-    setSize(mWidth, mHeight);
-
+    Renderer* renderer {Renderer::getInstance()};
     const float s {scale()};
-    mHeading = std::make_shared<TextComponent>(_("CHOOSE AN AVATAR"), Font::get(FONT_SIZE_LARGE),
-                                               sTextColor, ALIGN_CENTER, ALIGN_CENTER,
-                                               glm::ivec2 {0, 0},
-                                               glm::vec3 {0.0f, 96.0f * s, 0.0f},
-                                               glm::vec2 {mWidth, 40.0f * s});
+    const float padding {24.0f * s};
+    const float titleHeight {Font::get(FONT_SIZE_LARGE)->getLetterHeight() +
+                             renderer->getScreenHeight() * 0.055f};
+    mTileSize = std::round(96.0f * s);
+    mTileGap = std::round(14.0f * s);
+
+    const float gridWidth {columns() * mTileSize + (columns() - 1) * mTileGap};
+    const float gridHeight {visibleRows() * mTileSize + (visibleRows() - 1) * mTileGap};
+    const int totalRows {(static_cast<int>(mManifest.avatars().size()) + columns() - 1) /
+                         columns()};
+    const float scrollbarExtra {totalRows > visibleRows() ? 18.0f * s : 0.0f};
+
+    setSize(std::round(gridWidth + padding * 2.0f + scrollbarExtra),
+            std::round(titleHeight + padding + gridHeight + padding));
+    mBackground.fitTo(mSize);
+    setPosition(std::round((renderer->getScreenWidth() - mSize.x) / 2.0f),
+                std::round((renderer->getScreenHeight() * 0.94f - mSize.y) / 2.0f));
+
+    mTitleDividerY = std::round(titleHeight);
+    mGridLeft = padding;
+    mGridTop = std::round(titleHeight + padding);
+
+    mHeading = std::make_shared<TextComponent>(
+        _("CHOOSE AN AVATAR"), Font::get(FONT_SIZE_LARGE), mMenuColorTitle, ALIGN_CENTER,
+        ALIGN_CENTER, glm::ivec2 {0, 0}, glm::vec3 {0.0f, 0.0f, 0.0f},
+        glm::vec2 {mSize.x, titleHeight});
     addChild(mHeading.get());
 
     const std::vector<ProfileAvatars::AvatarEntry>& avatars {mManifest.avatars()};
     for (std::size_t index {0}; index < avatars.size(); ++index) {
         std::shared_ptr<ImageComponent> tile {std::make_shared<ImageComponent>()};
         tile->setImage(mManifest.pathFor(avatars[index]));
-        tile->setResize(104.0f * s, 104.0f * s);
-        const glm::vec2 position {tilePosition(static_cast<int>(index))};
-        tile->setPosition(position.x, position.y);
+        tile->setResize(mTileSize, mTileSize);
         addChild(tile.get());
         mTiles.push_back(tile);
         if (avatars[index].id == mSelectedId)
@@ -65,7 +68,7 @@ GuiAvatarPicker::GuiAvatarPicker(ProfileAvatars::Manifest manifest,
 
 float GuiAvatarPicker::scale() const
 {
-    return mHeight / 720.0f;
+    return Renderer::getInstance()->getScreenHeight() / 720.0f;
 }
 
 int GuiAvatarPicker::columns() const
@@ -80,10 +83,10 @@ int GuiAvatarPicker::visibleRows() const
 
 glm::vec2 GuiAvatarPicker::tilePosition(const int index) const
 {
-    const float s {scale()};
     const int column {index % columns()};
     const int row {index / columns() - mScrollRow};
-    return {390.0f * s + column * 122.0f * s, 157.0f * s + row * 122.0f * s};
+    return {mGridLeft + column * (mTileSize + mTileGap),
+            mGridTop + row * (mTileSize + mTileGap)};
 }
 
 void GuiAvatarPicker::ensureFocusVisible()
@@ -98,14 +101,16 @@ void GuiAvatarPicker::ensureFocusVisible()
 
 void GuiAvatarPicker::refreshFocus()
 {
-    const std::vector<ProfileAvatars::AvatarEntry>& avatars {mManifest.avatars()};
     for (std::size_t index {0}; index < mTiles.size(); ++index) {
+        const int row {static_cast<int>(index) / columns()};
+        const bool visible {row >= mScrollRow && row < mScrollRow + visibleRows()};
+        mTiles[index]->setVisible(visible);
+        if (!visible)
+            continue;
         const glm::vec2 position {tilePosition(static_cast<int>(index))};
         mTiles[index]->setPosition(position.x, position.y);
-        const bool focused {static_cast<int>(index) == mFocus};
-        mTiles[index]->setOpacity(focused ? 1.0f : 0.75f);
+        mTiles[index]->setOpacity(static_cast<int>(index) == mFocus ? 1.0f : 0.72f);
     }
-    (void)avatars;
 }
 
 bool GuiAvatarPicker::input(InputConfig* config, Input input)
@@ -178,43 +183,36 @@ void GuiAvatarPicker::render(const glm::mat4& parentTrans)
 {
     Renderer* renderer {Renderer::getInstance()};
     const glm::mat4 trans {parentTrans * getTransform()};
-    const float s {scale()};
-    renderer->setMatrix(trans);
-    renderer->drawRect(0.0f, 0.0f, mWidth, mHeight, sCanvasColor, sCanvasColor);
+    const float border {std::max(1.0f, renderer->getScreenResolutionModifier())};
+    const float focusRing {std::max(3.0f, std::round(3.0f * scale()))};
 
-    GuiComponent::render(trans);
-
-    // The avatar images are square: round their corners over the solid canvas, and draw a thin
-    // light outline around the selected tile.
+    mBackground.render(trans);
     renderer->setMatrix(trans);
-    const float size {104.0f * s};
-    const float radius {10.0f * s};
-    const float border {std::max(1.0f, 1.0f * s)};
-    for (std::size_t index {0}; index < mTiles.size(); ++index) {
-        if (!mTiles[index]->isVisible())
-            continue;
-        const glm::vec2 position {tilePosition(static_cast<int>(index))};
-        CardDraw::cornerMask(renderer, position.x, position.y, size, size, radius, sCanvasColor);
-        if (static_cast<int>(index) == mFocus)
-            CardDraw::roundedOutline(renderer, position.x, position.y, size, size, radius,
-                                     border, sBorderColor);
+    renderer->drawRect(0.0f, mTitleDividerY, mSize.x, border, mMenuColorSeparators,
+                       mMenuColorSeparators);
+
+    if (mFocus >= 0 && static_cast<std::size_t>(mFocus) < mTiles.size() &&
+        mTiles[static_cast<std::size_t>(mFocus)]->isVisible()) {
+        const glm::vec2 pos {tilePosition(mFocus)};
+        renderer->drawRect(pos.x - focusRing, pos.y - focusRing, mTileSize + focusRing * 2.0f,
+                           mTileSize + focusRing * 2.0f, mMenuColorPopupText,
+                           mMenuColorPopupText);
     }
 
-    // The same solid black native help bar as the chooser and Welcome.
-    renderer->setMatrix(trans);
-    renderer->drawRect(0.0f, mHeight - 44.0f * s, mWidth, 44.0f * s, 0x000000FF, 0x000000FF);
-    Window::getInstance()->renderHelpPromptsEarly();
+    renderChildren(trans);
 
-    // Scrollbar track and thumb.
     const int totalRows {(static_cast<int>(mTiles.size()) + columns() - 1) / columns()};
     if (totalRows > visibleRows()) {
-        const float trackX {884.0f * s};
-        const float top {160.0f * s};
-        const float height {460.0f * s};
-        renderer->drawRect(trackX, top, 4.0f * s, height, sTrackColor, sTrackColor);
-        const float thumbHeight {height * visibleRows() / totalRows};
-        const float thumbTop {top + (height - thumbHeight) * mScrollRow /
-                                       std::max(1, totalRows - visibleRows())};
-        renderer->drawRect(trackX, thumbTop, 6.0f * s, thumbHeight, sThumbColor, sThumbColor);
+        const float s {scale()};
+        const float trackX {mSize.x - 18.0f * s};
+        const float gridHeight {visibleRows() * mTileSize + (visibleRows() - 1) * mTileGap};
+        renderer->setMatrix(trans);
+        renderer->drawRect(trackX, mGridTop, 4.0f * s, gridHeight, mMenuColorSeparators,
+                           mMenuColorSeparators);
+        const float thumbHeight {gridHeight * visibleRows() / totalRows};
+        const float thumbTop {mGridTop + (gridHeight - thumbHeight) * mScrollRow /
+                                             std::max(1, totalRows - visibleRows())};
+        renderer->drawRect(trackX, thumbTop, 4.0f * s, thumbHeight, mMenuColorScrollIndicators,
+                           mMenuColorScrollIndicators);
     }
 }

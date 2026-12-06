@@ -7,6 +7,6 @@ key return up
 wait-text "PROFILE INFO" 120
 key return down
 key return up
-wait-text "profile-info name=David 2 avatar=cat changed=false" 200
+wait-text "profile-info name=David 2 avatar=dynamite changed=false" 200
 capture metadata-avatar
 quit

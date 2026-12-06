@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "default": "dog",
+  "avatars": [
+    {
+      "id": "dog",
+      "file": "dog.png",
+      "label": "Dog"
+    },
+    {
+      "id": "dynamite",
+      "file": "dynamite.png",
+      "label": "Dynamite"
+    },
+    {
+      "id": "chattering-teeth",
+      "file": "chattering-teeth.png",
+      "label": "Chattering teeth"
+    },
+    {
+      "id": "witch-moon",
+      "file": "witch-moon.png",
+      "label": "Witch and moon"
+    },
+    {
+      "id": "roller-skates",
+      "file": "roller-skates.png",
+      "label": "Roller skates"
+    },
+    {
+      "id": "trenchcoat",
+      "file": "trenchcoat.png",
+      "label": "Trenchcoat"
+    },
+    {
+      "id": "campfire",
+      "file": "campfire.png",
+      "label": "Campfire"
+    },
+    {
+      "id": "sandcastle",
+      "file": "sandcastle.png",
+      "label": "Sandcastle"
+    },
+    {
+      "id": "hockey-stick",
+      "file": "hockey-stick.png",
+      "label": "Hockey stick"
+    },
+    {
+      "id": "flytrap",
+      "file": "flytrap.png",
+      "label": "Venus flytrap"
+    },
+    {
+      "id": "wave",
+      "file": "wave.png",
+      "label": "Wave"
+    },
+    {
+      "id": "banana-split",
+      "file": "banana-split.png",
+      "label": "Banana split"
+    },
+    {
+      "id": "robot",
+      "file": "robot.png",
+      "label": "Robot"
+    },
+    {
+      "id": "star-medal",
+      "file": "star-medal.png",
+      "label": "Star medal"
+    },
+    {
+      "id": "shield-swords",
+      "file": "shield-swords.png",
+      "label": "Shield and swords"
+    },
+    {
+      "id": "diving-helmet",
+      "file": "diving-helmet.png",
+      "label": "Diving helmet"
+    }
+  ]
+}

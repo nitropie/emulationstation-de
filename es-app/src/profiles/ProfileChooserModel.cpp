@@ -186,8 +186,8 @@ namespace ProfileChooser
             }};
 
         std::string error;
-        std::optional<ProfileAvatars::Manifest> manifest {
-            ProfileAvatars::Manifest::load(catalog.avatarManifest, files, error)};
+        std::optional<ProfileAvatars::Manifest> manifest {ProfileAvatars::Manifest::load(
+            ProfileAvatars::resolveManifestPath(catalog.avatarManifest), files, error)};
         if (!manifest.has_value())
             sink("avatar manifest unusable: " + error);
         const std::string manifestDefault {manifest.has_value() ? manifest->defaultId() : ""};

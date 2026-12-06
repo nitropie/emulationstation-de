@@ -18,7 +18,7 @@ key right up
 wait-frames 10
 key return down
 key return up
-wait-text "profile-info name=David 2 avatar=cat changed=true" 120
+wait-text "profile-info name=David 2 avatar=dynamite changed=true" 120
 capture action-11111111-1111-4111-8111-111111111111-3
 # Leaving PROFILE INFO commits the staged avatar.
 wait-text "PROFILE INFO" 120

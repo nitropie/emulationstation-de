@@ -70,7 +70,8 @@ namespace
 
         std::string error;
         std::optional<ProfileAvatars::Manifest> manifest {ProfileAvatars::Manifest::load(
-            sSession.avatarManifestPath(), ProfileState::systemFileOperations(), error)};
+            ProfileAvatars::resolveManifestPath(sSession.avatarManifestPath()),
+            ProfileState::systemFileOperations(), error)};
         if (!manifest.has_value()) {
             sError = error;
             logProblem(error);

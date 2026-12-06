@@ -68,7 +68,7 @@ key right down
 key right up
 key return down
 key return up
-wait-text "profile-info name=David 2 avatar=cat changed=true" 200
+wait-text "profile-info name=David 2 avatar=dynamite changed=true" 200
 
 # Leave once: one atomic update-profile carries both fields.
 key backspace down

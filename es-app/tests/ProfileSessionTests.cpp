@@ -103,6 +103,42 @@ TEST_CASE(validCatalogResolvesTheProfile)
     EXPECT(second.entry().metadata.find(sProfileB) != std::string::npos);
 }
 
+TEST_CASE(theAvatarManifestIsAnOptionalOverride)
+{
+    using namespace ProfileSession;
+
+    const std::string entry {
+        R"({"appdata":"/P/home/ES-DE","avatar":"dog","displayName":"David",)"
+        R"("home":"/P/home","id":")" + std::string {sProfileA} +
+        R"(","metadata":"/P/profile.json","saves":"/P/home/saves",)"
+        R"("xdgCacheHome":"/P/k","xdgConfigHome":"/P/c","xdgDataHome":"/P/d",)"
+        R"("xdgStateHome":"/P/s"})"};
+    const std::string base {
+        R"({"default":")" + std::string {sProfileA} + R"(","libraryRoot":"/L",)"};
+    const std::string tail {R"("profiles":[)" + entry + R"(],"version":1})"};
+
+    // Absent and empty both mean the frontend's baked-in resources; a fixture
+    // may still name an explicit manifest.
+    const Context absent {fromCatalog(base + tail, sProfileA)};
+    EXPECT(absent.active());
+    EXPECT(absent.avatarManifestPath().empty());
+
+    const Context empty {fromCatalog(base + R"("avatarManifest":"",)" + tail, sProfileA)};
+    EXPECT(empty.active());
+    EXPECT(empty.avatarManifestPath().empty());
+
+    const Context explicitPath {
+        fromCatalog(base + R"("avatarManifest":"/fixture/avatars.json",)" + tail, sProfileA)};
+    EXPECT(explicitPath.active());
+    EXPECT(explicitPath.avatarManifestPath() == "/fixture/avatars.json");
+
+    // A present non-string is still a producer bug, never a silent fallback.
+    const Context invalid {
+        fromCatalog(base + R"("avatarManifest":5,)" + tail, sProfileA)};
+    EXPECT(!invalid.active());
+    EXPECT(invalid.error().find("avatar manifest") != std::string::npos);
+}
+
 TEST_CASE(catalogCarriesTheAuthoritativeMetadataAndPasscodeFacts)
 {
     using namespace ProfileSession;

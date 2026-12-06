@@ -79,7 +79,7 @@ private:
     int mAvatarFocus {0};
     std::string mManifestError;
 
-    // Manifest data, copied from NITROPIE_AVATAR_MANIFEST at construction.
+    // Manifest data, resolved from NITROPIE_AVATAR_MANIFEST or the baked-in resources.
     std::string mManifestDirectory;
     std::string mManifestDefault;
     std::vector<std::string> mAvatarIds;

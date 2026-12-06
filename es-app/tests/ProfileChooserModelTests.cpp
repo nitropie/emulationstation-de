@@ -12,6 +12,7 @@
 #include "Log.h"
 #include "profiles/ProfileChooserModel.h"
 #include "profiles/ProfileSession.h"
+#include "utils/FileSystemUtil.h"
 
 #include "ProfileDatabaseTestSupport.h"
 #include "profiles/ProfileStateFile.h"
@@ -250,6 +251,25 @@ TEST_CASE(chooserPrefersTheCatalogMetadataProjection)
     EXPECT(!legacy.entries()[0].resolved);
     EXPECT(legacy.entries()[0].displayName == ProfileChooser::PLACEHOLDER_NAME);
     fs::remove_all(root);
+}
+
+TEST_CASE(chooserFallsBackToTheBakedInAvatarsWithoutACatalogManifest)
+{
+    Fixture fixture {"baked-in-avatars"};
+    fixture.catalog.avatarManifest.clear();
+    Utils::FileSystem::setExePath("");
+
+    const ProfileChooser::Model model {ProfileChooser::Model::load(
+        fixture.catalog, "", "", ProfileState::systemFileOperations())};
+    EXPECT(model.isUsable());
+    EXPECT(!model.entries().empty());
+    // A is seeded with the real "dog" avatar; the catalog names no manifest, so
+    // the chooser must resolve it from the baked-in resources.
+    const std::string bakedIn {fs::path {ES_APP_RESOURCES_DIR} / "avatars" / "dog.png"};
+    EXPECT(fs::exists(bakedIn));
+    EXPECT(!model.entries()[0].avatarImagePath.empty());
+    if (fs::exists(bakedIn) && !model.entries()[0].avatarImagePath.empty())
+        EXPECT(fs::equivalent(model.entries()[0].avatarImagePath, bakedIn));
 }
 
 TEST_CASE(chooserReplaysTheCatalogProjectionOverAStaleMetadataRow)

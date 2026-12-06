@@ -609,7 +609,8 @@ if(BUILD_TESTS)
                                ${CMAKE_CURRENT_SOURCE_DIR}/../es-core/tests)
     target_compile_definitions(es-app-tests PRIVATE
                                ES_APP_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data"
-                               ES_APP_UI_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/ui")
+                               ES_APP_UI_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/ui"
+                               ES_APP_RESOURCES_DIR="${CMAKE_SOURCE_DIR}/resources")
     # Same link line as es-app, as linking es-core pulls in the static LunaSVG library. The
     # application objects come first so the linker resolves their es-core references.
     target_link_libraries(es-app-tests ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS} es-app-objects es-core

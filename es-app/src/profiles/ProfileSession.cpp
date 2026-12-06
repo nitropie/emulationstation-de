@@ -207,10 +207,13 @@ ProfileSession::Context ProfileSession::fromCatalog(const std::string& catalogBy
         return context;
     }
 
-    if (!readString(document, "avatarManifest", context.mCatalog.avatarManifest) ||
-        context.mCatalog.avatarManifest.empty()) {
-        context.mError = "the profile catalog has no avatar manifest";
-        return context;
+    // The avatar set is baked into the frontend now. A catalog may still carry
+    // an explicit manifest for fixtures; absent or empty means the resources.
+    if (document.HasMember("avatarManifest")) {
+        if (!readString(document, "avatarManifest", context.mCatalog.avatarManifest)) {
+            context.mError = "the profile catalog avatar manifest is not a string";
+            return context;
+        }
     }
 
     if (!readOptionalBool(document, "allowGuestProfile", context.mCatalog.allowGuestProfile,

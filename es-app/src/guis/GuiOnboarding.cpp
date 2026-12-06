@@ -146,9 +146,10 @@ GuiOnboarding::GuiOnboarding(const Purpose purpose)
 
 void GuiOnboarding::loadManifest()
 {
-    const std::string path {envOrEmpty("NITROPIE_AVATAR_MANIFEST")};
+    const std::string path {
+        ProfileAvatars::resolveManifestPath(envOrEmpty("NITROPIE_AVATAR_MANIFEST"))};
     if (path.empty()) {
-        mManifestError = "the avatar manifest path is not set";
+        mManifestError = "no avatar manifest is available";
         return;
     }
     std::string error;
@@ -327,7 +328,8 @@ void GuiOnboarding::openAvatarPicker()
 {
     std::string error;
     const std::optional<ProfileAvatars::Manifest> manifest {ProfileAvatars::Manifest::load(
-        envOrEmpty("NITROPIE_AVATAR_MANIFEST"), ProfileState::systemFileOperations(), error)};
+        ProfileAvatars::resolveManifestPath(envOrEmpty("NITROPIE_AVATAR_MANIFEST")),
+        ProfileState::systemFileOperations(), error)};
     if (!manifest.has_value()) {
         setMessage(error.empty() ? _("NO AVATARS ARE AVAILABLE") : error);
         return;

@@ -46,6 +46,12 @@ namespace ProfileAvatars
         std::vector<AvatarEntry> mAvatars;
     };
 
+    // The baked-in manifest installed with the frontend resources.
+    std::string defaultManifestPath();
+    // An explicit fixture/catalog override wins; an empty path resolves the
+    // baked-in manifest, so a frontend without NITROPIE_AVATAR_MANIFEST works.
+    std::string resolveManifestPath(const std::string& explicitPath);
+
     // True for ^[a-z0-9-]{1,32}$.
     bool isAvatarId(const std::string& text);
 } // namespace ProfileAvatars

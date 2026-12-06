@@ -9,7 +9,9 @@
 #include "TestHarness.h"
 
 #include "profiles/AvatarManifest.h"
+#include "utils/FileSystemUtil.h"
 
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -110,4 +112,61 @@ TEST_CASE(duplicateAvatarFileIsRejected)
     EXPECT(!manifest.has_value());
     EXPECT(error.find("twice") != std::string::npos);
     fs::remove(path);
+}
+
+TEST_CASE(bakedInAvatarResourcesResolveThroughResourceManager)
+{
+    // The test binary is linked into the source root beside resources/. Point
+    // ResourceManager at it through /proc/self/exe, exactly as the frontend does.
+    Utils::FileSystem::setExePath("");
+
+    const std::string manifestPath {ProfileAvatars::defaultManifestPath()};
+    const fs::path bakedIn {fs::path {ES_APP_RESOURCES_DIR} / "avatars" / "avatars.json"};
+    EXPECT(!manifestPath.empty());
+    EXPECT(fs::exists(manifestPath));
+    if (!fs::exists(manifestPath) || !fs::exists(bakedIn))
+        return;
+    EXPECT(fs::equivalent(manifestPath, bakedIn));
+
+    std::string error;
+    const std::optional<ProfileAvatars::Manifest> manifest {
+        ProfileAvatars::Manifest::load(manifestPath, ProfileState::systemFileOperations(), error)};
+    EXPECT(manifest.has_value());
+    EXPECT(error.empty());
+    if (!manifest.has_value())
+        return;
+
+    EXPECT(manifest->defaultId() == "dog");
+    // The ids and their order are part of the shipped contract: device.db rows
+    // store them, so regenerating the set must not reorder existing avatars.
+    const std::vector<std::string> expectedIds {
+        "dog",          "dynamite",     "chattering-teeth", "witch-moon",
+        "roller-skates", "trenchcoat",  "campfire",         "sandcastle",
+        "hockey-stick", "flytrap",      "wave",             "banana-split",
+        "robot",        "star-medal",   "shield-swords",    "diving-helmet"};
+    EXPECT(manifest->avatars().size() == expectedIds.size());
+    const char pngSignature[8] {'\x89', 'P', 'N', 'G', '\r', '\n', '\x1a', '\n'};
+    for (std::size_t index {0}; index < manifest->avatars().size(); ++index) {
+        const ProfileAvatars::AvatarEntry& avatar {manifest->avatars()[index]};
+        if (index < expectedIds.size())
+            EXPECT(avatar.id == expectedIds[index]);
+        const std::string path {manifest->pathFor(avatar)};
+        const bool regular {fs::is_regular_file(path)};
+        EXPECT(regular);
+        if (!regular)
+            continue;
+        std::ifstream file {path, std::ios::binary};
+        char signature[8] {};
+        file.read(signature, 8);
+        EXPECT(file.gcount() == 8);
+        EXPECT(std::memcmp(signature, pngSignature, 8) == 0);
+        EXPECT(fs::file_size(path) > 8);
+    }
+
+    // An explicit override still wins for fixtures, and an empty one resolves
+    // the baked-in manifest again.
+    const std::string explicitPath {"/fixture/avatars/avatars.json"};
+    EXPECT(ProfileAvatars::resolveManifestPath(explicitPath) == explicitPath);
+    EXPECT(ProfileAvatars::resolveManifestPath("") == manifestPath);
+    EXPECT(ProfileAvatars::resolveManifestPath(manifestPath) == manifestPath);
 }

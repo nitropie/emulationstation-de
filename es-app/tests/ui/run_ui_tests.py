@@ -1363,6 +1363,9 @@ def stage_chooser(fixture_root, run_dir, chooser, nonce):
     onboarding = chooser.get("onboarding", False)
     if not isinstance(onboarding, bool):
         fail("chooser.onboarding must be a boolean")
+    baked_in_avatars = chooser.get("bakedInAvatars", False)
+    if not isinstance(baked_in_avatars, bool):
+        fail("chooser.bakedInAvatars must be a boolean")
 
     # A scenario may stage a minimal es_settings.xml under the chooser HOME. The controller
     # scenarios disable the input-device notification popup so the scene stays deterministic;
@@ -1398,8 +1401,9 @@ def stage_chooser(fixture_root, run_dir, chooser, nonce):
             "NITROPIE_SESSION_ROOT": session_root,
             "NITROPIE_SWITCH_REQUEST": os.path.join(session_root, "switch-request.json"),
             "NITROPIE_ONBOARDING": "1",
-            "NITROPIE_AVATAR_MANIFEST": manifest_path,
         }
+        if not baked_in_avatars:
+            env["NITROPIE_AVATAR_MANIFEST"] = manifest_path
         return home, appdata, env
 
     # A scenario may add profiles by display name, so the six-entry row variant reuses this
@@ -1483,6 +1487,10 @@ def stage_chooser(fixture_root, run_dir, chooser, nonce):
     facts = chooser_login_facts(chooser, ids)
     for entry in catalog["profiles"]:
         entry.update(facts.get(entry["id"], {}))
+    if baked_in_avatars:
+        # The field is an optional fixture override now: leaving it out proves the
+        # chooser resolves the baked-in resources.
+        catalog.pop("avatarManifest", None)
     catalog_text = json.dumps(catalog, indent=2, sort_keys=True) + "\n"
     catalog_path = os.path.join(profiles_root, "catalog.json")
     with open(catalog_path, "w", encoding="utf-8") as handle:
@@ -1504,8 +1512,9 @@ def stage_chooser(fixture_root, run_dir, chooser, nonce):
         "NITROPIE_SESSION_ROOT": session_root,
         "NITROPIE_SWITCH_REQUEST": os.path.join(session_root, "switch-request.json"),
         "NITROPIE_PROFILE_CATALOG": catalog_path,
-        "NITROPIE_AVATAR_MANIFEST": manifest_path,
     }
+    if not baked_in_avatars:
+        env["NITROPIE_AVATAR_MANIFEST"] = manifest_path
     notice = chooser.get("notice")
     invalid_notice = chooser.get("invalidNotice")
     notice_path = os.path.join(session_root, "session-notice.json")
@@ -2738,7 +2747,6 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
             "profilesRoot": profiles_root,
             "sessionRoot": session_root,
             "backupRoot": backup_root,
-            "avatarManifest": os.path.join(avatars_dir, "avatars.json"),
             "exec": [wrapper],
             "chooserExec": [wrapper],
             # The per-profile Phase 1 migration tool next to the frontend binary: the dev-loop

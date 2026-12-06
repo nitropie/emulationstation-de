@@ -13,7 +13,6 @@
 #include "GuiComponent.h"
 #include "Sound.h"
 #include "SystemData.h"
-#include "UiTestDriver.h"
 #include "components/DateTimeComponent.h"
 #include "components/GIFAnimComponent.h"
 #include "components/GameSelectorComponent.h"
@@ -32,6 +31,13 @@
 
 class SystemData;
 
+#if defined(ES_DE_CODEC_UI_TESTS)
+namespace UiTest
+{
+    class SystemViewAccess;
+}
+#endif
+
 class SystemView : public GuiComponent
 {
 public:
@@ -43,18 +49,6 @@ public:
     void onHide() override;
     void onTransition() override;
     void goToSystem(SystemData* system, bool animate);
-
-    bool replaceGifForUiTest(const std::string& path)
-    {
-        if (!UiTest::isEnabled() || !mPrimary || mPrimary->getCursor() < 0 ||
-            static_cast<size_t>(mPrimary->getCursor()) >= mSystemElements.size())
-            return false;
-        auto& animations {mSystemElements[mPrimary->getCursor()].GIFAnimComponents};
-        if (animations.size() != 1)
-            return false;
-        animations.front()->setAnimation(path);
-        return true;
-    }
 
     bool input(InputConfig* config, Input input) override;
     void update(int deltaTime) override;
@@ -129,6 +123,9 @@ protected:
     void onCursorChanged(const CursorState& state);
 
 private:
+#if defined(ES_DE_CODEC_UI_TESTS)
+    friend class UiTest::SystemViewAccess;
+#endif
     void populate();
     void updateGameCount(SystemData* system = nullptr);
     void updateGameSelectors();

@@ -1,8 +1,8 @@
 # Native UI test scenarios
 
 Runs the `es-de-ui-test` build of the frontend headless, drives it with injected SDL input, and
-asserts the rendered scene and the persisted data. It runs in the es-de derivation check as the
-`es-ui-tests` ctest and can be run by hand.
+asserts the rendered scene and the persisted data. The derivation runs `es-ui-tests` and
+`es-codec-ui-tests` through CTest.
 
 ## How it runs
 
@@ -31,7 +31,7 @@ scenario's `elapsedSeconds`.
 Inside the es-de build directory:
 
 ```
-ctest -R es-ui-tests --output-on-failure
+ctest -R '^es-(codec-)?ui-tests$' --output-on-failure
 ```
 
 Inside a nix build of the package, this is part of `checkPhase` together with `es-core-tests` and
@@ -52,6 +52,11 @@ python3 es-app/tests/ui/run_ui_tests.py \
   --work-dir /tmp/es-ui-tests \
   --scenario favourite
 ```
+
+For a codec scenario such as `gif-replacement`, use `--binary ./es-de-codec-ui-test`.
+This executable is available with `BUILD_TESTS=ON` and is kept out of the installation.
+The runner supplies the fixed frame step and capture rectangle independently. Scenario
+metadata selects the codec suite with `"group": "codec"`.
 
 The runner fails, and does not skip, when no EGL vendor file or no software Mesa driver is found.
 

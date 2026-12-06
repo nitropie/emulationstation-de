@@ -1,0 +1,6 @@
+{
+  "group": "codec",
+  "fixture": "image-artwork",
+  "runs": 2,
+  "pixelChecker": "imageio"
+}

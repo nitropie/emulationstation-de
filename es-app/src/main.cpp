@@ -50,6 +50,9 @@
 #include "profiles/SessionAction.h"
 
 #include "UiTestDriver.h"
+#if defined(ES_DE_CODEC_UI_TESTS)
+#include "CodecUiTest.h"
+#endif
 
 #include <SDL2/SDL_events.h>
 #include <SDL2/SDL_timer.h>
@@ -603,7 +606,11 @@ void applicationLoop()
             }
         }
 #endif
+#if defined(ES_DE_CODEC_UI_TESTS)
         window->update(UiTest::adjustDeltaTime(deltaTime));
+#else
+        window->update(deltaTime);
+#endif
 
         // Offers a newly connected Bluetooth audio device from any screen, which the per screen
         // update hooks cannot do as only the topmost one of them runs.

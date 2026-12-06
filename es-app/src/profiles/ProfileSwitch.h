@@ -7,7 +7,7 @@
 //  hands this process a session nonce, a readiness pipe and a request path; in legacy mode
 //  none of that exists and every entry point is a safe no-op.
 //
-//  This file contains no UI: the menu entry and the chooser belong to 9q0.5.
+//  This file contains no UI: menus and the profile chooser live under guis/.
 //
 
 #ifndef ES_APP_PROFILES_PROFILE_SWITCH_H

@@ -3,8 +3,8 @@
 //  ES-DE Frontend
 //  RevisionSummary.h
 //
-//  Pure summary generator for configuration history (zp2.5a). The rollback and resetToSeed
-//  commits 5a creates use it; runtime commit summaries stay unchanged until zp2.5b.
+//  Pure summary generator for configuration history. Used by menu commits,
+//  rollback, and resetToSeed.
 //
 
 #ifndef ES_APP_PROFILES_REVISION_SUMMARY_H

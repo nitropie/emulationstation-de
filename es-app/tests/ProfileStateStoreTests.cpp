@@ -48,7 +48,7 @@ namespace
         return result.value_or(ProfileRecordKey::fromPath("invalid", type, "invalid").value());
     }
 
-    // The .8 store is not part of this ticket. This double implements the same contract so the
+    // This double implements the Store contract so the
     // isolation, default and dirty-state rules are testable now.
     class InMemoryStore final : public ProfileState::Store
     {

@@ -398,7 +398,8 @@ of a switch request and an ordinary exit.
 - Textlist entries, including game names in a textlist theme, are drawn by the list component and
   are not children of the GUI tree. Scenario assertions use the metadata panel, the theme's game
   and favourite counters, and the persisted gamelist instead.
-- The driver is compiled into the shipped binary but is inert unless `ES_DE_UI_TEST_SCRIPT` is set;
+- The shipped `es-de` binary links `UiTestDriverStub.cpp` (a no-op stub with no environment hooks);
+  only the build-only `es-de-ui-test` binary links `UiTestDriver.cpp`.
   it prints a warning line when active.
 - The harness needs an OpenGL ES context. It runs on the SDL offscreen driver with Mesa
   `llvmpipe` and EGL; a missing driver or EGL vendor file is a failure.

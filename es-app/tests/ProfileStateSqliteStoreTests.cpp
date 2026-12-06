@@ -162,7 +162,7 @@ namespace
 
 TEST_CASE(sqlitePlayStatusPersistsWithoutTouchingRevisions)
 {
-    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-zp2-play")};
+    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-profile-play")};
     const fs::path path {directory / "profile.db"};
     EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(path, sProfileId));
 
@@ -247,7 +247,7 @@ TEST_CASE(sqlitePlayStatusPersistsWithoutTouchingRevisions)
 
 TEST_CASE(sqlitePreferencesCreateScopedRevisionsAndCoalesce)
 {
-    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-zp2-prefs")};
+    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-profile-prefs")};
     const fs::path path {directory / "profile.db"};
     EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(path, sProfileId));
 
@@ -316,7 +316,7 @@ TEST_CASE(sqlitePreferencesCreateScopedRevisionsAndCoalesce)
 
 TEST_CASE(sqliteGamePrefsRollbackIsScopedAndAppendOnly)
 {
-    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-zp2-groll")};
+    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-profile-groll")};
     const fs::path path {directory / "profile.db"};
     EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(path, sProfileId));
 
@@ -403,7 +403,7 @@ TEST_CASE(sqliteGamePrefsRollbackIsScopedAndAppendOnly)
 
 TEST_CASE(sqliteSystemPrefsRollbackLeavesGameScopesAndPlayStatus)
 {
-    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-zp2-sroll")};
+    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-profile-sroll")};
     const fs::path path {directory / "profile.db"};
     EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(path, sProfileId));
 
@@ -449,7 +449,7 @@ TEST_CASE(sqliteSystemPrefsRollbackLeavesGameScopesAndPlayStatus)
 
 TEST_CASE(sqliteDefaultRowsAreDeletedAndHistoryKept)
 {
-    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-zp2-def")};
+    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-profile-def")};
     const fs::path path {directory / "profile.db"};
     EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(path, sProfileId));
 
@@ -488,7 +488,7 @@ TEST_CASE(sqliteDefaultRowsAreDeletedAndHistoryKept)
 
 TEST_CASE(sqliteProfileMetadataReadsAndWritesTheDatabase)
 {
-    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-zp2-meta")};
+    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-profile-meta")};
     const fs::path path {directory / "profile.db"};
     EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(path, sProfileId));
 
@@ -547,7 +547,7 @@ TEST_CASE(sqliteProfileMetadataReadsAndWritesTheDatabase)
 
 TEST_CASE(sqliteProfileMetadataUnresolvedCasesLeaveTheBytesAlone)
 {
-    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-zp2-meta-bad")};
+    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-profile-meta-bad")};
 
     // Missing database: unresolved and no file created.
     const fs::path missing {directory / "missing.db"};
@@ -608,7 +608,7 @@ TEST_CASE(sqliteProfileMetadataUnresolvedCasesLeaveTheBytesAlone)
 
 TEST_CASE(sqliteProfileModeBlocksAnUnresolvedDatabase)
 {
-    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-zp2-mode")};
+    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-profile-mode")};
 
     // An unresolved SQLite-backed store never offers a backup recovery: the database is the only
     // authority and there are no .bak files.
@@ -683,7 +683,7 @@ TEST_CASE(sqliteProfileModeBlocksAnUnresolvedDatabase)
 
 TEST_CASE(sqliteFlushFailureKeepsPlayStatusStaged)
 {
-    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-zp2-fail")};
+    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-profile-fail")};
     const fs::path path {directory / "profile.db"};
     EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(path, sProfileId));
 
@@ -716,7 +716,7 @@ TEST_CASE(sqliteFlushFailureKeepsPlayStatusStaged)
 
 TEST_CASE(sqliteFlushCheckpointsTheWal)
 {
-    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-zp2-wal")};
+    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-profile-wal")};
     const fs::path session {directory / "session"};
     const fs::path database {session / "profile.db"};
     const fs::path avatars {session / "avatars.json"};

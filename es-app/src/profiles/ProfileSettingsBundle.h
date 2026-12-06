@@ -3,7 +3,7 @@
 //  ES-DE Frontend
 //  ProfileSettingsBundle.h
 //
-//  The Nix-owned runtime profile settings bundle (epic design section 3.1). One immutable JSON
+//  The Nix-owned runtime profile settings bundle. One immutable JSON
 //  file per appliance carries the policy entries and, per profile, the settings seed. ES-DE reads
 //  it in profile mode only; an unset, unreadable or invalid bundle fails closed.
 //

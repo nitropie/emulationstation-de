@@ -1,6 +1,6 @@
 //  SPDX-License-Identifier: MIT
 //
-//  es-de-migration: the 6B staging helper.
+//  es-de-migration: offline migration and staging helper.
 //
 //  It reads a request and verified input copies under one inherited staging
 //  directory descriptor, produces the shared gamelist and the initial

@@ -1,6 +1,6 @@
 //  SPDX-License-Identifier: MIT
 //
-//  bad-penguin 6B: existing-fork gamelist split and reconstruction.
+//  Offline gamelist split and reconstruction helper.
 //
 //  This module owns the two serializers used by the offline migration split:
 //  GamelistFileParser::writeSharedDocument for the shared XML and
@@ -9,7 +9,7 @@
 //  or writes anything itself.
 //
 //  The report produced from these structures is a staging artefact. It is not
-//  the migration receipt, it carries no authority, and 6C must refuse a
+//  the migration receipt, it carries no authority, and the publisher must refuse a
 //  blocked tree.
 //
 
@@ -36,7 +36,7 @@ namespace MigrationSplit
         std::string state;
     };
 
-    // One diagnostic item. `blocking` items prevent 6C publication; the rest
+    // One diagnostic item. `blocking` items prevent publication; the rest
     // are warnings (wrong-typed values are warnings, as the state format
     // already treats them).
     struct Item {

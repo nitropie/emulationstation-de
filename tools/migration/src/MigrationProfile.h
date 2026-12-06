@@ -3,7 +3,7 @@
 //  ES-DE Frontend
 //  MigrationProfile.h
 //
-//  The per-profile Phase 1 -> profile.db migration (zp2.4a), and the profile settings bundle
+//  Per-profile legacy-file -> profile.db migration and the profile settings bundle
 //  validator. Staging only: every write happens below the inherited staging descriptor.
 //
 

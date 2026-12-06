@@ -78,7 +78,7 @@ namespace ProfileRbac
 
     bool canLogout(const State& state)
     {
-        // Guest LOGOUT is additionally passcode-gated by the Guest UX slice.
+        // Guest LOGOUT is additionally passcode-gated by GuestExit.
         return !state.kiosk;
     }
 

@@ -1,6 +1,6 @@
 //  SPDX-License-Identifier: MIT
 //
-//  Tests for the zp2.4a profile-db migration and validate-bundle.
+//  Tests for the profile-db migration and validate-bundle.
 //
 
 #include "TestHarness.h"

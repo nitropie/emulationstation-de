@@ -3,7 +3,7 @@
 //  ES-DE Frontend
 //  GuiHistory.h
 //
-//  The configuration history screens (zp2.5b): SETTINGS HISTORY for the ui_settings scope and
+//  The configuration history screens: SETTINGS HISTORY for the ui_settings scope and
 //  CONFIGURATION HISTORY across every scope. Both are GuiSettings subclasses, so a committed
 //  restore or reset hands its needs-flags to the existing close handler; the direct calls are
 //  applied through ProfileHistory::applyDirectEffects exactly as HistoryRefresh.h documents.

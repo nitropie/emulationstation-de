@@ -27,8 +27,6 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/SystemData.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/UIModeController.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/UiTestDriver.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/UiTestCapture.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/UiTestScript.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/VolumeControl.h
 
     # GUIs
@@ -44,6 +42,7 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiLaunchScreen.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMediaViewerOptions.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiHistory.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiKioskMenu.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/MainMenuFooter.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMenu.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiProfile.h
@@ -52,8 +51,11 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiProfileMenu.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiProfileSecurity.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMetaDataEd.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiGuestMenu.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiOfflineGenerator.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiOnboarding.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiOrphanedDataCleanup.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiPasscodePrompt.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiScraperMenu.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiScraperMulti.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiScraperSearch.h
@@ -83,30 +85,36 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/views/ViewController.h
 
     # Profiles
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/AccountSwitch.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/AvatarManifest.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DeviceSettingsStore.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/GuestExit.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/KioskExit.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/PasscodeEntry.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/PasscodeHash.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileDatabase.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileJson.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileMetadata.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileChooserModel.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileChooserController.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileMode.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileRbac.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileRecordKey.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSession.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSettingsBundle.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSettingsStore.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileStateFile.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileStateJson.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileStateJsonStore.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileStateSqliteStore.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileStateStore.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/HistoryRefresh.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/HistoryRefreshApply.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileLayout.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileInfoDraft.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSwitch.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSwitchUi.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/RevisionStore.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/RevisionSummary.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/SessionAction.h
 )
 
 set(ES_SOURCES
@@ -127,8 +135,6 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Screensaver.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/SystemData.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/UIModeController.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/UiTestCapture.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/UiTestScript.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/VolumeControl.cpp
 
     # GUIs
@@ -203,9 +209,7 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSettingsStore.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileStateFile.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileStateJson.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileStateJsonStore.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileStateSqliteStore.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileLayout.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileInfoDraft.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/GuestExit.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DeviceSettingsStore.cpp
@@ -246,7 +250,10 @@ if(NOT IOS)
     target_include_directories(es-app-ui-test-stub PUBLIC ${COMMON_INCLUDE_DIRS}
                                                           ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
-    add_library(es-app-ui-test-driver OBJECT ${CMAKE_CURRENT_SOURCE_DIR}/src/UiTestDriver.cpp)
+    add_library(es-app-ui-test-driver OBJECT
+                ${CMAKE_CURRENT_SOURCE_DIR}/src/UiTestDriver.cpp
+                ${CMAKE_CURRENT_SOURCE_DIR}/src/UiTestCapture.cpp
+                ${CMAKE_CURRENT_SOURCE_DIR}/src/UiTestScript.cpp)
     set_target_properties(es-app-ui-test-driver PROPERTIES POSITION_INDEPENDENT_CODE ON)
     target_include_directories(es-app-ui-test-driver PUBLIC ${COMMON_INCLUDE_DIRS}
                                                             ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -264,7 +271,8 @@ elseif(APPLE)
     target_link_libraries(ES-DE ${COMMON_LIBRARIES} "-framework CoreFoundation -framework IOKit"
                                                     "-framework SystemConfiguration"
                                                     "-framework IOBluetooth" es-app-objects
-                                                    es-app-ui-test-stub es-core lunasvg::lunasvg)
+                                                    es-app-ui-test-stub es-core
+                                                    es-core-wifi-test-stub lunasvg::lunasvg)
     set_target_properties(ES-DE PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
     if(CMAKE_CXX_COMPILER_VERSION GREATER_EQUAL 15.0.0)
         target_link_options(ES-DE PRIVATE LINKER:-no_warn_duplicate_libraries)
@@ -274,19 +282,19 @@ elseif(WIN32)
     add_executable(ES-DE WIN32 ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/assets/ES-DE.rc ${ES_HEADERS})
     target_link_libraries(ES-DE ${COMMON_LIBRARIES} es-app-objects es-app-ui-test-stub es-core
-                          lunasvg::lunasvg)
+                          es-core-wifi-test-stub lunasvg::lunasvg)
     set_target_properties(ES-DE PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
 elseif(ANDROID)
     include_directories(${COMMON_INCLUDE_DIRS} ${CMAKE_CURRENT_SOURCE_DIR}/src)
     add_library(main MODULE ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp ${ES_HEADERS})
     target_link_libraries(main PRIVATE ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS}
-                          es-app-objects es-app-ui-test-stub es-core es-pdf-convert
-                          lunasvg::lunasvg)
+                          es-app-objects es-app-ui-test-stub es-core es-core-wifi-test-stub
+                          es-pdf-convert lunasvg::lunasvg)
 else()
     include_directories(${COMMON_INCLUDE_DIRS} ${CMAKE_CURRENT_SOURCE_DIR}/src)
     add_executable(es-de ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp ${ES_HEADERS})
     target_link_libraries(es-de ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS} es-app-objects
-                          es-app-ui-test-stub es-core lunasvg::lunasvg)
+                          es-app-ui-test-stub es-core es-core-wifi-test-stub lunasvg::lunasvg)
     set_target_properties(es-de PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
 endif()
 
@@ -588,7 +596,6 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/MetaDataOwnershipTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileRecordKeyTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileStateStoreTests.cpp
-                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileStateJsonStoreTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileStateSqliteStoreTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSeededFixtureTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSettingsTests.cpp
@@ -597,7 +604,6 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/AvatarManifestTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileMetadataTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSessionTests.cpp
-                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileLayoutTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileInfoDraftTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/PasscodeHashTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/GuestExitTests.cpp
@@ -609,6 +615,8 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/SessionActionTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileChooserModelTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileChooserControllerTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/src/UiTestCapture.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/src/UiTestScript.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/UiTestScriptTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/UiTestCaptureTests.cpp)
     target_include_directories(es-app-tests PRIVATE
@@ -622,7 +630,7 @@ if(BUILD_TESTS)
     # Same link line as es-app, as linking es-core pulls in the static LunaSVG library. The
     # application objects come first so the linker resolves their es-core references.
     target_link_libraries(es-app-tests ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS} es-app-objects
-                          es-app-ui-test-stub es-core lunasvg::lunasvg)
+                          es-app-ui-test-stub es-core es-core-wifi-test-stub lunasvg::lunasvg)
     add_test(NAME es-app-tests COMMAND es-app-tests)
     set_tests_properties(es-app-tests PROPERTIES TIMEOUT 120)
 
@@ -630,7 +638,7 @@ if(BUILD_TESTS)
     # helper. This target is never installed; the shipped es-de links the stub.
     add_executable(es-de-ui-test ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp ${ES_HEADERS})
     target_link_libraries(es-de-ui-test ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS} es-app-objects
-                          es-app-ui-test-driver es-core lunasvg::lunasvg)
+                          es-app-ui-test-driver es-core es-core-wifi-test-hooks lunasvg::lunasvg)
     set_target_properties(es-de-ui-test PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
 
     # A wpa_supplicant D-Bus service for the native Wi-Fi UI scenarios. The frontend talks to it
@@ -667,6 +675,12 @@ if(BUILD_TESTS)
                  COMMAND ${PYTHON3_EXECUTABLE}
                          ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/runner_temp_root_check.py)
         set_tests_properties(es-ui-runner-check PROPERTIES TIMEOUT 60)
+        # Guard against ticket/epic IDs and unguarded test env hooks in production sources.
+        add_test(NAME es-hygiene-check
+                 COMMAND ${PYTHON3_EXECUTABLE}
+                         ${CMAKE_CURRENT_SOURCE_DIR}/tests/hygiene_check.py
+                         ${CMAKE_SOURCE_DIR})
+        set_tests_properties(es-hygiene-check PROPERTIES TIMEOUT 60)
     endif()
 endif()
 

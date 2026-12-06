@@ -1,6 +1,6 @@
 //  SPDX-License-Identifier: MIT
 //
-//  Tests for the 6B offline split: the fork's shared-only XML writer and its
+//  Tests for the offline gamelist split: the fork's shared-only XML writer and its
 //  ProfileState serializer, key derivation, wrong-typed values, duplicate keys
 //  and reconstruction.
 //

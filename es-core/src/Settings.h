@@ -63,7 +63,7 @@ public:
 
     static Settings* getInstance();
 
-    // zp2.4c: a profile-mode child receives its settings from the profile store, so the startup
+    // A profile-mode child receives its settings from the profile store, so the startup
     // read of es_settings.xml is skipped. es-app decides when to call this; es-core learns
     // nothing about profiles or the environment.
     static void skipInitialLoad();

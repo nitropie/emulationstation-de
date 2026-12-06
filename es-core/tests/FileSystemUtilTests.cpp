@@ -250,7 +250,7 @@ TEST_CASE(getEscapedPathRoundTripsThroughTheShell)
 }
 #endif
 
-// The six helpers follow std::filesystem semantics. Every row of the ticket's breaking-change
+// The six helpers follow std::filesystem semantics. Every row of the path-hardening
 // table is asserted here, including the rows that were discovered during characterization.
 TEST_CASE(helperEdgeCasesFollowTheFilesystemSemantics)
 {

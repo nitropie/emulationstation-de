@@ -1,6 +1,6 @@
 //  SPDX-License-Identifier: MIT
 //
-//  Tests for zp2.5a: cross-scope listing, scoped rollback, reset to seed, summaries.
+//  Tests for configuration history: cross-scope listing, scoped rollback, reset to seed, summaries.
 //
 
 #include "TestHarness.h"
@@ -456,7 +456,7 @@ TEST_CASE(runtimeSummariesStayPinned)
     store.installSaveHandler();
     settings()->setString("Theme", "pinned");
     EXPECT(settings()->saveFile());
-    // zp2.5b: an ordinary menu commit names the keys that changed, not just the scope.
+    // An ordinary menu commit names the keys that changed, not just the scope.
     EXPECT(text(fixture.db(), "SELECT summary FROM revisions WHERE scope_type = 'ui_settings' "
                               "ORDER BY rev_id DESC LIMIT 1") == "UI settings: Theme");
     settings()->setString("ThemeColorScheme", "dark");

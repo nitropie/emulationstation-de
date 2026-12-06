@@ -3,7 +3,7 @@
 //  ES-DE Frontend
 //  MigrationProfile.cpp
 //
-//  The zp2.4a per-profile migration and bundle validator. Linux-only for profile-db; every write
+//  Per-profile migration to profile.db and runtime bundle validator. Linux-only for profile-db; every write
 //  happens below the inherited staging descriptor.
 //
 
@@ -963,7 +963,7 @@ const char* MigrationProfile::helpText()
         "The tool prepares; the caller publishes. profile-db fsyncs profile.db and report.json\n"
         "(mode 0600) and the staging directory, then exits. Publication is a no-replace rename by\n"
         "the caller under its lock; stale staging and evidence directories are cleaned only by the\n"
-        "caller. See bad-penguin-zp2.4 / zp2.4c.\n";
+        "caller.\n";
 }
 
 int MigrationProfile::runValidateBundle(const std::string& bundlePath,

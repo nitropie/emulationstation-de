@@ -1,0 +1,17 @@
+# Second logged out, so Second is the most recently used profile and leads the carousel.
+# David is the second entry now, to the right.
+wait-text "chooser focus=0" 300
+wait-text "chooser focus=0 entries=Second|David" 300
+capture chooser-after-second
+key right down
+key right up
+wait-text "chooser focus=1 entries=Second|David" 60
+key return down
+key return up
+# The default profile is an admin: its login is gated at the chooser.
+wait-text "ENTER PASSCODE" 120
+text "000000"
+wait-frames 3
+key return down
+key return up
+expect-exit

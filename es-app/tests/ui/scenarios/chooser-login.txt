@@ -1,0 +1,16 @@
+# A profile whose catalog says passcodeRequired collects the login passcode in
+# the real GuiPasscodePrompt. The digits travel to the supervisor in
+# select-profile; the frontend never verifies them.
+wait-text "chooser focus=0" 300
+assert-text "chooser focus=0 entries=David|Dolly|Unresolved profile"
+capture chooser-login-entry
+key return down
+key return up
+wait-text "ENTER PASSCODE" 120
+assert-absent "SELECT PROFILE"
+assert-text "ENTER PASSCODE"
+text "000000"
+wait-frames 3
+key return down
+key return up
+expect-exit

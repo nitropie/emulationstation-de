@@ -3,352 +3,236 @@
 //  ES-DE Frontend
 //  GuiProfile.cpp
 //
-//  The PROFILE main-menu screen.
-//
 
 #include "guis/GuiProfile.h"
 
+#include "Settings.h"
 #include "Window.h"
+#include "components/ImageComponent.h"
+#include "components/TextComponent.h"
+#include "guis/GuiAvatarPicker.h"
+#include "guis/GuiMsgBox.h"
 #include "guis/GuiTextEditKeyboardPopup.h"
+#include "guis/GuiTextEditPopup.h"
+#include "profiles/AvatarManifest.h"
 #include "profiles/ProfileMode.h"
+#include "profiles/SessionAction.h"
 #include "renderers/Renderer.h"
+#include "utils/LocalizationUtil.h"
+
+#include <memory>
+#include <utility>
 
 namespace
 {
-    constexpr int sColumns {4};
-    constexpr float sTileSize {76.0f};
-    constexpr float sGap {14.0f};
-    constexpr float sGridTop {176.0f};
-    constexpr unsigned int sBackgroundColor {0x14141EFF};
-    constexpr unsigned int sTileColor {0x2A2A38FF};
-    constexpr unsigned int sHighlightColor {0xF2C14EFF};
-    constexpr unsigned int sTextColor {0xF5F5F5FF};
-    constexpr unsigned int sDimTextColor {0x9A9AA8FF};
-    constexpr unsigned int sErrorColor {0xFF8A80FF};
+    std::shared_ptr<TextComponent> makeValueGap()
+    {
+        const float scale {Renderer::getInstance()->getScreenWidth() / 1280.0f};
+        auto gap = std::make_shared<TextComponent>(
+            "", Font::get(FONT_SIZE_SMALL), 0x00000000, ALIGN_CENTER, ALIGN_CENTER,
+            glm::ivec2 {0, 0}, glm::vec3 {0.0f, 0.0f, 0.0f},
+            glm::vec2 {10.0f * scale, 1.0f});
+        gap->setSelectable(false);
+        return gap;
+    }
 } // namespace
 
 GuiProfile::GuiProfile()
+    : GuiSettings(_("PROFILE INFO"))
+    , mWindow {Window::getInstance()}
 {
-    mWidth = Renderer::getInstance()->getScreenWidth();
-    mHeight = Renderer::getInstance()->getScreenHeight();
-    setPosition(0.0f, 0.0f);
-    setSize(mWidth, mHeight);
+    if (ProfileMode::metadata() != nullptr) {
+        mDraft = std::make_unique<ProfileInfoDraft>(ProfileMode::metadata()->displayName(),
+                                                    ProfileMode::metadata()->avatarId());
+    }
 
-    mReadOnly = !ProfileMode::isResolved();
-
-    const float s {scale()};
-
-    mTitle = std::make_shared<TextComponent>(
-        _("PROFILE"), Font::get(FONT_SIZE_LARGE), sTextColor, ALIGN_CENTER, ALIGN_CENTER,
-        glm::ivec2 {0, 0}, glm::vec3 {0.0f, 32.0f * s, 0.0f}, glm::vec2 {mWidth, 52.0f * s});
-    addChild(mTitle.get());
-
-    const glm::vec2 namePosition {nameRowPosition()};
-    const glm::vec2 nameSize {nameRowSize()};
-    mName = std::make_shared<TextComponent>(
-        "", Font::get(FONT_SIZE_MEDIUM), sTextColor, ALIGN_CENTER, ALIGN_CENTER,
-        glm::ivec2 {0, 0}, glm::vec3 {namePosition.x, namePosition.y, 0.0f}, nameSize);
-    addChild(mName.get());
-
-    mAvatarLabel = std::make_shared<TextComponent>(
-        "", Font::get(FONT_SIZE_MEDIUM), sTextColor, ALIGN_CENTER, ALIGN_CENTER,
-        glm::ivec2 {0, 0}, glm::vec3 {0.0f, 540.0f * s, 0.0f}, glm::vec2 {mWidth, 38.0f * s});
-    addChild(mAvatarLabel.get());
-
-    mMessage = std::make_shared<TextComponent>(
-        "", Font::get(FONT_SIZE_MEDIUM), sDimTextColor, ALIGN_CENTER, ALIGN_CENTER,
-        glm::ivec2 {0, 0}, glm::vec3 {0.0f, 588.0f * s, 0.0f}, glm::vec2 {mWidth, 38.0f * s});
+    mMessage = std::make_shared<TextComponent>("", Font::get(FONT_SIZE_SMALL), mMenuColorRed,
+                                               ALIGN_CENTER, ALIGN_CENTER);
     addChild(mMessage.get());
-
-    mHint = std::make_shared<TextComponent>(
-        "", Font::get(FONT_SIZE_SMALL), sDimTextColor, ALIGN_CENTER, ALIGN_CENTER,
-        glm::ivec2 {0, 0}, glm::vec3 {0.0f, 640.0f * s, 0.0f}, glm::vec2 {mWidth, 28.0f * s});
-    addChild(mHint.get());
-
-    rebuild();
-    refresh();
-
-    if (mReadOnly)
-        setMessage(ProfileMode::error().empty() ? _("PROFILE IS NOT USABLE")
-                                                : ProfileMode::error(),
-                   true);
+    buildRows();
+    refreshValues();
+    centerMenu(560.0f);
 }
 
-float GuiProfile::scale() const
+GuiProfile::~GuiProfile()
 {
-    return mHeight / 720.0f;
+    // Leaving by any route destroys the screen. Commit here, while the draft is
+    // still alive: GuiSettings::~GuiSettings runs after the derived members are
+    // gone, so a save function would see a dangling draft.
+    commitOnExit();
+    discardPendingSaves();
 }
 
-float GuiProfile::tileSize() const
+void GuiProfile::buildRows()
 {
-    return sTileSize * scale();
-}
-
-float GuiProfile::tileGap() const
-{
-    return sGap * scale();
-}
-
-float GuiProfile::gridTop() const
-{
-    return sGridTop * scale();
-}
-
-glm::vec2 GuiProfile::nameRowSize() const
-{
-    const float s {scale()};
-    return {std::min(600.0f * s, mWidth * 0.85f), 48.0f * s};
-}
-
-glm::vec2 GuiProfile::nameRowPosition() const
-{
-    const glm::vec2 size {nameRowSize()};
-    return {(mWidth - size.x) / 2.0f, 104.0f * scale()};
-}
-
-glm::vec2 GuiProfile::tilePosition(const int index) const
-{
-    const int column {index % sColumns};
-    const int row {index / sColumns};
-    const float size {tileSize()};
-    const float gap {tileGap()};
-    const float gridWidth {sColumns * size + (sColumns - 1) * gap};
-    const float x {(mWidth - gridWidth) / 2.0f + column * (size + gap)};
-    const float y {gridTop() + row * (size + gap)};
-    return {x, y};
-}
-
-int GuiProfile::avatarCount() const
-{
-    return static_cast<int>(mAvatarIds.size());
-}
-
-void GuiProfile::rebuild()
-{
-    for (const std::shared_ptr<ImageComponent>& tile : mTiles) {
-        removeChild(tile.get());
-    }
-    mTiles.clear();
-    mAvatarIds.clear();
-
-    ProfileAvatars::Manifest* manifest {ProfileMode::manifest()};
-    if (manifest == nullptr)
+    if (mDraft == nullptr) {
+        addWithLabel(_("THE PROFILE IS NOT USABLE"),
+                     std::make_shared<TextComponent>(ProfileMode::error(),
+                                                     Font::get(FONT_SIZE_SMALL),
+                                                     mMenuColorSecondary));
         return;
-
-    const float size {tileSize()};
-    for (const ProfileAvatars::AvatarEntry& entry : manifest->avatars()) {
-        const glm::vec2 position {tilePosition(static_cast<int>(mTiles.size()))};
-        std::shared_ptr<ImageComponent> tile {std::make_shared<ImageComponent>()};
-        tile->setPosition(position.x, position.y);
-        tile->setResize(size, size);
-        tile->setImage(manifest->pathFor(entry));
-        addChild(tile.get());
-        mTiles.push_back(tile);
-        mAvatarIds.push_back(entry.id);
-    }
-}
-
-void GuiProfile::refresh()
-{
-    ProfileMetadata* metadata {ProfileMode::metadata()};
-    ProfileAvatars::Manifest* manifest {ProfileMode::manifest()};
-
-    if (metadata != nullptr) {
-        mName->setText(std::string {_("NAME")} + "   " + metadata->displayName());
-    }
-    else {
-        mName->setText(std::string {_("NAME")} + "   -");
     }
 
-    if (metadata != nullptr && manifest != nullptr) {
-        const ProfileAvatars::AvatarEntry& displayed {manifest->displayFor(metadata->avatarId())};
-        mAvatarLabel->setText(displayed.label);
-        for (std::size_t index {0}; index < mAvatarIds.size(); ++index) {
-            const bool selected {mAvatarIds[index] == displayed.id};
-            mTiles[index]->setOpacity(selected ? 1.0f : 0.65f);
+    {
+        ComponentListRow row;
+        row.makeAcceptInputHandler([this] { openNameEditor(); });
+        auto label = std::make_shared<TextComponent>(_("DISPLAY NAME"),
+                                                     Font::get(FONT_SIZE_MEDIUM),
+                                                     mMenuColorPrimary);
+        label->setSelectable(true);
+        row.addElement(label, true);
+        mDisplayNameValue = std::make_shared<TextComponent>(
+            mDraft->displayName(), Font::get(FONT_SIZE_MEDIUM), mMenuColorSecondary);
+        row.addElement(mDisplayNameValue, false);
+        row.addElement(makeValueGap(), false);
+        row.addElement(getMenu().makeArrow(), false);
+        addRow(row);
+    }
+
+    {
+        ComponentListRow row;
+        row.makeAcceptInputHandler([this] { openAvatarPicker(); });
+        auto label = std::make_shared<TextComponent>(_("AVATAR"), Font::get(FONT_SIZE_MEDIUM),
+                                                     mMenuColorPrimary);
+        label->setSelectable(true);
+        row.addElement(label, true);
+        mAvatarValue = std::make_shared<ImageComponent>();
+        if (ProfileMode::manifest() != nullptr) {
+            const ProfileAvatars::AvatarEntry& entry {
+                ProfileMode::manifest()->displayFor(mDraft->avatarId())};
+            mAvatarValue->setImage(ProfileMode::manifest()->pathFor(entry));
+            const float size {Font::get(FONT_SIZE_MEDIUM)->getLetterHeight() * 1.5f};
+            mAvatarValue->setResize(size, size);
         }
-    }
-    else {
-        mAvatarLabel->setText("");
-    }
-
-    if (!mReadOnly) {
-        mHint->setText(_("A: EDIT NAME OR PICK AVATAR     B: BACK"));
-    }
-    else {
-        mHint->setText(_("READ ONLY"));
+        row.addElement(mAvatarValue, false);
+        row.addElement(makeValueGap(), false);
+        row.addElement(getMenu().makeArrow(), false);
+        addRow(row);
     }
 }
 
-void GuiProfile::setMessage(const std::string& text, const bool isError)
+void GuiProfile::refreshValues()
 {
-    mMessage->setColor(isError ? sErrorColor : sDimTextColor);
-    mMessage->setText(text);
+    if (mDraft == nullptr)
+        return;
+    if (mDisplayNameValue != nullptr)
+        mDisplayNameValue->setText(mDraft->displayName());
+    if (mAvatarValue != nullptr && ProfileMode::manifest() != nullptr) {
+        const ProfileAvatars::AvatarEntry& entry {
+            ProfileMode::manifest()->displayFor(mDraft->avatarId())};
+        mAvatarValue->setImage(ProfileMode::manifest()->pathFor(entry));
+        const float size {Font::get(FONT_SIZE_MEDIUM)->getLetterHeight() * 1.5f};
+        mAvatarValue->setResize(size, size);
+    }
+    // The value widgets changed width, so let the row layout place them again.
+    getMenu().onSizeChanged();
 }
 
 void GuiProfile::openNameEditor()
 {
-    ProfileMetadata* metadata {ProfileMode::metadata()};
-    if (mReadOnly || metadata == nullptr)
+    if (mDraft == nullptr)
         return;
-
-    mWindow->pushGui(new GuiTextEditKeyboardPopup(
-        0.5f, _("PROFILE NAME"), metadata->displayName(),
-        [this](const std::string& value) { applyName(value); }, false));
+    auto ok = [this](const std::string& value) {
+        const std::string trimmed {Utils::String::trim(value)};
+        if (trimmed.empty()) {
+            setMessage(_("A NAME IS REQUIRED"), true);
+            return;
+        }
+        mDraft->setDisplayName(trimmed);
+        setMessage("", false);
+        refreshValues();
+    };
+    if (Settings::getInstance()->getBool("VirtualKeyboard"))
+        mWindow->pushGui(new GuiTextEditKeyboardPopup(0.0f, _("DISPLAY NAME"),
+                                                      mDraft->displayName(), ok, false));
+    else
+        mWindow->pushGui(new GuiTextEditPopup(_("DISPLAY NAME"), mDraft->displayName(), ok,
+                                              false));
 }
 
-void GuiProfile::applyName(const std::string& value)
+void GuiProfile::openAvatarPicker()
 {
-    ProfileMetadata* metadata {ProfileMode::metadata()};
-    if (metadata == nullptr)
+    if (mDraft == nullptr || ProfileMode::manifest() == nullptr)
         return;
+    mWindow->pushGui(new GuiAvatarPicker(
+        *ProfileMode::manifest(), mDraft->avatarId(),
+        [this](const std::string& id) {
+            // Back from the picker keeps whatever was chosen here but does not
+            // commit; only leaving PROFILE INFO does.
+            if (mDraft != nullptr) {
+                mDraft->setAvatar(id);
+                refreshValues();
+            }
+        },
+        [] {}));
+}
+
+void GuiProfile::commitOnExit()
+{
+    if (mDraft == nullptr || !mDraft->changed())
+        return;
+
+    Window* window {mWindow};
+    const auto refuse = [window](const std::string& message) {
+        window->defer([window, message] {
+            window->pushGui(new GuiMsgBox(std::string {_("PROFILE NOT UPDATED")} + "\n\n" +
+                                          message));
+        });
+    };
 
     std::string error;
-    if (!metadata->setDisplayName(value, error)) {
-        setMessage(error, true);
-        return;
-    }
-
-    if (!ProfileMode::save(error)) {
-        setMessage(error, true);
-        // Keep the screen consistent with the file after a failed write.
-        ProfileMode::reloadMetadata();
-        refresh();
-        return;
-    }
-
-    refresh();
-    setMessage(_("SAVED"), false);
-}
-
-void GuiProfile::selectAvatar(const int index)
-{
-    ProfileAvatars::Manifest* manifest {ProfileMode::manifest()};
-    if (mReadOnly || manifest == nullptr || index < 0 || index >= avatarCount())
-        return;
-
-    ProfileMetadata* metadata {ProfileMode::metadata()};
-    if (metadata == nullptr)
-        return;
-
-    std::string error;
-    if (!metadata->setAvatar(mAvatarIds[index], error)) {
-        setMessage(error, true);
-        return;
-    }
-
-    if (!ProfileMode::save(error)) {
-        setMessage(error, true);
-        ProfileMode::reloadMetadata();
-        refresh();
-        return;
-    }
-
-    refresh();
-    setMessage(_("SAVED"), false);
-}
-
-bool GuiProfile::input(InputConfig* config, Input input)
-{
-    if (input.value == 0)
-        return false;
-
-    if (config->isMappedTo("b", input)) {
-        delete this;
-        return true;
-    }
-
-    if (mReadOnly)
-        return true;
-
-    const int count {avatarCount()};
-
-    if (config->isMappedTo("up", input)) {
-        if (mFocus > 0 && mFocus <= sColumns)
-            mFocus = 0;
-        else if (mFocus > sColumns)
-            mFocus -= sColumns;
-    }
-    else if (config->isMappedTo("down", input)) {
-        if (mFocus == 0)
-            mFocus = count > 0 ? 1 : 0;
-        else if (mFocus + sColumns <= count)
-            mFocus += sColumns;
-    }
-    else if (config->isMappedTo("left", input)) {
-        if (mFocus > 1)
-            mFocus -= 1;
-    }
-    else if (config->isMappedTo("right", input)) {
-        if (mFocus >= 1 && mFocus < count)
-            mFocus += 1;
-    }
-    else if (config->isMappedTo("a", input)) {
-        if (mFocus == 0)
-            openNameEditor();
-        else
-            selectAvatar(mFocus - 1);
+    if (SessionAction::isAvailable()) {
+        // Supervised sessions: the supervisor owns the users row and the
+        // metadata seed, so the change is submitted and never written locally.
+        SessionAction::Request request;
+        request.kind = SessionAction::Kind::UpdateProfile;
+        request.displayName = mDraft->displayName();
+        request.avatar = mDraft->avatarId();
+        SessionAction::Result result;
+        if (!SessionAction::publish(request, error, &result)) {
+            refuse(error.empty() ? _("THE PROFILE WAS NOT UPDATED") : error);
+            return;
+        }
+        // The supervisor owns the row; mirror its committed name in the live projection. The
+        // avatar is not part of the summary, so the staged value is the committed one.
+        if (ProfileMode::metadata() != nullptr) {
+            ProfileMode::metadata()->applyCommittedProjection(
+                result.displayName.empty() ? mDraft->displayName() : result.displayName,
+                mDraft->avatarId());
+        }
     }
     else {
-        return false;
+        // A profile-mode session without a daemon (the capture fixtures) writes
+        // the metadata row directly, exactly as the old inline editor did.
+        ProfileMetadata* metadata {ProfileMode::metadata()};
+        if (metadata == nullptr) {
+            refuse(_("THE PROFILE WAS NOT UPDATED"));
+            return;
+        }
+        if (!metadata->setDisplayName(mDraft->displayName(), error) ||
+            !metadata->setAvatar(mDraft->avatarId(), error) || !ProfileMode::save(error)) {
+            refuse(error.empty() ? _("THE PROFILE WAS NOT UPDATED") : error);
+            ProfileMode::reloadMetadata();
+            return;
+        }
     }
-
-    return true;
+    mDraft->commit();
+    if (!SessionAction::isAvailable())
+        ProfileMode::reloadMetadata();
 }
 
-void GuiProfile::render(const glm::mat4& parentTrans)
+void GuiProfile::setMessage(const std::string& text, const bool isError)
 {
-    Renderer* renderer {Renderer::getInstance()};
-    const glm::mat4 trans {parentTrans * getTransform()};
-    const float border {std::max(1.0f, std::round(3.0f * scale()))};
-
-    renderer->setMatrix(trans);
-    renderer->drawRect(0.0f, 0.0f, mWidth, mHeight, sBackgroundColor, sBackgroundColor);
-
-    // Name row.
-    const glm::vec2 namePosition {nameRowPosition()};
-    const glm::vec2 nameSize {nameRowSize()};
-    renderer->drawRect(namePosition.x, namePosition.y, nameSize.x, nameSize.y, 0x22222EFF,
-                       0x22222EFF);
-    if (mFocus == 0 && !mReadOnly) {
-        renderer->drawRect(namePosition.x, namePosition.y, nameSize.x, border, sHighlightColor,
-                           sHighlightColor);
-        renderer->drawRect(namePosition.x, namePosition.y + nameSize.y - border, nameSize.x,
-                           border, sHighlightColor, sHighlightColor);
-    }
-
-    // Avatar tiles: a placeholder behind every image, then children, then the focus border.
-    const float size {tileSize()};
-    for (std::size_t index {0}; index < mTiles.size(); ++index) {
-        const glm::vec2 position {tilePosition(static_cast<int>(index))};
-        renderer->drawRect(position.x, position.y, size, size, sTileColor, sTileColor);
-    }
-
-    GuiComponent::render(trans);
-
-    if (mFocus >= 1 && mFocus <= static_cast<int>(mTiles.size()) && !mReadOnly) {
-        const glm::vec2 position {tilePosition(mFocus - 1)};
-        renderer->setMatrix(trans);
-        renderer->drawRect(position.x - border, position.y - border, size + 2.0f * border, border,
-                           sHighlightColor, sHighlightColor);
-        renderer->drawRect(position.x - border, position.y + size, size + 2.0f * border, border,
-                           sHighlightColor, sHighlightColor);
-        renderer->drawRect(position.x - border, position.y, border, size, sHighlightColor,
-                           sHighlightColor);
-        renderer->drawRect(position.x + size, position.y, border, size, sHighlightColor,
-                           sHighlightColor);
-    }
+    mMessage->setColor(isError ? mMenuColorRed : mMenuColorSecondary);
+    mMessage->setText(text);
+    mMessage->setVisible(!text.empty());
+    mMessage->setPosition((mSize.x - mMessage->getSize().x) / 2.0f, mSize.y - 40.0f);
 }
 
-std::vector<HelpPrompt> GuiProfile::getHelpPrompts()
+std::string GuiProfile::sceneState() const
 {
-    std::vector<HelpPrompt> prompts;
-    if (mReadOnly) {
-        prompts.emplace_back("b", _("back"));
-        return prompts;
-    }
-
-    prompts.emplace_back("a", _("select"));
-    prompts.emplace_back("b", _("back"));
-    return prompts;
+    if (mDraft == nullptr)
+        return "profile-info unusable";
+    return "profile-info name=" + mDraft->displayName() + " avatar=" + mDraft->avatarId() +
+           " changed=" + (mDraft->changed() ? "true" : "false");
 }

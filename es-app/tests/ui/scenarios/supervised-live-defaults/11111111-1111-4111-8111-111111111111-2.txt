@@ -1,0 +1,60 @@
+wait-text "First fixture game." 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+key return down
+key return up
+wait-text "PROFILE INFO" 200
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+wait-text "SCOPE" 200
+wait-frames 10
+key right down
+key right up
+wait-frames 10
+wait-text "factory defaults" 200
+wait-frames 5
+capture history-list
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+wait-text "RESTORE REVISION?" 200
+wait-frames 5
+capture history-restore-confirm
+key return down
+key return up
+wait-frames 20
+key backspace down
+key backspace up
+wait-text "PROFILE INFO" 200
+key backspace down
+key backspace up
+wait-text "MAIN MENU" 120
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+wait-text "THEME FONT SIZE" 200
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-text "MEDIUM" 200
+wait-frames 5
+capture settings-in-session-rollback
+key backspace down
+key backspace up
+quit

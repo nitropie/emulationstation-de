@@ -176,7 +176,8 @@ void GuiScraperMenu::openAccountOptions()
     auto scraperUsernameScreenScraper = std::make_shared<TextComponent>(
         "", Font::get(FONT_SIZE_MEDIUM), mMenuColorPrimary, ALIGN_RIGHT);
     s->addEditableTextComponent(_("SCREENSCRAPER USERNAME"), scraperUsernameScreenScraper,
-                                Settings::getInstance()->getString("ScraperUsernameScreenScraper"));
+                                Settings::getInstance()->getString("ScraperUsernameScreenScraper"),
+                                "", false, "ScraperUsernameScreenScraper");
     scraperUsernameScreenScraper->setSize(0.0f,
                                           scraperUsernameScreenScraper->getFont()->getHeight());
     s->addSaveFunc([scraperUsernameScreenScraper, s] {
@@ -198,7 +199,7 @@ void GuiScraperMenu::openAccountOptions()
             Settings::getInstance()->getString("ScraperPasswordScreenScraper"));
     }
     s->addEditableTextComponent(_("SCREENSCRAPER PASSWORD"), scraperPasswordScreenScraper,
-                                passwordMasked, "", true);
+                                passwordMasked, "", true, "ScraperPasswordScreenScraper");
     scraperPasswordScreenScraper->setSize(0.0f,
                                           scraperPasswordScreenScraper->getFont()->getHeight());
     s->addSaveFunc([scraperPasswordScreenScraper, s] {
@@ -215,6 +216,7 @@ void GuiScraperMenu::openAccountOptions()
     scraperUseAccountScreenScraper->setState(
         Settings::getInstance()->getBool("ScraperUseAccountScreenScraper"));
     s->addWithLabel(_("USE THIS ACCOUNT FOR SCREENSCRAPER"), scraperUseAccountScreenScraper);
+    s->lockPolicyRow("ScraperUseAccountScreenScraper", scraperUseAccountScreenScraper.get());
     s->addSaveFunc([scraperUseAccountScreenScraper, s] {
         if (scraperUseAccountScreenScraper->getState() !=
             Settings::getInstance()->getBool("ScraperUseAccountScreenScraper")) {
@@ -235,6 +237,7 @@ void GuiScraperMenu::openContentOptions()
     auto scrapeGameNames = std::make_shared<SwitchComponent>();
     scrapeGameNames->setState(Settings::getInstance()->getBool("ScrapeGameNames"));
     s->addWithLabel(_("GAME NAMES"), scrapeGameNames);
+    s->lockPolicyRow("ScrapeGameNames", scrapeGameNames.get());
     s->addSaveFunc([scrapeGameNames, s] {
         if (scrapeGameNames->getState() != Settings::getInstance()->getBool("ScrapeGameNames")) {
             Settings::getInstance()->setBool("ScrapeGameNames", scrapeGameNames->getState());
@@ -246,6 +249,7 @@ void GuiScraperMenu::openContentOptions()
     auto scrapeRatings = std::make_shared<SwitchComponent>();
     scrapeRatings->setState(Settings::getInstance()->getBool("ScrapeRatings"));
     s->addWithLabel(_("RATINGS"), scrapeRatings);
+    s->lockPolicyRow("ScrapeRatings", scrapeRatings.get());
     s->addSaveFunc([scrapeRatings, s] {
         if (scrapeRatings->getState() != Settings::getInstance()->getBool("ScrapeRatings")) {
             Settings::getInstance()->setBool("ScrapeRatings", scrapeRatings->getState());
@@ -289,6 +293,7 @@ void GuiScraperMenu::openContentOptions()
     auto scrapeMetadata = std::make_shared<SwitchComponent>();
     scrapeMetadata->setState(Settings::getInstance()->getBool("ScrapeMetadata"));
     s->addWithLabel(_("OTHER METADATA"), scrapeMetadata);
+    s->lockPolicyRow("ScrapeMetadata", scrapeMetadata.get());
     s->addSaveFunc([scrapeMetadata, s] {
         if (scrapeMetadata->getState() != Settings::getInstance()->getBool("ScrapeMetadata")) {
             Settings::getInstance()->setBool("ScrapeMetadata", scrapeMetadata->getState());
@@ -300,6 +305,7 @@ void GuiScraperMenu::openContentOptions()
     auto scrapeVideos = std::make_shared<SwitchComponent>();
     scrapeVideos->setState(Settings::getInstance()->getBool("ScrapeVideos"));
     s->addWithLabel(_("VIDEOS"), scrapeVideos);
+    s->lockPolicyRow("ScrapeVideos", scrapeVideos.get());
     s->addSaveFunc([scrapeVideos, s] {
         if (scrapeVideos->getState() != Settings::getInstance()->getBool("ScrapeVideos")) {
             Settings::getInstance()->setBool("ScrapeVideos", scrapeVideos->getState());
@@ -311,6 +317,7 @@ void GuiScraperMenu::openContentOptions()
     auto scrapeScreenshots = std::make_shared<SwitchComponent>();
     scrapeScreenshots->setState(Settings::getInstance()->getBool("ScrapeScreenshots"));
     s->addWithLabel(_("SCREENSHOT IMAGES"), scrapeScreenshots);
+    s->lockPolicyRow("ScrapeScreenshots", scrapeScreenshots.get());
     s->addSaveFunc([scrapeScreenshots, s] {
         if (scrapeScreenshots->getState() !=
             Settings::getInstance()->getBool("ScrapeScreenshots")) {
@@ -323,6 +330,7 @@ void GuiScraperMenu::openContentOptions()
     auto scrapeTitleScreens = std::make_shared<SwitchComponent>();
     scrapeTitleScreens->setState(Settings::getInstance()->getBool("ScrapeTitleScreens"));
     s->addWithLabel(_("TITLE SCREEN IMAGES"), scrapeTitleScreens);
+    s->lockPolicyRow("ScrapeTitleScreens", scrapeTitleScreens.get());
     s->addSaveFunc([scrapeTitleScreens, s] {
         if (scrapeTitleScreens->getState() !=
             Settings::getInstance()->getBool("ScrapeTitleScreens")) {
@@ -335,6 +343,7 @@ void GuiScraperMenu::openContentOptions()
     auto scrapeCovers = std::make_shared<SwitchComponent>();
     scrapeCovers->setState(Settings::getInstance()->getBool("ScrapeCovers"));
     s->addWithLabel(_("BOX COVER IMAGES"), scrapeCovers);
+    s->lockPolicyRow("ScrapeCovers", scrapeCovers.get());
     s->addSaveFunc([scrapeCovers, s] {
         if (scrapeCovers->getState() != Settings::getInstance()->getBool("ScrapeCovers")) {
             Settings::getInstance()->setBool("ScrapeCovers", scrapeCovers->getState());
@@ -346,6 +355,7 @@ void GuiScraperMenu::openContentOptions()
     auto scrapeBackCovers = std::make_shared<SwitchComponent>();
     scrapeBackCovers->setState(Settings::getInstance()->getBool("ScrapeBackCovers"));
     s->addWithLabel(_("BOX BACK COVER IMAGES"), scrapeBackCovers);
+    s->lockPolicyRow("ScrapeBackCovers", scrapeBackCovers.get());
     s->addSaveFunc([scrapeBackCovers, s] {
         if (scrapeBackCovers->getState() != Settings::getInstance()->getBool("ScrapeBackCovers")) {
             Settings::getInstance()->setBool("ScrapeBackCovers", scrapeBackCovers->getState());
@@ -357,6 +367,7 @@ void GuiScraperMenu::openContentOptions()
     auto scrapeMarquees = std::make_shared<SwitchComponent>();
     scrapeMarquees->setState(Settings::getInstance()->getBool("ScrapeMarquees"));
     s->addWithLabel(_("MARQUEE (WHEEL) IMAGES"), scrapeMarquees);
+    s->lockPolicyRow("ScrapeMarquees", scrapeMarquees.get());
     s->addSaveFunc([scrapeMarquees, s] {
         if (scrapeMarquees->getState() != Settings::getInstance()->getBool("ScrapeMarquees")) {
             Settings::getInstance()->setBool("ScrapeMarquees", scrapeMarquees->getState());
@@ -368,6 +379,7 @@ void GuiScraperMenu::openContentOptions()
     auto scrape3dBoxes = std::make_shared<SwitchComponent>();
     scrape3dBoxes->setState(Settings::getInstance()->getBool("Scrape3DBoxes"));
     s->addWithLabel(_("3D BOX IMAGES"), scrape3dBoxes);
+    s->lockPolicyRow("Scrape3DBoxes", scrape3dBoxes.get());
     s->addSaveFunc([scrape3dBoxes, s] {
         if (scrape3dBoxes->getState() != Settings::getInstance()->getBool("Scrape3DBoxes")) {
             Settings::getInstance()->setBool("Scrape3DBoxes", scrape3dBoxes->getState());
@@ -389,6 +401,7 @@ void GuiScraperMenu::openContentOptions()
     auto scrapePhysicalMedia = std::make_shared<SwitchComponent>();
     scrapePhysicalMedia->setState(Settings::getInstance()->getBool("ScrapePhysicalMedia"));
     s->addWithLabel(_("PHYSICAL MEDIA IMAGES"), scrapePhysicalMedia);
+    s->lockPolicyRow("ScrapePhysicalMedia", scrapePhysicalMedia.get());
     s->addSaveFunc([scrapePhysicalMedia, s] {
         if (scrapePhysicalMedia->getState() !=
             Settings::getInstance()->getBool("ScrapePhysicalMedia")) {
@@ -412,6 +425,7 @@ void GuiScraperMenu::openContentOptions()
     auto scrapeFanArt = std::make_shared<SwitchComponent>();
     scrapeFanArt->setState(Settings::getInstance()->getBool("ScrapeFanArt"));
     s->addWithLabel(_("FAN ART IMAGES"), scrapeFanArt);
+    s->lockPolicyRow("ScrapeFanArt", scrapeFanArt.get());
     s->addSaveFunc([scrapeFanArt, s] {
         if (scrapeFanArt->getState() != Settings::getInstance()->getBool("ScrapeFanArt")) {
             Settings::getInstance()->setBool("ScrapeFanArt", scrapeFanArt->getState());
@@ -423,6 +437,7 @@ void GuiScraperMenu::openContentOptions()
     auto scrapeManuals = std::make_shared<SwitchComponent>();
     scrapeManuals->setState(Settings::getInstance()->getBool("ScrapeManuals"));
     s->addWithLabel(_("GAME MANUALS"), scrapeManuals);
+    s->lockPolicyRow("ScrapeManuals", scrapeManuals.get());
     s->addSaveFunc([scrapeManuals, s] {
         if (scrapeManuals->getState() != Settings::getInstance()->getBool("ScrapeManuals")) {
             Settings::getInstance()->setBool("ScrapeManuals", scrapeManuals->getState());
@@ -459,6 +474,7 @@ void GuiScraperMenu::openMiximageOptions()
     if (miximageResolution->getSelectedObjects().size() == 0)
         miximageResolution->selectEntry(0);
     s->addWithLabel(_("MIXIMAGE RESOLUTION"), miximageResolution);
+    s->lockPolicyRow("MiximageResolution", miximageResolution.get());
     s->addSaveFunc([miximageResolution, s] {
         if (miximageResolution->getSelected() !=
             Settings::getInstance()->getString("MiximageResolution")) {
@@ -479,6 +495,7 @@ void GuiScraperMenu::openMiximageOptions()
     if (miximageFileFormat->getSelectedObjects().size() == 0)
         miximageFileFormat->selectEntry(0);
     s->addWithLabel(_("MIXIMAGE FILE FORMAT"), miximageFileFormat);
+    s->lockPolicyRow("MiximageFileFormat", miximageFileFormat.get());
     s->addSaveFunc([miximageFileFormat, s] {
         if (miximageFileFormat->getSelected() !=
             Settings::getInstance()->getString("MiximageFileFormat")) {
@@ -501,6 +518,7 @@ void GuiScraperMenu::openMiximageOptions()
     if (miximageHorizontalFit->getSelectedObjects().size() == 0)
         miximageHorizontalFit->selectEntry(1);
     s->addWithLabel(_("HORIZONTAL SCREENSHOT FIT"), miximageHorizontalFit);
+    s->lockPolicyRow("MiximageScreenshotHorizontalFit", miximageHorizontalFit.get());
     s->addSaveFunc([miximageHorizontalFit, s] {
         if (miximageHorizontalFit->getSelected() !=
             Settings::getInstance()->getString("MiximageScreenshotHorizontalFit")) {
@@ -523,6 +541,7 @@ void GuiScraperMenu::openMiximageOptions()
     if (miximageVerticalFit->getSelectedObjects().size() == 0)
         miximageVerticalFit->selectEntry(0);
     s->addWithLabel(_("VERTICAL SCREENSHOT FIT"), miximageVerticalFit);
+    s->lockPolicyRow("MiximageScreenshotVerticalFit", miximageVerticalFit.get());
     s->addSaveFunc([miximageVerticalFit, s] {
         if (miximageVerticalFit->getSelected() !=
             Settings::getInstance()->getString("MiximageScreenshotVerticalFit")) {
@@ -544,6 +563,7 @@ void GuiScraperMenu::openMiximageOptions()
     if (miximageAspectThreshold->getSelectedObjects().size() == 0)
         miximageAspectThreshold->selectEntry(0);
     s->addWithLabel(_("SCREENSHOT ASPECT RATIO THRESHOLD"), miximageAspectThreshold);
+    s->lockPolicyRow("MiximageScreenshotAspectThreshold", miximageAspectThreshold.get());
     s->addSaveFunc([miximageAspectThreshold, s] {
         if (miximageAspectThreshold->getSelected() !=
             Settings::getInstance()->getString("MiximageScreenshotAspectThreshold")) {
@@ -565,6 +585,7 @@ void GuiScraperMenu::openMiximageOptions()
     if (miximageBlankAreasColor->getSelectedObjects().size() == 0)
         miximageBlankAreasColor->selectEntry(0);
     s->addWithLabel(_("BLANK AREAS FILL COLOR"), miximageBlankAreasColor);
+    s->lockPolicyRow("MiximageScreenshotBlankAreasColor", miximageBlankAreasColor.get());
     s->addSaveFunc([miximageBlankAreasColor, s] {
         if (miximageBlankAreasColor->getSelected() !=
             Settings::getInstance()->getString("MiximageScreenshotBlankAreasColor")) {
@@ -585,6 +606,7 @@ void GuiScraperMenu::openMiximageOptions()
     if (miximageScaling->getSelectedObjects().size() == 0)
         miximageScaling->selectEntry(0);
     s->addWithLabel(_("SCREENSHOT SCALING METHOD"), miximageScaling);
+    s->lockPolicyRow("MiximageScreenshotScaling", miximageScaling.get());
     s->addSaveFunc([miximageScaling, s] {
         if (miximageScaling->getSelected() !=
             Settings::getInstance()->getString("MiximageScreenshotScaling")) {
@@ -605,6 +627,7 @@ void GuiScraperMenu::openMiximageOptions()
     if (miximageBoxSize->getSelectedObjects().size() == 0)
         miximageBoxSize->selectEntry(0);
     s->addWithLabel(_("BOX SIZE"), miximageBoxSize);
+    s->lockPolicyRow("MiximageBoxSize", miximageBoxSize.get());
     s->addSaveFunc([miximageBoxSize, s] {
         if (miximageBoxSize->getSelected() !=
             Settings::getInstance()->getString("MiximageBoxSize")) {
@@ -626,6 +649,7 @@ void GuiScraperMenu::openMiximageOptions()
     if (miximagePhysicalMediaSize->getSelectedObjects().size() == 0)
         miximagePhysicalMediaSize->selectEntry(0);
     s->addWithLabel(_("PHYSICAL MEDIA SIZE"), miximagePhysicalMediaSize);
+    s->lockPolicyRow("MiximagePhysicalMediaSize", miximagePhysicalMediaSize.get());
     s->addSaveFunc([miximagePhysicalMediaSize, s] {
         if (miximagePhysicalMediaSize->getSelected() !=
             Settings::getInstance()->getString("MiximagePhysicalMediaSize")) {
@@ -639,6 +663,7 @@ void GuiScraperMenu::openMiximageOptions()
     auto miximageGenerate = std::make_shared<SwitchComponent>();
     miximageGenerate->setState(Settings::getInstance()->getBool("MiximageGenerate"));
     s->addWithLabel(_("GENERATE MIXIMAGES WHEN SCRAPING"), miximageGenerate);
+    s->lockPolicyRow("MiximageGenerate", miximageGenerate.get());
     s->addSaveFunc([miximageGenerate, s] {
         if (miximageGenerate->getState() != Settings::getInstance()->getBool("MiximageGenerate")) {
             Settings::getInstance()->setBool("MiximageGenerate", miximageGenerate->getState());
@@ -650,6 +675,7 @@ void GuiScraperMenu::openMiximageOptions()
     auto miximageOverwrite = std::make_shared<SwitchComponent>();
     miximageOverwrite->setState(Settings::getInstance()->getBool("MiximageOverwrite"));
     s->addWithLabel(_("OVERWRITE MIXIMAGES (SCRAPER/OFFLINE GENERATOR)"), miximageOverwrite);
+    s->lockPolicyRow("MiximageOverwrite", miximageOverwrite.get());
     s->addSaveFunc([miximageOverwrite, s] {
         if (miximageOverwrite->getState() !=
             Settings::getInstance()->getBool("MiximageOverwrite")) {
@@ -663,6 +689,7 @@ void GuiScraperMenu::openMiximageOptions()
     miximageRemoveLetterboxes->setState(
         Settings::getInstance()->getBool("MiximageRemoveLetterboxes"));
     s->addWithLabel(_("REMOVE LETTERBOXES FROM SCREENSHOTS"), miximageRemoveLetterboxes);
+    s->lockPolicyRow("MiximageRemoveLetterboxes", miximageRemoveLetterboxes.get());
     s->addSaveFunc([miximageRemoveLetterboxes, s] {
         if (miximageRemoveLetterboxes->getState() !=
             Settings::getInstance()->getBool("MiximageRemoveLetterboxes")) {
@@ -677,6 +704,7 @@ void GuiScraperMenu::openMiximageOptions()
     miximageRemovePillarboxes->setState(
         Settings::getInstance()->getBool("MiximageRemovePillarboxes"));
     s->addWithLabel(_("REMOVE PILLARBOXES FROM SCREENSHOTS"), miximageRemovePillarboxes);
+    s->lockPolicyRow("MiximageRemovePillarboxes", miximageRemovePillarboxes.get());
     s->addSaveFunc([miximageRemovePillarboxes, s] {
         if (miximageRemovePillarboxes->getState() !=
             Settings::getInstance()->getBool("MiximageRemovePillarboxes")) {
@@ -691,6 +719,7 @@ void GuiScraperMenu::openMiximageOptions()
     miximageRotateBoxes->setState(
         Settings::getInstance()->getBool("MiximageRotateHorizontalBoxes"));
     s->addWithLabel(_("ROTATE HORIZONTALLY ORIENTED BOXES"), miximageRotateBoxes);
+    s->lockPolicyRow("MiximageRotateHorizontalBoxes", miximageRotateBoxes.get());
     s->addSaveFunc([miximageRotateBoxes, s] {
         if (miximageRotateBoxes->getState() !=
             Settings::getInstance()->getBool("MiximageRotateHorizontalBoxes")) {
@@ -704,6 +733,7 @@ void GuiScraperMenu::openMiximageOptions()
     auto miximageIncludeMarquee = std::make_shared<SwitchComponent>();
     miximageIncludeMarquee->setState(Settings::getInstance()->getBool("MiximageIncludeMarquee"));
     s->addWithLabel(_("INCLUDE MARQUEE IMAGE"), miximageIncludeMarquee);
+    s->lockPolicyRow("MiximageIncludeMarquee", miximageIncludeMarquee.get());
     s->addSaveFunc([miximageIncludeMarquee, s] {
         if (miximageIncludeMarquee->getState() !=
             Settings::getInstance()->getBool("MiximageIncludeMarquee")) {
@@ -717,6 +747,7 @@ void GuiScraperMenu::openMiximageOptions()
     auto miximageIncludeBox = std::make_shared<SwitchComponent>();
     miximageIncludeBox->setState(Settings::getInstance()->getBool("MiximageIncludeBox"));
     s->addWithLabel(_("INCLUDE BOX IMAGE"), miximageIncludeBox);
+    s->lockPolicyRow("MiximageIncludeBox", miximageIncludeBox.get());
     s->addSaveFunc([miximageIncludeBox, s] {
         if (miximageIncludeBox->getState() !=
             Settings::getInstance()->getBool("MiximageIncludeBox")) {
@@ -729,6 +760,7 @@ void GuiScraperMenu::openMiximageOptions()
     auto miximageCoverFallback = std::make_shared<SwitchComponent>();
     miximageCoverFallback->setState(Settings::getInstance()->getBool("MiximageCoverFallback"));
     s->addWithLabel(_("USE COVER IMAGE IF 3D BOX IS MISSING"), miximageCoverFallback);
+    s->lockPolicyRow("MiximageCoverFallback", miximageCoverFallback.get());
     s->addSaveFunc([miximageCoverFallback, s] {
         if (miximageCoverFallback->getState() !=
             Settings::getInstance()->getBool("MiximageCoverFallback")) {
@@ -743,6 +775,7 @@ void GuiScraperMenu::openMiximageOptions()
     miximageIncludePhysicalMedia->setState(
         Settings::getInstance()->getBool("MiximageIncludePhysicalMedia"));
     s->addWithLabel(_("INCLUDE PHYSICAL MEDIA IMAGE"), miximageIncludePhysicalMedia);
+    s->lockPolicyRow("MiximageIncludePhysicalMedia", miximageIncludePhysicalMedia.get());
     s->addSaveFunc([miximageIncludePhysicalMedia, s] {
         if (miximageIncludePhysicalMedia->getState() !=
             Settings::getInstance()->getBool("MiximageIncludePhysicalMedia")) {
@@ -840,6 +873,7 @@ void GuiScraperMenu::openOtherOptions()
     if (scraperRegion->getSelectedObjects().size() == 0)
         scraperRegion->selectEntry(0);
     s->addWithLabel(_("REGION"), scraperRegion);
+    s->lockPolicyRow("ScraperRegion", scraperRegion.get());
     s->addSaveFunc([scraperRegion, s] {
         if (scraperRegion->getSelected() != Settings::getInstance()->getString("ScraperRegion")) {
             Settings::getInstance()->setString("ScraperRegion", scraperRegion->getSelected());
@@ -887,6 +921,7 @@ void GuiScraperMenu::openOtherOptions()
     if (scraperLanguage->getSelectedObjects().size() == 0)
         scraperLanguage->selectEntry(0);
     s->addWithLabel(_("PREFERRED LANGUAGE"), scraperLanguage);
+    s->lockPolicyRow("ScraperLanguage", scraperLanguage.get());
     s->addSaveFunc([scraperLanguage, s] {
         if (scraperLanguage->getSelected() !=
             Settings::getInstance()->getString("ScraperLanguage")) {
@@ -910,6 +945,7 @@ void GuiScraperMenu::openOtherOptions()
     mScraperRetryOnErrorCount->setValue(
         static_cast<float>(Settings::getInstance()->getInt("ScraperRetryOnErrorCount")));
     s->addWithLabel(_("AUTOMATIC RETRIES ON ERROR"), mScraperRetryOnErrorCount);
+    s->lockPolicyRow("ScraperRetryOnErrorCount", mScraperRetryOnErrorCount.get());
     s->addSaveFunc([this, s] {
         if (mScraperRetryOnErrorCount->getValue() !=
             static_cast<float>(Settings::getInstance()->getInt("ScraperRetryOnErrorCount"))) {
@@ -925,6 +961,7 @@ void GuiScraperMenu::openOtherOptions()
     scraperRetryOnErrorTimer->setValue(
         static_cast<float>(Settings::getInstance()->getInt("ScraperRetryOnErrorTimer")));
     s->addWithLabel(_("RETRY ATTEMPT TIMER"), scraperRetryOnErrorTimer);
+    s->lockPolicyRow("ScraperRetryOnErrorTimer", scraperRetryOnErrorTimer.get());
     s->addSaveFunc([scraperRetryOnErrorTimer, s] {
         if (scraperRetryOnErrorTimer->getValue() !=
             static_cast<float>(Settings::getInstance()->getInt("ScraperRetryOnErrorTimer"))) {
@@ -948,6 +985,7 @@ void GuiScraperMenu::openOtherOptions()
     scraperSearchFileHashMaxSize->setValue(
         static_cast<float>(Settings::getInstance()->getInt("ScraperSearchFileHashMaxSize")));
     s->addWithLabel(_("HASH SEARCHES MAX FILE SIZE"), scraperSearchFileHashMaxSize);
+    s->lockPolicyRow("ScraperSearchFileHashMaxSize", scraperSearchFileHashMaxSize.get());
     s->addSaveFunc([scraperSearchFileHashMaxSize, s] {
         if (scraperSearchFileHashMaxSize->getValue() !=
             static_cast<float>(Settings::getInstance()->getInt("ScraperSearchFileHashMaxSize"))) {
@@ -973,6 +1011,7 @@ void GuiScraperMenu::openOtherOptions()
     auto scraperOverwriteData = std::make_shared<SwitchComponent>();
     scraperOverwriteData->setState(Settings::getInstance()->getBool("ScraperOverwriteData"));
     s->addWithLabel(_("OVERWRITE FILES AND DATA"), scraperOverwriteData);
+    s->lockPolicyRow("ScraperOverwriteData", scraperOverwriteData.get());
     s->addSaveFunc([scraperOverwriteData, s] {
         if (scraperOverwriteData->getState() !=
             Settings::getInstance()->getBool("ScraperOverwriteData")) {
@@ -986,6 +1025,7 @@ void GuiScraperMenu::openOtherOptions()
     auto scraperSearchFileHash = std::make_shared<SwitchComponent>();
     scraperSearchFileHash->setState(Settings::getInstance()->getBool("ScraperSearchFileHash"));
     s->addWithLabel(_("SEARCH USING FILE HASHES (NON-INTERACTIVE MODE)"), scraperSearchFileHash);
+    s->lockPolicyRow("ScraperSearchFileHash", scraperSearchFileHash.get());
     s->addSaveFunc([scraperSearchFileHash, s] {
         if (scraperSearchFileHash->getState() !=
             Settings::getInstance()->getBool("ScraperSearchFileHash")) {
@@ -1010,6 +1050,7 @@ void GuiScraperMenu::openOtherOptions()
     scraperSearchMetadataName->setState(
         Settings::getInstance()->getBool("ScraperSearchMetadataName"));
     s->addWithLabel(_("SEARCH USING METADATA NAMES"), scraperSearchMetadataName);
+    s->lockPolicyRow("ScraperSearchMetadataName", scraperSearchMetadataName.get());
     s->addSaveFunc([scraperSearchMetadataName, s] {
         if (scraperSearchMetadataName->getState() !=
             Settings::getInstance()->getBool("ScraperSearchMetadataName")) {
@@ -1023,6 +1064,7 @@ void GuiScraperMenu::openOtherOptions()
     auto scraperIncludeFolders = std::make_shared<SwitchComponent>();
     scraperIncludeFolders->setState(Settings::getInstance()->getBool("ScraperIncludeFolders"));
     s->addWithLabel(_("SCRAPE ACTUAL FOLDERS"), scraperIncludeFolders);
+    s->lockPolicyRow("ScraperIncludeFolders", scraperIncludeFolders.get());
     s->addSaveFunc([scraperIncludeFolders, s] {
         if (scraperIncludeFolders->getState() !=
             Settings::getInstance()->getBool("ScraperIncludeFolders")) {
@@ -1036,6 +1078,7 @@ void GuiScraperMenu::openOtherOptions()
     auto scraperInteractive = std::make_shared<SwitchComponent>();
     scraperInteractive->setState(Settings::getInstance()->getBool("ScraperInteractive"));
     s->addWithLabel(_("INTERACTIVE MODE"), scraperInteractive);
+    s->lockPolicyRow("ScraperInteractive", scraperInteractive.get());
     s->addSaveFunc([scraperInteractive, s] {
         if (scraperInteractive->getState() !=
             Settings::getInstance()->getBool("ScraperInteractive")) {
@@ -1048,6 +1091,7 @@ void GuiScraperMenu::openOtherOptions()
     auto scraperSemiautomatic = std::make_shared<SwitchComponent>();
     scraperSemiautomatic->setState(Settings::getInstance()->getBool("ScraperSemiautomatic"));
     s->addWithLabel(_("AUTO-ACCEPT SINGLE GAME MATCHES"), scraperSemiautomatic);
+    s->lockPolicyRow("ScraperSemiautomatic", scraperSemiautomatic.get());
     s->addSaveFunc([scraperSemiautomatic, s] {
         if (scraperSemiautomatic->getState() !=
             Settings::getInstance()->getBool("ScraperSemiautomatic")) {
@@ -1071,6 +1115,7 @@ void GuiScraperMenu::openOtherOptions()
     scraperRespectExclusions->setState(
         Settings::getInstance()->getBool("ScraperRespectExclusions"));
     s->addWithLabel(_("RESPECT PER-FILE SCRAPER EXCLUSIONS"), scraperRespectExclusions);
+    s->lockPolicyRow("ScraperRespectExclusions", scraperRespectExclusions.get());
     s->addSaveFunc([scraperRespectExclusions, s] {
         if (scraperRespectExclusions->getState() !=
             Settings::getInstance()->getBool("ScraperRespectExclusions")) {
@@ -1085,6 +1130,7 @@ void GuiScraperMenu::openOtherOptions()
     scraperExcludeRecursively->setState(
         Settings::getInstance()->getBool("ScraperExcludeRecursively"));
     s->addWithLabel(_("EXCLUDE FOLDERS RECURSIVELY"), scraperExcludeRecursively);
+    s->lockPolicyRow("ScraperExcludeRecursively", scraperExcludeRecursively.get());
     s->addSaveFunc([scraperExcludeRecursively, s] {
         if (scraperExcludeRecursively->getState() !=
             Settings::getInstance()->getBool("ScraperExcludeRecursively")) {
@@ -1108,6 +1154,7 @@ void GuiScraperMenu::openOtherOptions()
     scraperConvertUnderscores->setState(
         Settings::getInstance()->getBool("ScraperConvertUnderscores"));
     s->addWithLabel(_("CONVERT UNDERSCORES TO SPACES WHEN SEARCHING"), scraperConvertUnderscores);
+    s->lockPolicyRow("ScraperConvertUnderscores", scraperConvertUnderscores.get());
     s->addSaveFunc([scraperConvertUnderscores, s] {
         if (scraperConvertUnderscores->getState() !=
             Settings::getInstance()->getBool("ScraperConvertUnderscores")) {
@@ -1122,6 +1169,7 @@ void GuiScraperMenu::openOtherOptions()
     scraperAutomaticRemoveDots->setState(
         Settings::getInstance()->getBool("ScraperAutomaticRemoveDots"));
     s->addWithLabel(_("REMOVE DOTS FROM SEARCHES WHEN AUTO-SCRAPING"), scraperAutomaticRemoveDots);
+    s->lockPolicyRow("ScraperAutomaticRemoveDots", scraperAutomaticRemoveDots.get());
     s->addSaveFunc([scraperAutomaticRemoveDots, s] {
         if (scraperAutomaticRemoveDots->getState() !=
             Settings::getInstance()->getBool("ScraperAutomaticRemoveDots")) {
@@ -1144,6 +1192,7 @@ void GuiScraperMenu::openOtherOptions()
     auto scraperRegionFallback = std::make_shared<SwitchComponent>(mWindow);
     scraperRegionFallback->setState(Settings::getInstance()->getBool("ScraperRegionFallback"));
     s->addWithLabel(_("ENABLE FALLBACK TO ADDITIONAL REGIONS"), scraperRegionFallback);
+    s->lockPolicyRow("ScraperRegionFallback", scraperRegionFallback.get());
     s->addSaveFunc([scraperRegionFallback, s] {
         if (scraperRegionFallback->getState() !=
             Settings::getInstance()->getBool("ScraperRegionFallback")) {

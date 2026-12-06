@@ -147,7 +147,11 @@ public:
 
     void startScreensaver(bool onTimer);
     bool stopScreensaver();
-    void screensaverTriggerNextGame() { mScreensaver->triggerNextGame(); }
+    void screensaverTriggerNextGame()
+    {
+        if (mScreensaver != nullptr)
+            mScreensaver->triggerNextGame();
+    }
     void setScreensaver(Screensaver* screensaver) { mScreensaver = screensaver; }
     bool isScreensaverActive() { return mRenderScreensaver; }
 

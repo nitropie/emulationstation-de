@@ -1,0 +1,67 @@
+{
+  "game_prefs": [],
+  "play_status": [],
+  "profile_meta": [
+    {
+      "avatar_id": "dog",
+      "display_name": "David",
+      "profile_id": "bbb35f7a-a579-4721-8510-2f777c27225a"
+    }
+  ],
+  "revisions": [
+    {
+      "created_at": "<TS>",
+      "label": null,
+      "parent_rev_id": null,
+      "payload_json": "{\"avatar_id\":\"dog\",\"display_name\":\"David\",\"profile_id\":\"bbb35f7a-a579-4721-8510-2f777c27225a\"}",
+      "payload_sha256": "ad33b7dd3309afdecc8254fdc93b1f8ca6fa913b53785c26ff368cca36369890",
+      "pinned": 0,
+      "restored_from": null,
+      "rev_id": 1,
+      "scope_key": "",
+      "scope_type": "profile_meta",
+      "source": "seed",
+      "summary": "Seeded UI test fixture"
+    },
+    {
+      "created_at": "<TS>",
+      "label": null,
+      "parent_rev_id": null,
+      "payload_json": "{\"SaveGamelistsMode\":{\"type\":\"string\",\"value\":\"on exit\"},\"ShowHiddenGames\":{\"type\":\"bool\",\"value\":\"false\"}}",
+      "payload_sha256": "b67d0e2527051fd4fe1d26bbdd7387f7c979cea9495facad910371d140f94413",
+      "pinned": 0,
+      "restored_from": null,
+      "rev_id": 2,
+      "scope_key": "",
+      "scope_type": "ui_settings",
+      "source": "seed",
+      "summary": "Seeded UI test fixture"
+    }
+  ],
+  "scope_heads": [
+    {
+      "active_rev_id": 1,
+      "scope_key": "",
+      "scope_type": "profile_meta"
+    },
+    {
+      "active_rev_id": 2,
+      "scope_key": "",
+      "scope_type": "ui_settings"
+    }
+  ],
+  "system_prefs": [],
+  "ui_settings": [
+    {
+      "key": "SaveGamelistsMode",
+      "value_text": "on exit",
+      "value_type": "string"
+    },
+    {
+      "key": "ShowHiddenGames",
+      "value_text": "false",
+      "value_type": "bool"
+    }
+  ],
+  "user_version": 1
+}

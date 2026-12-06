@@ -1,0 +1,17 @@
+# A profile that must set its passcode at first login gets the mandatory modal
+# as soon as it starts: set and confirm, then the self-only set-passcode action
+# commits it over the daemon socket and the modal closes into the gamelist.
+wait-text "SET PASSCODE" 600
+assert-absent "Super Nintendo Entertainment System"
+capture first-login-prompt
+text "1122343465"
+wait-frames 3
+key return down
+key return up
+wait-text "CONFIRM PASSCODE" 120
+text "1122343465"
+wait-frames 3
+key return down
+key return up
+wait-text "Super Nintendo Entertainment System" 200
+quit

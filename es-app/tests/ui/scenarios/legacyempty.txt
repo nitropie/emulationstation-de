@@ -4,6 +4,10 @@ wait-text "NO GAME FILES WERE FOUND" 600
 assert-text "IMPORT"
 assert-text "CHANGE"
 assert-text "CREATE"
+# The dialog's rectangle can still be settling when the text first appears. Two frames let the
+# layout finish. A failure without this wait was seen only in two pre-scheduler logs (445 vs 495)
+# and was not reproduced under the new scheduler; this is hardening, not a mutation proof.
+wait-frames 2
 capture legacy-no-games
 
 # CREATE still opens its confirmation. Cancel it so the scenario proves the action without

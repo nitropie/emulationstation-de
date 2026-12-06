@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<settings>
+    <string name="Theme" value="first-theme" />
+    <bool name="FoldersOnTop" value="false" />
+    <string name="DefaultSortOrder" value="release date, ascending" />
+    <string name="ThemeVariant" value="" />
+    <bool name="FavoritesFirst" value="true" />
+    <bool name="DisplayClock" value="false" />
+    <string name="UIMode" value="kiosk" />
+    <string name="ROMDirectory" value="/bundle/roms" />
+    <bool name="Debug" value="true" />
+    <int name="ApplicationRelease" value="7" />
+    <string name="FutureSetting" value="future" />
+    <string name="ShowHiddenGames" value="false" />
+    <string name="Theme" value="custom-theme" />
+</settings>
+<bool name="SystemStatusEthernet" value="false" />
+<int name="ScreensaverTimer" value="1234" />

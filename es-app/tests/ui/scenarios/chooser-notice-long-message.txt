@@ -1,7 +1,7 @@
 # The supervisor's message is capped at 160 characters plus an ellipsis and never renders
 # control characters. The 400-character input contains a BEL inside the first 160 bytes.
-wait-text "SELECT PROFILE" 300
-wait-text "chooser focus=1 entries=David|Dolly|Unresolved profile" 300
+wait-text "chooser focus=0" 300
+wait-text "chooser focus=0 entries=David|Dolly|Unresolved profile" 300
 wait-text "THE SESSION WAS RESTARTED" 300
 wait-text "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA..." 300
 assert-absent "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"

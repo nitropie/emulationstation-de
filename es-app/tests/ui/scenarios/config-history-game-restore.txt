@@ -1,0 +1,98 @@
+# Hide the only game through the normal metadata editor, then restore the seeded game preferences
+# from My Profile (GAMES filter). The game is visible again and play_status keeps its bytes.
+wait-text "Super Nintendo Entertainment System" 600
+assert-text "Fixture game for the native UI scenario."
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 60
+
+# GAMELIST OPTIONS -> metadata editor, then HIDDEN (after FAVORITE and COMPLETED).
+controller back down
+controller back up
+wait-text "GAMELIST OPTIONS" 300
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+wait-text "TIMES PLAYED" 300
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+wait-frames 20
+key backspace down
+key backspace up
+wait-text "SAVE CHANGES?" 300
+controller a down
+controller a up
+wait-frames 60
+key backspace down
+key backspace up
+wait-frames 30
+assert-absent "Fixture game for the native UI scenario."
+
+# Open the unified HISTORY from the profile screen, then FILTER: ALL -> UI -> PROFILE -> SYSTEMS
+# -> GAMES.
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+key return down
+key return up
+wait-text "PROFILE INFO" 300
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+wait-text "SCOPE" 300
+key down down
+key down up
+key right down
+key right up
+key right down
+key right up
+key right down
+key right up
+key right down
+key right up
+wait-frames 20
+assert-text "hidden"
+assert-text "Seeded game preferences"
+
+# Row 0 is the hide, row 1 is the seeded revision it replaced.
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+wait-text "RESTORE THIS REVISION?" 300
+capture history-restore-confirm
+key return down
+key return up
+wait-text "RESTORED" 300
+key return down
+key return up
+wait-frames 20
+
+# Back to the gamelist: the game is visible again.
+key backspace down
+key backspace up
+wait-text "PROFILE INFO" 300
+key backspace down
+key backspace up
+wait-text "MAIN MENU" 300
+key escape down
+key escape up
+wait-frames 90
+assert-text "Fixture game for the native UI scenario."
+capture config-history-game-visible
+quit

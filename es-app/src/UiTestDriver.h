@@ -13,6 +13,10 @@
 
 namespace UiTest
 {
+    // True when the scenario environment is present. The shipped frontend links a
+    // stub that always returns false, so release builds carry no test hook.
+    bool isActive();
+
     // Reads the scenario named by ES_DE_UI_TEST_SCRIPT. Does nothing when it is unset.
     void initialize();
 

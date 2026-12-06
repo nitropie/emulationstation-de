@@ -12,6 +12,9 @@
 #include "Log.h"
 #include "profiles/ProfileChooserModel.h"
 #include "profiles/ProfileSession.h"
+#include "utils/FileSystemUtil.h"
+
+#include "ProfileDatabaseTestSupport.h"
 #include "profiles/ProfileStateFile.h"
 
 #include <cstdio>
@@ -39,14 +42,6 @@ namespace
         file << contents;
     }
 
-    std::string metadata(const std::string& id,
-                         const std::string& name,
-                         const std::string& avatar)
-    {
-        return "{\"schema\":\"nitropie.profile\",\"version\":1,\"id\":\"" + id +
-               "\",\"displayName\":\"" + name + "\",\"avatar\":\"" + avatar + "\"}\n";
-    }
-
     // A three-profile catalog: A resolved with a known avatar, B ("Dolly") resolved with an
     // unknown avatar id, C with a corrupt metadata file.
     struct Fixture {
@@ -61,9 +56,11 @@ namespace
             writeFile(root / "avatars.json",
                       "{\"version\":1,\"default\":\"dog\",\"avatars\":["
                       "{\"id\":\"dog\",\"file\":\"dog.png\",\"label\":\"Dog\"}]}\n");
-            writeFile(root / "a.json", metadata(sA, "David", "dog"));
-            writeFile(root / "b.json", metadata(sB, "Dolly", "ghost"));
-            writeFile(root / "c.json", "{not json");
+            EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(root / "a.db", sA, "David",
+                                                                   "dog"));
+            EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(root / "b.db", sB, "Dolly",
+                                                                   "ghost"));
+            writeFile(root / "c.db", "{not json");
             writeFile(root / "catalog.json",
                       "{\"version\":1,\"default\":\"" + defaultId +
                           "\",\"libraryRoot\":\"" + root.string() +
@@ -179,7 +176,7 @@ TEST_CASE(chooserEntriesFollowTheCatalogOrder)
     EXPECT(a.avatarId == "dog");
     EXPECT(a.displayedAvatarId == "dog");
     EXPECT(a.avatarImagePath == (fixture.root / "dog.png").string());
-    EXPECT(a.resolved && a.isDefault && !a.isLast && a.problem.empty());
+    EXPECT(a.resolved && a.isDefault && a.isLast && a.problem.empty());
 
     const ProfileChooser::Entry& b {model.entries()[1]};
     EXPECT(b.id == sB);
@@ -201,15 +198,172 @@ TEST_CASE(chooserEntriesFollowTheCatalogOrder)
     EXPECT(!model.notice().present);
 }
 
-TEST_CASE(chooserHighlightUsesAValidLastProfile)
+TEST_CASE(chooserPrefersTheCatalogMetadataProjection)
 {
+    const fs::path root {fs::temp_directory_path() / "es-de-chooser-authoritative"};
+    fs::remove_all(root);
+    fs::create_directories(root);
+    writeFile(root / "avatars.json",
+              "{\"version\":1,\"default\":\"dog\",\"avatars\":["
+              "{\"id\":\"dog\",\"file\":\"dog.png\",\"label\":\"Dog\"},"
+              "{\"id\":\"cat\",\"file\":\"cat.png\",\"label\":\"Cat\"}]}\n");
+
+    ProfileSession::Catalog catalog;
+    catalog.defaultProfile = sA;
+    catalog.libraryRoot = (root / "library").string();
+    catalog.avatarManifest = (root / "avatars.json").string();
+    ProfileSession::CatalogEntry entry;
+    entry.id = sA;
+    // The metadata file deliberately does not exist: the catalog projection is
+    // authoritative in a supervised session and must not be replaced by the
+    // profile_meta fallback.
+    entry.metadata = (root / "missing.json").string();
+    entry.home = (root / "home").string();
+    entry.appdata = (root / "appdata").string();
+    entry.saves = (root / "saves").string();
+    entry.xdgConfigHome = (root / "config").string();
+    entry.xdgDataHome = (root / "data").string();
+    entry.xdgStateHome = (root / "state").string();
+    entry.xdgCacheHome = (root / "cache").string();
+    entry.displayName = "Renamed";
+    entry.avatar = "cat";
+    catalog.profiles.push_back(entry);
+
+    const ProfileChooser::Model model {ProfileChooser::Model::load(
+        catalog, "", "", ProfileState::systemFileOperations())};
+    EXPECT(model.isUsable());
+    EXPECT(model.entries().size() == 1);
+    const ProfileChooser::Entry& a {model.entries()[0]};
+    EXPECT(a.resolved);
+    EXPECT(a.displayName == "Renamed");
+    EXPECT(a.avatarId == "cat");
+    EXPECT(a.displayedAvatarId == "cat");
+    EXPECT(a.avatarImagePath == (root / "cat.png").string());
+    EXPECT(a.problem.empty());
+
+    // Without a catalog projection the profile_meta file remains the standalone
+    // fallback.
+    ProfileSession::Catalog fallback {catalog};
+    fallback.profiles[0].displayName.clear();
+    fallback.profiles[0].avatar.clear();
+    const ProfileChooser::Model legacy {ProfileChooser::Model::load(
+        fallback, "", "", ProfileState::systemFileOperations())};
+    EXPECT(!legacy.entries()[0].resolved);
+    EXPECT(legacy.entries()[0].displayName == ProfileChooser::PLACEHOLDER_NAME);
+    fs::remove_all(root);
+}
+
+TEST_CASE(chooserFallsBackToTheBakedInAvatarsWithoutACatalogManifest)
+{
+    Fixture fixture {"baked-in-avatars"};
+    fixture.catalog.avatarManifest.clear();
+    fixture.catalog.allowGuestProfile = true;
+    fixture.catalog.allowSelfSignup = true;
+    Utils::FileSystem::setExePath("");
+
+    const ProfileChooser::Model model {ProfileChooser::Model::load(
+        fixture.catalog, "", "", ProfileState::systemFileOperations())};
+    EXPECT(model.isUsable());
+    EXPECT(model.entries().size() == 5);
+    // A is seeded with the real "dog" avatar; the catalog names no manifest, so
+    // the chooser must resolve it from the baked-in resources.
+    const std::string bakedIn {fs::path {ES_APP_RESOURCES_DIR} / "avatars" / "dog.png"};
+    EXPECT(fs::exists(bakedIn));
+    EXPECT(!model.entries()[0].avatarImagePath.empty());
+    if (fs::exists(bakedIn) && !model.entries()[0].avatarImagePath.empty())
+        EXPECT(fs::equivalent(model.entries()[0].avatarImagePath, bakedIn));
+
+    // Guest uses the trenchcoat icon; New Profile carries no avatar image over its plus sign.
+    const ProfileChooser::Entry& guest {model.entries()[3]};
+    const std::string trenchcoat {fs::path {ES_APP_RESOURCES_DIR} / "avatars" / "trenchcoat.png"};
+    EXPECT(guest.kind == ProfileChooser::Kind::Guest);
+    EXPECT(guest.displayedAvatarId == "trenchcoat");
+    EXPECT(fs::exists(trenchcoat) && !guest.avatarImagePath.empty());
+    if (fs::exists(trenchcoat) && !guest.avatarImagePath.empty())
+        EXPECT(fs::equivalent(guest.avatarImagePath, trenchcoat));
+
+    const ProfileChooser::Entry& signup {model.entries()[4]};
+    EXPECT(signup.kind == ProfileChooser::Kind::NewProfile);
+    EXPECT(signup.displayedAvatarId.empty());
+    EXPECT(signup.avatarImagePath.empty());
+}
+
+TEST_CASE(chooserReplaysTheCatalogProjectionOverAStaleMetadataRow)
+{
+    Fixture fixture {"stale-projection"};
+    fixture.catalog.profiles[0].displayName = "Renamed";
+    fixture.catalog.profiles[0].avatar = "dog";
+    const ProfileChooser::Model model {ProfileChooser::Model::load(
+        fixture.catalog, "", "", ProfileState::systemFileOperations())};
+    EXPECT(model.isUsable());
+    // profile_meta still says "David"; the committed catalog projection wins.
+    EXPECT(model.entries()[0].displayName == "Renamed");
+    EXPECT(model.entries()[0].avatarId == "dog");
+    EXPECT(model.entries()[0].resolved);
+}
+
+TEST_CASE(chooserOrdersDefaultThenCatalogThenGuestAndNewProfile)
+{
+    Fixture fixture {"order", sB};
+    fixture.catalog.allowGuestProfile = true;
+    fixture.catalog.allowSelfSignup = true;
+    ProfileChooser::Model model {ProfileChooser::Model::load(
+        fixture.catalog, fixture.session().string(), "", ProfileState::systemFileOperations())};
+    EXPECT(model.entries().size() == 5);
+    // Default first, then the remaining catalog order.
+    EXPECT(model.entries()[0].id == sB);
+    EXPECT(model.entries()[0].isDefault);
+    EXPECT(model.entries()[1].id == sA);
+    EXPECT(model.entries()[2].id == sC);
+    EXPECT(model.entries()[3].kind == ProfileChooser::Kind::Guest);
+    EXPECT(model.entries()[4].kind == ProfileChooser::Kind::NewProfile);
+    // The carousel starts on the default profile.
+    EXPECT(model.highlight() == 0);
+
+    // Disabled toggles leave no Guest or New Profile entries.
+    fixture.catalog.allowGuestProfile = false;
+    fixture.catalog.allowSelfSignup = false;
+    ProfileChooser::Model plain {ProfileChooser::Model::load(
+        fixture.catalog, fixture.session().string(), "", ProfileState::systemFileOperations())};
+    EXPECT(plain.entries().size() == 3);
+    EXPECT(plain.entries()[0].id == sB);
+    EXPECT(plain.entries()[1].id == sA);
+    EXPECT(plain.entries()[2].id == sC);
+    EXPECT(plain.highlight() == 0);
+}
+
+TEST_CASE(chooserLastProfilePromotesTheProfileToTheFront)
+{
+    // The supervisor writes last-profile.json on a normal logout; the chooser must
+    // lead with that profile even when the catalog default is still another one.
     Fixture fixture {"highlight"};
     fixture.writeLast(sB);
     ProfileChooser::Model model {ProfileChooser::Model::load(
         fixture.catalog, fixture.session().string(), "", ProfileState::systemFileOperations())};
-    EXPECT(model.highlight() == 1);
-    EXPECT(model.entries()[1].isLast);
-    EXPECT(!model.entries()[0].isLast);
+    EXPECT(model.highlight() == 0);
+    EXPECT(model.entries().size() == 3);
+    EXPECT(model.entries()[0].id == sB);
+    EXPECT(model.entries()[0].isLast);
+    EXPECT(!model.entries()[0].isDefault);
+    EXPECT(model.entries()[1].id == sA);
+    EXPECT(model.entries()[1].isDefault);
+    EXPECT(model.entries()[2].id == sC);
+
+    // An unknown last-profile id falls back to the catalog default.
+    fixture.writeLast("44444444-4444-4444-8444-444444444444");
+    ProfileChooser::Model unknown {ProfileChooser::Model::load(
+        fixture.catalog, fixture.session().string(), "", ProfileState::systemFileOperations())};
+    EXPECT(unknown.entries()[0].id == sA);
+    EXPECT(unknown.entries()[0].isDefault);
+    EXPECT(unknown.highlight() == 0);
+
+    // Guest is not a permanent entry, so naming it cannot lead the catalog order.
+    fixture.catalog.allowGuestProfile = true;
+    fixture.writeLast("00000000-0000-4000-8000-000000000000");
+    ProfileChooser::Model guest {ProfileChooser::Model::load(
+        fixture.catalog, fixture.session().string(), "", ProfileState::systemFileOperations())};
+    EXPECT(guest.entries()[0].id == sA);
+    EXPECT(guest.entries().back().kind == ProfileChooser::Kind::Guest);
 }
 
 TEST_CASE(chooserHighlightFallsBackToTheDefault)
@@ -224,7 +378,8 @@ TEST_CASE(chooserHighlightFallsBackToTheDefault)
     ProfileChooser::Model first {ProfileChooser::Model::load(
         unknown.catalog, unknown.session().string(), "", ProfileState::systemFileOperations(),
         sink)};
-    EXPECT(first.highlight() == 1);
+    EXPECT(first.highlight() == 0);
+    EXPECT(first.entries()[0].isDefault);
     EXPECT(logs.size() == 1 && logs[0].find("outside the catalog") != std::string::npos);
 
     // Malformed file.
@@ -302,7 +457,8 @@ TEST_CASE(chooserNoticeParsing)
 TEST_CASE(chooserLogsDuplicateDisplayNames)
 {
     Fixture fixture {"duplicates"};
-    writeFile(fixture.root / "d.json", metadata(sC, "David", "dog"));
+    EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(fixture.root / "d.db", sC, "David",
+                                                           "dog"));
     writeFile(fixture.root / "catalog.json",
               "{\"version\":1,\"default\":\"" + std::string {sA} +
                   "\",\"libraryRoot\":\"" + fixture.root.string() +
@@ -336,7 +492,7 @@ TEST_CASE(chooserNeverWritesAndSurvivesAFifo)
         fixture.catalog, fixture.session().string(),
         (fixture.session() / "session-notice.json").string(), files)};
     EXPECT(model.entries().size() == 3);
-    EXPECT(model.highlight() == 1);
+    EXPECT(model.highlight() == 0);
     EXPECT(model.notice().present);
     EXPECT(files.writes == 0 && files.renames == 0 && files.removes == 0 && files.syncs == 0);
 
@@ -351,4 +507,88 @@ TEST_CASE(chooserNeverWritesAndSurvivesAFifo)
     EXPECT(survived.isUsable());
     EXPECT(survived.highlight() == 0);
     EXPECT(logs.size() == 1);
+}
+
+namespace
+{
+    std::string withLoginFacts(const std::string& entry,
+                               const std::string& role,
+                               const bool passcodeRequired,
+                               const bool mustSetPassword)
+    {
+        return entry.substr(0, entry.size() - 1) + ",\"role\":\"" + role +
+               "\",\"passcodeRequired\":" + (passcodeRequired ? "true" : "false") +
+               ",\"mustSetPassword\":" + (mustSetPassword ? "true" : "false") + "}";
+    }
+} // namespace
+
+TEST_CASE(chooserRendersGuestAndSignupFromTheCatalogToggles)
+{
+    Fixture fixture {"toggles"};
+    const std::string catalog {
+        "{\"version\":1,\"allowGuestProfile\":true,\"allowSelfSignup\":true,\"default\":\"" +
+        std::string {sA} + "\",\"libraryRoot\":\"" + fixture.root.string() +
+        "/library\",\"avatarManifest\":\"" + (fixture.root / "avatars.json").string() +
+        "\",\"profiles\":[" + withLoginFacts(fixture.entry(sA, "a.json"), "admin", false, true) +
+        "," + withLoginFacts(fixture.entry(sB, "b.json"), "user", true, false) + "]}\n"};
+    writeFile(fixture.root / "catalog-flags.json", catalog);
+    std::string bytes;
+    ProfileState::systemFileOperations().readFile((fixture.root / "catalog-flags.json").string(),
+                                                  bytes);
+    ProfileSession::Catalog parsed;
+    std::string error;
+    EXPECT(ProfileSession::readCatalog(bytes, parsed, error));
+    EXPECT(error.empty());
+    EXPECT(parsed.allowGuestProfile && parsed.allowSelfSignup);
+    EXPECT(parsed.profiles[0].role == "admin");
+    EXPECT(!parsed.profiles[0].passcodeRequired);
+    EXPECT(parsed.profiles[0].mustSetPassword);
+    EXPECT(parsed.profiles[1].passcodeRequired);
+
+    ProfileChooser::Model model {ProfileChooser::Model::load(
+        parsed, fixture.session().string(), "", ProfileState::systemFileOperations())};
+    EXPECT(model.isUsable());
+    EXPECT(model.entries().size() == 4);
+    EXPECT(model.entries()[0].kind == ProfileChooser::Kind::Profile);
+    EXPECT(model.entries()[0].mustSetPassword);
+    EXPECT(model.entries()[1].kind == ProfileChooser::Kind::Profile);
+    EXPECT(model.entries()[1].passcodeRequired);
+
+    const ProfileChooser::Entry& guest {model.entries()[2]};
+    EXPECT(guest.kind == ProfileChooser::Kind::Guest);
+    EXPECT(guest.displayName == "Guest");
+    EXPECT(guest.resolved && guest.id.empty());
+
+    const ProfileChooser::Entry& signup {model.entries()[3]};
+    EXPECT(signup.kind == ProfileChooser::Kind::NewProfile);
+    EXPECT(signup.displayName == "New Profile");
+    EXPECT(signup.resolved && signup.id.empty());
+}
+
+TEST_CASE(chooserCatalogRejectsInvalidLoginFacts)
+{
+    Fixture fixture {"invalid-facts"};
+    const std::string profile {fixture.entry(sA, "a.json")};
+    const auto catalog = [&](const std::string& facts, const std::string& flags) {
+        return "{\"version\":1," + flags + "\"default\":\"" + std::string {sA} +
+               "\",\"libraryRoot\":\"" + fixture.root.string() +
+               "/library\",\"avatarManifest\":\"" + (fixture.root / "avatars.json").string() +
+               "\",\"profiles\":[" + facts + "]}\n";
+    };
+    const auto rejects = [&](const std::string& facts, const std::string& flags) {
+        std::string bytes {catalog(facts, flags)};
+        ProfileSession::Catalog parsed;
+        std::string error;
+        return !ProfileSession::readCatalog(bytes, parsed, error) && !error.empty();
+    };
+
+    // A first-login profile is launched, not gated; both facts at once is a
+    // contradiction the chooser refuses to guess about.
+    EXPECT(rejects(withLoginFacts(profile, "user", true, true), ""));
+    // Guest is never a catalog entry.
+    EXPECT(rejects(withLoginFacts(profile, "guest", false, false), ""));
+    // A malformed field is an error, never a silent default.
+    EXPECT(rejects(profile + "", "\"allowSelfSignup\":\"yes\","));
+    EXPECT(rejects(withLoginFacts(profile, "user", false, false) + "",
+                   "\"allowGuestProfile\":1,"));
 }

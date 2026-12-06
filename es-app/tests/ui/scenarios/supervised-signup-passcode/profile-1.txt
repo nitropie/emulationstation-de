@@ -1,0 +1,6 @@
+# The user the supervisor created from self-signup. Its id is generated, so the
+# journey ships this script for any freshly created profile.
+wait-text "First fixture game." 600
+assert-absent "SET PASSCODE"
+capture created-user
+quit

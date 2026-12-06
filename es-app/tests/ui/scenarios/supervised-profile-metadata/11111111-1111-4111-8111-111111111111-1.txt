@@ -1,0 +1,57 @@
+wait-text "First fixture game." 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+key return down
+key return up
+wait-text "PROFILE INFO" 120
+key return down
+key return up
+wait-text "profile-info name=David avatar=dog changed=false" 200
+key return down
+key return up
+wait-text "DISPLAY NAME" 120
+controller down down
+controller down up
+wait-frames 2
+controller right down
+controller right up
+controller right down
+controller right up
+controller down down
+controller down up
+controller down down
+controller down up
+controller down down
+controller down up
+controller down down
+controller down up
+wait-frames 2
+controller a down
+controller a up
+wait-frames 2
+assert-text "David "
+controller up down
+controller up up
+controller up down
+controller up up
+controller up down
+controller up up
+controller up down
+controller up up
+controller left down
+controller left up
+wait-frames 2
+controller a down
+controller a up
+wait-frames 2
+assert-text "David 2"
+controller up down
+controller up up
+wait-frames 2
+controller a down
+controller a up
+capture action-11111111-1111-4111-8111-111111111111-1
+# The staged name is committed when the screen is left.
+wait-text "PROFILE INFO" 120
+quit

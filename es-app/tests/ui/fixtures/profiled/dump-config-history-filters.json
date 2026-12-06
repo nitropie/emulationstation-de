@@ -1,0 +1,128 @@
+{
+  "game_prefs": [],
+  "play_status": [],
+  "profile_meta": [
+    {
+      "avatar_id": "dog",
+      "display_name": "David",
+      "profile_id": "bbb35f7a-a579-4721-8510-2f777c27225a"
+    }
+  ],
+  "revisions": [
+    {
+      "created_at": "<TS>",
+      "label": null,
+      "parent_rev_id": null,
+      "payload_json": "{\"avatar_id\":\"dog\",\"display_name\":\"David\",\"profile_id\":\"bbb35f7a-a579-4721-8510-2f777c27225a\"}",
+      "payload_sha256": "ad33b7dd3309afdecc8254fdc93b1f8ca6fa913b53785c26ff368cca36369890",
+      "pinned": 0,
+      "restored_from": null,
+      "rev_id": 1,
+      "scope_key": "",
+      "scope_type": "profile_meta",
+      "source": "seed",
+      "summary": "Seeded UI test fixture"
+    },
+    {
+      "created_at": "<TS>",
+      "label": null,
+      "parent_rev_id": null,
+      "payload_json": "{\"SaveGamelistsMode\":{\"type\":\"string\",\"value\":\"on exit\"}}",
+      "payload_sha256": "893e5652e174f5d6e6796ed94ab8423edf414c3e04435f41f252015ccd3f58ce",
+      "pinned": 0,
+      "restored_from": null,
+      "rev_id": 2,
+      "scope_key": "",
+      "scope_type": "ui_settings",
+      "source": "seed",
+      "summary": "Seeded UI test fixture"
+    },
+    {
+      "created_at": "<TS>",
+      "label": null,
+      "parent_rev_id": 1,
+      "payload_json": "{\"avatar_id\":\"dog\",\"display_name\":\"David\",\"profile_id\":\"bbb35f7a-a579-4721-8510-2f777c27225a\"}",
+      "payload_sha256": "ad33b7dd3309afdecc8254fdc93b1f8ca6fa913b53785c26ff368cca36369890",
+      "pinned": 0,
+      "restored_from": null,
+      "rev_id": 3,
+      "scope_key": "",
+      "scope_type": "profile_meta",
+      "source": "migration",
+      "summary": "Profile settings imported"
+    },
+    {
+      "created_at": "<TS>",
+      "label": null,
+      "parent_rev_id": 2,
+      "payload_json": "{\"SaveGamelistsMode\":{\"type\":\"string\",\"value\":\"on exit\"}}",
+      "payload_sha256": "893e5652e174f5d6e6796ed94ab8423edf414c3e04435f41f252015ccd3f58ce",
+      "pinned": 0,
+      "restored_from": null,
+      "rev_id": 4,
+      "scope_key": "",
+      "scope_type": "ui_settings",
+      "source": "migration",
+      "summary": "UI settings imported"
+    },
+    {
+      "created_at": "<TS>",
+      "label": null,
+      "parent_rev_id": null,
+      "payload_json": "{\"alternative_emulator\":null,\"launch_on_other_screen\":true}",
+      "payload_sha256": "c8035e2f6704d3188aa731554b04cbb251423eba00504b899216d6974d8c67cb",
+      "pinned": 0,
+      "restored_from": null,
+      "rev_id": 5,
+      "scope_key": "snes",
+      "scope_type": "system_prefs",
+      "source": "migration",
+      "summary": "System preferences imported"
+    },
+    {
+      "created_at": "<TS>",
+      "label": null,
+      "parent_rev_id": null,
+      "payload_json": "{\"altemulator\":null,\"collectionsortname\":null,\"controller\":null,\"hidden\":false,\"hidemetadata\":false,\"screen\":null}",
+      "payload_sha256": "df5ce3b6b59e6a49b501461ca88e12125d5343c4a02fb655444f80f857daddb3",
+      "pinned": 0,
+      "restored_from": null,
+      "rev_id": 6,
+      "scope_key": "snes:game:Super Mario World (USA).sfc",
+      "scope_type": "game_prefs",
+      "source": "migration",
+      "summary": "Game preferences imported"
+    }
+  ],
+  "scope_heads": [
+    {
+      "active_rev_id": 6,
+      "scope_key": "snes:game:Super Mario World (USA).sfc",
+      "scope_type": "game_prefs"
+    },
+    {
+      "active_rev_id": 3,
+      "scope_key": "",
+      "scope_type": "profile_meta"
+    },
+    {
+      "active_rev_id": 5,
+      "scope_key": "snes",
+      "scope_type": "system_prefs"
+    },
+    {
+      "active_rev_id": 4,
+      "scope_key": "",
+      "scope_type": "ui_settings"
+    }
+  ],
+  "system_prefs": [],
+  "ui_settings": [
+    {
+      "key": "SaveGamelistsMode",
+      "value_text": "on exit",
+      "value_type": "string"
+    }
+  ],
+  "user_version": 1
+}

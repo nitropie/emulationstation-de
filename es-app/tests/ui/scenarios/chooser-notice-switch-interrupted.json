@@ -2,7 +2,7 @@
   "runs": 2,
   "chooser": {
     "fixture": "chooser-boot",
-    "lastProfile": "dolly",
+    "lastProfile": "david",
     "notice": {
       "kind": "switch-interrupted",
       "message": "the switch was interrupted after the old child exited"

@@ -15,6 +15,8 @@
 #include "profiles/ProfileSession.h"
 #include "profiles/ProfileStateFile.h"
 
+#include "ProfileDatabaseTestSupport.h"
+
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -37,12 +39,6 @@ namespace
         file << contents;
     }
 
-    std::string metadata(const std::string& id, const std::string& name)
-    {
-        return "{\"schema\":\"nitropie.profile\",\"version\":1,\"id\":\"" + id +
-               "\",\"displayName\":\"" + name + "\",\"avatar\":\"dog\"}\n";
-    }
-
     // A three-profile catalog in a temporary root. Corrupt metadata makes the model unusable and
     // a valid last-profile file moves the initial highlight.
     struct Fixture {
@@ -57,12 +53,16 @@ namespace
             writeFile(root / "avatars.json",
                       "{\"version\":1,\"default\":\"dog\",\"avatars\":["
                       "{\"id\":\"dog\",\"file\":\"dog.png\",\"label\":\"Dog\"}]}\n");
-            writeFile(root / "a.json",
-                      corruptAll ? "{not json" : metadata(sA, "David"));
-            writeFile(root / "b.json",
-                      corruptAll ? "{not json" : metadata(sB, "Dolly"));
-            writeFile(root / "c.json",
-                      corruptAll ? "{not json" : metadata(sC, "Carol"));
+            if (corruptAll) {
+                writeFile(root / "a.db", "{not json");
+                writeFile(root / "b.db", "{not json");
+                writeFile(root / "c.db", "{not json");
+            }
+            else {
+                EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(root / "a.db", sA, "David"));
+                EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(root / "b.db", sB, "Dolly"));
+                EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(root / "c.db", sC, "Carol"));
+            }
             writeFile(root / "catalog.json",
                       "{\"version\":1,\"default\":\"" + std::string {sA} +
                           "\",\"libraryRoot\":\"" + root.string() +
@@ -256,17 +256,18 @@ TEST_CASE(chooser_controller_failure_resets_the_guard)
 
 TEST_CASE(chooser_controller_uses_the_model_highlight_and_count)
 {
-    // David is the default but Dolly was committed last, so the chooser starts on Dolly.
+    // David is the default (most recently used), so the carousel starts on index 0
+    // even though Dolly was committed last.
     Fixture fixture {"highlight", false, true};
     const ProfileChooser::Model model {fixture.model()};
     EXPECT(model.isUsable());
     EXPECT(model.entries().size() == 3);
-    EXPECT(model.highlight() == 1);
+    EXPECT(model.highlight() == 0);
 
     Controller controller {Controller::fromModel(model)};
     EXPECT(controller.count() == 3);
-    expectFocus(controller, 1);
-    EXPECT(controller.activate() == 1);
+    expectFocus(controller, 0);
+    EXPECT(controller.activate() == 0);
 }
 
 TEST_CASE(chooser_controller_unusable_model_has_no_selection)
@@ -286,4 +287,108 @@ TEST_CASE(chooser_controller_unusable_model_has_no_selection)
         EXPECT(!result.handled);
         EXPECT(result.activated == -1);
     }
+}
+
+TEST_CASE(chooser_controller_power_row_is_opt_in)
+{
+    // Without the setting the last-row Down stays inert, exactly as before the power row.
+    Controller disabled {3, 2};
+    clamp(disabled, Action::Down, 2);
+    EXPECT(disabled.powerFocus() == Controller::PowerAction::None);
+
+    Controller enabled {3, 0, true};
+    const Controller::Result down {enabled.handle(Action::Down)};
+    EXPECT(down.handled);
+    EXPECT(down.activated == -1);
+    EXPECT(down.activatedPower == Controller::PowerAction::None);
+    EXPECT(enabled.powerFocus() == Controller::PowerAction::Shutdown);
+    EXPECT(enabled.focus() == 0);
+
+    // Left/right select the other button and clamp at the ends.
+    const Controller::Result right {enabled.handle(Action::Right)};
+    EXPECT(right.handled);
+    EXPECT(enabled.powerFocus() == Controller::PowerAction::Reboot);
+    clamp(enabled, Action::Right, 0);
+    EXPECT(enabled.powerFocus() == Controller::PowerAction::Reboot);
+    const Controller::Result left {enabled.handle(Action::Left)};
+    EXPECT(left.handled);
+    EXPECT(enabled.powerFocus() == Controller::PowerAction::Shutdown);
+    clamp(enabled, Action::Left, 0);
+    EXPECT(enabled.powerFocus() == Controller::PowerAction::Shutdown);
+
+    // Down is inert in the power row; Up returns to the remembered profile tile.
+    const Controller::Result powerDown {enabled.handle(Action::Down)};
+    EXPECT(!powerDown.handled);
+    EXPECT(enabled.powerFocus() == Controller::PowerAction::Shutdown);
+    const Controller::Result up {enabled.handle(Action::Up)};
+    EXPECT(up.handled);
+    EXPECT(enabled.powerFocus() == Controller::PowerAction::None);
+    expectFocus(enabled, 0);
+}
+
+TEST_CASE(chooser_controller_power_row_keeps_the_column_side)
+{
+    // Columns 0-1 enter on the left button, columns 2-3 on the right one.
+    Controller leftColumn {4, 1, true};
+    leftColumn.handle(Action::Down);
+    EXPECT(leftColumn.powerFocus() == Controller::PowerAction::Shutdown);
+
+    Controller rightColumn {4, 3, true};
+    rightColumn.handle(Action::Down);
+    EXPECT(rightColumn.powerFocus() == Controller::PowerAction::Reboot);
+
+    // Multi-row: only the last row reaches the power row; the remembered tile is restored.
+    Controller grid {9, 4, true};
+    move(grid, Action::Down, 8);
+    const Controller::Result power {grid.handle(Action::Down)};
+    EXPECT(power.handled);
+    EXPECT(grid.powerFocus() == Controller::PowerAction::Shutdown);
+    const Controller::Result back {grid.handle(Action::Up)};
+    EXPECT(back.handled);
+    expectFocus(grid, 8);
+    EXPECT(grid.powerFocus() == Controller::PowerAction::None);
+}
+
+TEST_CASE(chooser_controller_power_accept_and_release)
+{
+    Controller controller {2, 0, true};
+    controller.handle(Action::Down);
+    const Controller::Result accepted {controller.handle(Action::Accept)};
+    EXPECT(accepted.handled);
+    EXPECT(accepted.activated == -1);
+    EXPECT(accepted.activatedPower == Controller::PowerAction::Shutdown);
+    EXPECT(controller.activated());
+
+    // The confirmation was cancelled: the guard releases and the focus stays on the button.
+    controller.releaseAfterFailure();
+    EXPECT(!controller.activated());
+    EXPECT(controller.powerFocus() == Controller::PowerAction::Shutdown);
+
+    // Cancel/Start/Select stay inert in the power row too.
+    for (const Action action : {Action::Cancel, Action::Start, Action::Select}) {
+        const Controller::Result result {controller.handle(action)};
+        EXPECT(!result.handled);
+        EXPECT(result.activatedPower == Controller::PowerAction::None);
+    }
+}
+
+TEST_CASE(chooser_controller_unusable_model_keeps_the_power_row)
+{
+    Fixture fixture {"unusable-power", true, false};
+    const ProfileChooser::Model model {fixture.model()};
+    EXPECT(!model.isUsable());
+
+    Controller controller {Controller::fromModel(model, true)};
+    EXPECT(controller.count() == 0);
+    EXPECT(controller.focus() == -1);
+    EXPECT(controller.powerFocus() == Controller::PowerAction::Shutdown);
+
+    // Up has nowhere to go, but the power action is still available.
+    const Controller::Result up {controller.handle(Action::Up)};
+    EXPECT(!up.handled);
+    EXPECT(controller.powerFocus() == Controller::PowerAction::Shutdown);
+
+    const Controller::Result accepted {controller.handle(Action::Accept)};
+    EXPECT(accepted.handled);
+    EXPECT(accepted.activatedPower == Controller::PowerAction::Shutdown);
 }

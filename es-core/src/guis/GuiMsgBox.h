@@ -38,6 +38,8 @@ public:
     void calculateSize();
 
     void changeText(const std::string& newText);
+    void setButtonDestructive(std::size_t index, bool destructive = true);
+    void setFocusButton(std::size_t index);
 
     bool input(InputConfig* config, Input input) override;
     void onSizeChanged() override;

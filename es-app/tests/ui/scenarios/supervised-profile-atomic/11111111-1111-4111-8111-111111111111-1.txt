@@ -1,0 +1,83 @@
+wait-text "First fixture game." 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+key return down
+key return up
+wait-text "PROFILE INFO" 120
+key return down
+key return up
+wait-text "profile-info name=David avatar=dog changed=false" 200
+capture profile-info
+
+# Rename with the controller-driven keyboard, exactly as in the other profile journeys.
+key return down
+key return up
+wait-frames 10
+controller down down
+controller down up
+wait-frames 2
+controller right down
+controller right up
+controller right down
+controller right up
+controller down down
+controller down up
+controller down down
+controller down up
+controller down down
+controller down up
+controller down down
+controller down up
+wait-frames 2
+controller a down
+controller a up
+wait-frames 2
+assert-text "David "
+controller up down
+controller up up
+controller up down
+controller up up
+controller up down
+controller up up
+controller up down
+controller up up
+controller left down
+controller left up
+wait-frames 2
+controller a down
+controller a up
+wait-frames 2
+assert-text "David 2"
+controller up down
+controller up up
+wait-frames 2
+controller a down
+controller a up
+wait-text "profile-info name=David 2 avatar=dog changed=true" 200
+
+# Pick the second avatar without leaving PROFILE INFO; both edits stay staged.
+key down down
+key down up
+key return down
+key return up
+wait-text "CHOOSE AN AVATAR" 120
+wait-frames 10
+capture avatar-picker
+key right down
+key right up
+key return down
+key return up
+wait-text "profile-info name=David 2 avatar=dynamite changed=true" 200
+
+# Leave once: one atomic update-profile carries both fields.
+key backspace down
+key backspace up
+wait-text "PROFILE INFO" 120
+key backspace down
+key backspace up
+wait-text "MAIN MENU" 120
+wait-text "David 2" 200
+wait-frames 30
+capture live-header
+quit

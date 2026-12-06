@@ -1,0 +1,70 @@
+# The profile child starts into the game list. The session bundle enforces MaxPlayTimeTracking, so
+# the first slider of OTHER SETTINGS is policy-locked while the VRAM LIMIT slider beside it stays
+# editable.
+wait-text "Super Nintendo Entertainment System" 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+
+# OTHER SETTINGS is two entries above QUIT. Navigating from the bottom keeps the count
+# independent of the optional BLUETOOTH and WI-FI entries above it. Its first row is the
+# ALTERNATIVE EMULATORS navigation entry, so the first slider is one row down.
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key up down
+key up up
+key up down
+key up up
+key return down
+key return up
+wait-text "MAX PLAY TIME TRACKING" 300
+wait-frames 30
+
+key down down
+key down up
+wait-frames 30
+capture policy-locked-before
+key left down
+key left up
+wait-frames 30
+capture policy-locked-after
+
+# The unlocked VRAM LIMIT slider takes the same key: its value and the frame change.
+key down down
+key down up
+capture policy-free-before
+key left down
+key left up
+wait-frames 30
+capture policy-free-after
+
+key escape down
+key escape up
+wait-frames 60
+quit

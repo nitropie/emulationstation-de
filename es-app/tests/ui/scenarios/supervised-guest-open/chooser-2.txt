@@ -1,0 +1,3 @@
+wait-text "chooser focus=0" 300
+capture chooser-after-logout
+quit

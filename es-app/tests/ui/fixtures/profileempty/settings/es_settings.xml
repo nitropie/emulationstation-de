@@ -2,4 +2,5 @@
 <settings>
     <string name="SaveGamelistsMode" value="on exit" />
     <bool name="ShowHiddenGames" value="false" />
+    <bool name="ShowQuitMenu" value="true" />
 </settings>

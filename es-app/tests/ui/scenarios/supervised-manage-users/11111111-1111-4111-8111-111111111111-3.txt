@@ -1,0 +1,35 @@
+wait-text "First fixture game." 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+key down down
+key down up
+key return down
+key return up
+wait-text "ACCOUNTS" 200
+key return down
+key return up
+wait-text "MANAGE USERS" 200
+wait-text "David" 200
+key down down
+key down up
+key return down
+key return up
+wait-text "DELETE USER" 200
+wait-frames 5
+capture manage-users-member
+key down down
+key down up
+key return down
+key return up
+wait-text "DELETE THIS USER?" 300
+key return down
+key return up
+wait-text "ENTER PASSCODE" 300
+text "000000"
+wait-frames 3
+key return down
+key return up
+capture manage-delete
+capture action-11111111-1111-4111-8111-111111111111-3
+quit

@@ -481,6 +481,17 @@ bool GuiTextEditKeyboardPopup::input(InputConfig* config, Input input)
     return false;
 }
 
+void GuiTextEditKeyboardPopup::textInput(const std::string& text, const bool pasting)
+{
+    // A physical keyboard types into the field at once. Without this the field had to be
+    // focused and opened first, because TextEditComponent ignores text while it is not editing.
+    if (!text.empty() && !mText->isEditing()) {
+        mGrid.setCursorTo(mText);
+        mText->startEditing();
+    }
+    mText->textInput(text, pasting);
+}
+
 void GuiTextEditKeyboardPopup::update(int deltaTime)
 {
     if (mText->isEditing())

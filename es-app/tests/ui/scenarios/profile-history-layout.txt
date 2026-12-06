@@ -1,0 +1,35 @@
+# The PROFILE menu owns the profile-scope HISTORY entry. The unified HISTORY opens with the
+# My Profile scope selected and still carries the FILTER row for the six profile scopes.
+wait-text "Super Nintendo Entertainment System" 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+key return down
+key return up
+wait-text "PROFILE INFO" 300
+assert-text "HISTORY"
+capture profile-menu
+
+# HISTORY is the third row of the PROFILE menu (PROFILE INFO, ENTER KIOSK, HISTORY).
+key down down
+key down up
+key down down
+key down up
+wait-frames 10
+key return down
+key return up
+wait-text "SCOPE" 300
+assert-text "MY PROFILE"
+assert-text "FILTER"
+wait-frames 10
+capture profile-history-open
+capture history-list
+
+# Close the unified HISTORY, then the PROFILE menu.
+controller b down
+controller b up
+wait-frames 10
+controller b down
+controller b up
+wait-text "MAIN MENU" 120
+quit

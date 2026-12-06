@@ -1,0 +1,43 @@
+# First boot with neither NITROPIE_AVATAR_MANIFEST nor a catalog manifest: the
+# wizard must use the frontend's baked-in resources. The baked-in order starts
+# dog, dynamite; the fixture only has dog, cat, so selecting the second tile
+# proves the baked-in manifest, not the staged fixture.
+wait-text "welcome focus=0" 300
+assert-text "Welcome"
+assert-text "Create a profile to get started."
+assert-absent "SHUTDOWN SYSTEM"
+assert-absent "REBOOT SYSTEM"
+
+key return down
+key return up
+wait-text "YOUR NAME" 120
+assert-text "onboarding step=name"
+key return down
+key return up
+wait-frames 5
+text "Adam"
+wait-frames 3
+key return down
+key return up
+wait-text "CHOOSE AN AVATAR" 120
+wait-text "avatar-picker focus=0" 120
+assert-text "selected=dog"
+capture avatar-picker-baked-in
+
+key right down
+key right up
+wait-text "avatar-picker focus=1" 120
+key return down
+key return up
+wait-text "SET PASSCODE" 120
+assert-text "passcode-state=collect-new phase=enter"
+text "123456"
+wait-frames 5
+key return down
+key return up
+wait-text "CONFIRM PASSCODE" 120
+text "123456"
+wait-frames 5
+key return down
+key return up
+expect-exit

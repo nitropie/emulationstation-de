@@ -1,0 +1,104 @@
+{
+  "game_prefs": [
+    {
+      "altemulator": null,
+      "collectionsortname": null,
+      "controller": null,
+      "hidden": 1,
+      "hidemetadata": 0,
+      "record_path": "Second Game (USA).sfc",
+      "record_type": "game",
+      "screen": null,
+      "system": "snes"
+    }
+  ],
+  "play_status": [
+    {
+      "completed": 0,
+      "favorite": 1,
+      "lastplayed": null,
+      "playcount": 0,
+      "playtime_sec": 0,
+      "record_path": "Third Game (USA).sfc",
+      "record_type": "game",
+      "system": "snes"
+    }
+  ],
+  "profile_meta": [
+    {
+      "avatar_id": "dog",
+      "display_name": "David",
+      "profile_id": "bbb35f7a-a579-4721-8510-2f777c27225a"
+    }
+  ],
+  "revisions": [
+    {
+      "created_at": "<TS>",
+      "label": null,
+      "parent_rev_id": null,
+      "payload_json": "{\"avatar_id\":\"dog\",\"display_name\":\"David\",\"profile_id\":\"bbb35f7a-a579-4721-8510-2f777c27225a\"}",
+      "payload_sha256": "ad33b7dd3309afdecc8254fdc93b1f8ca6fa913b53785c26ff368cca36369890",
+      "pinned": 0,
+      "restored_from": null,
+      "rev_id": 1,
+      "scope_key": "",
+      "scope_type": "profile_meta",
+      "source": "seed",
+      "summary": "Seeded UI test fixture"
+    },
+    {
+      "created_at": "<TS>",
+      "label": null,
+      "parent_rev_id": null,
+      "payload_json": "{\"alternative_emulator\":\"Snes9x - Current\",\"launch_on_other_screen\":false}",
+      "payload_sha256": "19187e62af151fbc760e136672da335591659dd1ee52f276bc5b6a1e40c69aa0",
+      "pinned": 0,
+      "restored_from": null,
+      "rev_id": 2,
+      "scope_key": "snes",
+      "scope_type": "system_prefs",
+      "source": "seed",
+      "summary": "Seeded UI test fixture"
+    },
+    {
+      "created_at": "<TS>",
+      "label": null,
+      "parent_rev_id": null,
+      "payload_json": "{\"altemulator\":null,\"collectionsortname\":null,\"controller\":null,\"hidden\":true,\"hidemetadata\":false,\"screen\":null}",
+      "payload_sha256": "7b2fca2fca861f80771cfa8d3475e540f212c720a768ff81ea76b9cebd45b7a2",
+      "pinned": 0,
+      "restored_from": null,
+      "rev_id": 3,
+      "scope_key": "snes:game:Second Game (USA).sfc",
+      "scope_type": "game_prefs",
+      "source": "seed",
+      "summary": "Seeded UI test fixture"
+    }
+  ],
+  "scope_heads": [
+    {
+      "active_rev_id": 3,
+      "scope_key": "snes:game:Second Game (USA).sfc",
+      "scope_type": "game_prefs"
+    },
+    {
+      "active_rev_id": 1,
+      "scope_key": "",
+      "scope_type": "profile_meta"
+    },
+    {
+      "active_rev_id": 2,
+      "scope_key": "snes",
+      "scope_type": "system_prefs"
+    }
+  ],
+  "system_prefs": [
+    {
+      "alternative_emulator": "Snes9x - Current",
+      "launch_on_other_screen": 0,
+      "system": "snes"
+    }
+  ],
+  "ui_settings": [],
+  "user_version": 1
+}

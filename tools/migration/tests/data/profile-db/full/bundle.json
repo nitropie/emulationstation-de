@@ -1,0 +1,7 @@
+{"schema":"nitropie.profile-settings","version":1,
+ "policy":[{"name":"ROMDirectory","type":"string","value":"/bundle/roms"},
+           {"name":"UIMode","type":"string","value":"full"}],
+ "profiles":[{"id":"bbb35f7a-a579-4721-8510-2f777c27225a",
+              "settingsSeed":[{"name":"SaveGamelistsMode","type":"string","value":"on exit"},
+                              {"name":"ShowHiddenGames","type":"bool","value":"false"}],
+              "metadataSeed":{"displayName":"Seed Name","avatar":"cat"}}]}

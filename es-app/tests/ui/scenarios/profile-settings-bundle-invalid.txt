@@ -1,0 +1,9 @@
+# An invalid runtime settings bundle fails closed: the profile is unresolved, only QUIT is offered,
+# and profile.db is byte-untouched (the bundle is validated before the database is opened).
+wait-text "THE PROFILE STATE COULD NOT BE LOADED" 600
+assert-text "profile settings bundle"
+assert-absent "First fixture game."
+capture bundle-gate
+expect-exit
+controller a down
+controller a up

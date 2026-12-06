@@ -1,0 +1,4 @@
+wait-text "chooser focus=0" 300
+key return down
+key return up
+expect-exit

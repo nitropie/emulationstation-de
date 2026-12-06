@@ -1,0 +1,40 @@
+wait-text "First fixture game." 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+wait-frames 30
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+wait-text "FACTORY RESET" 200
+key return down
+key return up
+wait-text "FACTORY RESET ERASES" 300
+key left down
+key left up
+key return down
+key return up
+wait-text "ENTER PASSCODE" 300
+text "000000"
+wait-frames 3
+key return down
+key return up
+capture factory-reset
+expect-exit

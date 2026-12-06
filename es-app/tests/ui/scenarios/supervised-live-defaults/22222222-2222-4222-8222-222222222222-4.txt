@@ -1,0 +1,8 @@
+wait-text "First fixture game." 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+assert-absent "ACCOUNTS"
+wait-frames 5
+capture accounts-authority
+quit

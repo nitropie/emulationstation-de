@@ -1,9 +1,10 @@
 # Chooser mode: the last successful profile is highlighted but a selection is still required.
 # The "chooser focus=..." line is the UI test driver's view of the chooser controller, not a
 # production label; the names after it are the exact entry names in catalog order.
-wait-text "SELECT PROFILE" 300
-assert-text "chooser focus=1 entries=David|Dolly|Unresolved profile"
-assert-text "A: SELECT PROFILE"
+wait-text "chooser focus=0" 300
+assert-text "chooser focus=0 entries=David|Dolly|Unresolved profile"
+# The real UI test driver is active, so the chrome clock is fixed for a stable capture.
+assert-text "00:00"
 capture chooser-boot
 
 # The driver's own quit ends the run. The chooser itself has no escape path.

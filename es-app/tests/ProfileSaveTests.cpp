@@ -18,8 +18,12 @@
 #include "SystemData.h"
 #include "guis/GuiScraperSearch.h"
 #include "profiles/ProfileMode.h"
-#include "profiles/ProfileStateJsonStore.h"
+#include "profiles/ProfileStateJson.h"
 #include "profiles/ProfileStateStore.h"
+
+#include "ProfileDatabaseTestSupport.h"
+
+#include <sqlite3.h>
 #include "scrapers/Scraper.h"
 
 #include <algorithm>
@@ -125,6 +129,53 @@ namespace
         }
 
         fs::path statePath() const { return stateDirectory / (system + ".json"); }
+        fs::path databasePath() const { return root / "session" / "profile.db"; }
+
+        long long databaseInteger(const std::string& sql) const
+        {
+            sqlite3* db {nullptr};
+            if (sqlite3_open_v2(databasePath().string().c_str(), &db,
+                                SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOFOLLOW,
+                                nullptr) != SQLITE_OK) {
+                if (db != nullptr)
+                    sqlite3_close(db);
+                return -1;
+            }
+            sqlite3_stmt* statement {nullptr};
+            long long value {-1};
+            if (sqlite3_prepare_v2(db, sql.c_str(), -1, &statement, nullptr) == SQLITE_OK &&
+                sqlite3_step(statement) == SQLITE_ROW)
+                value = sqlite3_column_int64(statement, 0);
+            sqlite3_finalize(statement);
+            sqlite3_close(db);
+            return value;
+        }
+
+        std::string databaseText(const std::string& sql) const
+        {
+            sqlite3* db {nullptr};
+            if (sqlite3_open_v2(databasePath().string().c_str(), &db,
+                                SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOFOLLOW,
+                                nullptr) != SQLITE_OK) {
+                if (db != nullptr)
+                    sqlite3_close(db);
+                return "<open failed>";
+            }
+            sqlite3_stmt* statement {nullptr};
+            std::string value {"<no row>"};
+            if (sqlite3_prepare_v2(db, sql.c_str(), -1, &statement, nullptr) == SQLITE_OK &&
+                sqlite3_step(statement) == SQLITE_ROW) {
+                const unsigned char* text {sqlite3_column_text(statement, 0)};
+                value = text != nullptr
+                            ? std::string {reinterpret_cast<const char*>(text),
+                                           static_cast<std::size_t>(
+                                               sqlite3_column_bytes(statement, 0))}
+                            : std::string {"<null>"};
+            }
+            sqlite3_finalize(statement);
+            sqlite3_close(db);
+            return value;
+        }
 
         // A catalog, M and the avatar manifest for one profile whose appdata is the test
         // application data directory, exported before the next SystemData is constructed.
@@ -136,10 +187,8 @@ namespace
             const fs::path avatars {session / "avatars.json"};
             const fs::path catalog {session / "catalog.json"};
 
-            writeFile(metadata,
-                      "{\"schema\": \"nitropie.profile\", \"version\": 1, \"id\": \"" +
-                          std::string {sProfileId} +
-                          "\", \"displayName\": \"Tester\", \"avatar\": \"dog\"}\n");
+            EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(
+                session / "profile.db", sProfileId, "Tester", "dog"));
             writeFile(avatars, "{\"version\": 1, \"default\": \"dog\", \"avatars\": [{\"id\": "
                                "\"dog\", \"file\": \"dog.png\", \"label\": \"Dog\"}]}\n");
 
@@ -156,9 +205,20 @@ namespace
                           ", \"xdgStateHome\": \"" + home + "/.local/state\"" +
                           ", \"xdgCacheHome\": \"" + home + "/.cache\"}]}\n");
 
+            const fs::path settingsBundle {session / "profile-settings.json"};
+            writeFile(settingsBundle,
+                      "{\"schema\": \"nitropie.profile-settings\", \"version\": 1, "
+                      "\"policy\": [], \"profiles\": [{\"id\": \"" +
+                          std::string {sProfileId} +
+                          "\", \"settingsSeed\": [], \"metadataSeed\": "
+                          "{\"displayName\": \"Tester\", \"avatar\": \"dog\"}}]}\n");
             setenv("NITROPIE_PROFILE_CATALOG", catalog.c_str(), 1);
             setenv("NITROPIE_PROFILE_ID", sProfileId, 1);
+            setenv("NITROPIE_PROFILE_SETTINGS", settingsBundle.c_str(), 1);
             ProfileMode::initialize();
+            // The fixture's persistable settings are discarded by the profile reset.
+            Settings::getInstance()->setString("SaveGamelistsMode", "never");
+            Settings::getInstance()->setBool("ShowHiddenGames", false);
         }
     };
 
@@ -166,6 +226,7 @@ namespace
     {
         unsetenv("NITROPIE_PROFILE_CATALOG");
         unsetenv("NITROPIE_PROFILE_ID");
+        unsetenv("NITROPIE_PROFILE_SETTINGS");
         ProfileMode::initialize();
         // The settings are process-wide too; leave the default the other test files expect.
         Settings::getInstance()->setString("SaveGamelistsMode", "never");
@@ -244,9 +305,18 @@ TEST_CASE(profileCaptureWritesTheExactDocument)
     EXPECT(result.status == ProfileState::FlushStatus::success);
     EXPECT(result.reason.empty());
 
-    EXPECT(fileMatches(fixture.statePath(), testData("capture.json")));
-    // The first write has no previous generation, so no backup is published.
-    EXPECT(!fs::exists(fixture.statePath().string() + ".bak"));
+    EXPECT(fixture.databaseInteger(
+               "SELECT favorite FROM play_status WHERE system = 'snes' AND record_type = 'game' "
+               "AND record_path = 'Alpha Game (USA).sfc'") == 1);
+    EXPECT(fixture.databaseInteger(
+               "SELECT completed FROM play_status WHERE system = 'snes' AND record_type = 'game' "
+               "AND record_path = 'Alpha Game (USA).sfc'") == 1);
+    EXPECT(fixture.databaseInteger(
+               "SELECT playcount FROM play_status WHERE system = 'snes' AND record_type = 'game' "
+               "AND record_path = 'Alpha Game (USA).sfc'") == 3);
+    EXPECT(fixture.databaseInteger(
+               "SELECT playcount FROM play_status WHERE system = 'snes' AND record_type = 'game' "
+               "AND record_path = 'Beta Game (USA).sfc'") == 1);
 
     // No personal edit touches the shared gamelist.
     EXPECT(readFile(fixture.gamelist) == gamelistBytes);
@@ -277,7 +347,15 @@ TEST_CASE(profileCaptureStoresFolderFavouriteAndLastPlayed)
 
     const ProfileState::FlushResult result {system->flushPersonalState()};
     EXPECT(result.status == ProfileState::FlushStatus::success);
-    EXPECT(fileMatches(fixture.statePath(), testData("folder-propagation.json")));
+    EXPECT(fixture.databaseInteger(
+               "SELECT favorite FROM play_status WHERE system = 'snes' AND record_type = 'folder' "
+               "AND record_path = 'Folder One'") == 1);
+    EXPECT(fixture.databaseText(
+               "SELECT lastplayed FROM play_status WHERE system = 'snes' AND record_type = "
+               "'folder' AND record_path = 'Folder One'") == "20250102T030405");
+    EXPECT(fixture.databaseText(
+               "SELECT lastplayed FROM play_status WHERE system = 'snes' AND record_type = 'game' "
+               "AND record_path = 'Folder One/Child One.sfc'") == "20250102T030405");
 
     delete system;
     leaveProfileMode();
@@ -302,7 +380,14 @@ TEST_CASE(profileCaptureStoresEveryHiddenChild)
 
     const ProfileState::FlushResult result {system->flushPersonalState()};
     EXPECT(result.status == ProfileState::FlushStatus::success);
-    EXPECT(fileMatches(fixture.statePath(), testData("hidden-children.json")));
+    EXPECT(fixture.databaseInteger("SELECT hidden FROM game_prefs WHERE system = 'snes' "
+                                  "AND record_type = 'folder' AND record_path = 'Folder One'") == 1);
+    EXPECT(fixture.databaseInteger("SELECT hidden FROM game_prefs WHERE system = 'snes' "
+                                  "AND record_type = 'game' AND record_path = "
+                                  "'Folder One/Child One.sfc'") == 1);
+    EXPECT(fixture.databaseInteger("SELECT hidden FROM game_prefs WHERE system = 'snes' "
+                                  "AND record_type = 'game' AND record_path = "
+                                  "'Folder One/Child Two.sfc'") == 1);
 
     delete system;
     leaveProfileMode();
@@ -327,8 +412,9 @@ TEST_CASE(profileSavePointIgnoresSaveGamelistsNever)
 
     system->onMetaDataSavePoint();
 
-    EXPECT(fs::exists(fixture.statePath()));
-    EXPECT(readFile(fixture.statePath()).find("\"favorite\": true") != std::string::npos);
+    EXPECT(fixture.databaseInteger("SELECT favorite FROM play_status WHERE system = 'atari2600' "
+                                  "AND record_type = 'game' AND record_path = "
+                                  "'Alpha Game (USA).sfc'") == 1);
     EXPECT(readFile(fixture.gamelist) == gamelistBytes);
     EXPECT(fs::last_write_time(fixture.gamelist) == gamelistTime);
 
@@ -358,8 +444,9 @@ TEST_CASE(profileSavePointsNeverWriteTheSharedGamelist)
         system->writeMetaData();
         delete system;
 
-        EXPECT(fs::exists(fixture.statePath()));
-        EXPECT(readFile(fixture.statePath()).find("\"favorite\": true") != std::string::npos);
+        EXPECT(fixture.databaseInteger(
+                   "SELECT favorite FROM play_status WHERE system = '" + fixture.system +
+                   "' AND record_type = 'game' AND record_path = 'Alpha Game (USA).sfc'") == 1);
         EXPECT(readFile(fixture.gamelist) == gamelistBytes);
         EXPECT(fs::last_write_time(fixture.gamelist) == gamelistTime);
         EXPECT(!fs::exists(fixture.gamelist.string() + ".bak"));
@@ -368,16 +455,16 @@ TEST_CASE(profileSavePointsNeverWriteTheSharedGamelist)
     }
 }
 
-// A refused write is reported, keeps the dirty state and the previous file, and the next save
-// point writes the same document. The read-only state directory makes the write tool's own
-// writeFile fail.
+// A refused write is reported, keeps the dirty state and the previous row, and the next save
+// point writes the staged change. The failure is injected with a fixture-only SQLite trigger, so
+// the test does not depend on chmod or the uid.
 TEST_CASE(profileWriteFailureKeepsDirtyStateAndRetries)
 {
     Fixture fixture {"gamegear"};
     fixture.enterProfileMode();
 
     SystemData* system {loadSystem(fixture)};
-    ProfileState::JsonStore* store {system->personalStore()};
+    ProfileState::Store* store {system->personalStore()};
     EXPECT(store != nullptr);
 
     FileData* alpha {findNode(*system, "Alpha Game (USA).sfc")};
@@ -388,48 +475,170 @@ TEST_CASE(profileWriteFailureKeepsDirtyStateAndRetries)
     if (alpha != nullptr)
         alpha->metadata.set("favorite", "true");
     EXPECT(system->flushPersonalState().status == ProfileState::FlushStatus::success);
+    EXPECT(fixture.databaseInteger("SELECT favorite FROM play_status WHERE system = 'gamegear' "
+                                  "AND record_type = 'game' AND record_path = "
+                                  "'Alpha Game (USA).sfc'") == 1);
 
-    const std::string firstBytes {readFile(fixture.statePath())};
-    EXPECT(firstBytes.find("\"favorite\": true") != std::string::npos);
-
-    // A second change, with the state directory refusing new files.
     if (beta != nullptr)
         beta->metadata.set("playcount", "4");
-
-    std::error_code error;
-    fs::permissions(fixture.stateDirectory, fs::perms::owner_read | fs::perms::owner_exec,
-                    fs::perm_options::replace, error);
-    EXPECT(!error);
+    {
+        sqlite3* raw {nullptr};
+        EXPECT(sqlite3_open_v2(fixture.databasePath().string().c_str(), &raw,
+                               SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOFOLLOW, nullptr) == SQLITE_OK);
+        EXPECT(sqlite3_exec(raw,
+                            "CREATE TRIGGER fail_play_status BEFORE INSERT ON play_status "
+                            "BEGIN SELECT RAISE(ABORT, 'injected play_status failure'); END",
+                            nullptr, nullptr, nullptr) == SQLITE_OK);
+        sqlite3_close(raw);
+    }
 
     const ProfileState::FlushResult failed {system->flushPersonalState()};
     EXPECT(failed.status == ProfileState::FlushStatus::failure);
     EXPECT(!failed.reason.empty());
     if (store != nullptr)
         EXPECT(store->hasPendingWrites());
-    // The previous generation is untouched and the staged change is still pending.
-    EXPECT(readFile(fixture.statePath()) == firstBytes);
+    // The previous row is untouched and the staged change is still pending.
+    EXPECT(fixture.databaseInteger("SELECT favorite FROM play_status WHERE system = 'gamegear' "
+                                  "AND record_type = 'game' AND record_path = "
+                                  "'Alpha Game (USA).sfc'") == 1);
+    EXPECT(fixture.databaseInteger("SELECT count(*) FROM play_status WHERE system = 'gamegear' "
+                                  "AND record_path = 'Beta Game (USA).sfc'") == 0);
 
-    // Write permission restored: the retry repeats the whole sequence and publishes both the new
-    // document and the previous generation as the backup.
-    fs::permissions(fixture.stateDirectory,
-                    fs::perms::owner_read | fs::perms::owner_write | fs::perms::owner_exec,
-                    fs::perm_options::replace, error);
-    EXPECT(!error);
+    {
+        sqlite3* raw {nullptr};
+        EXPECT(sqlite3_open_v2(fixture.databasePath().string().c_str(), &raw,
+                               SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOFOLLOW, nullptr) == SQLITE_OK);
+        EXPECT(sqlite3_exec(raw, "DROP TRIGGER fail_play_status", nullptr, nullptr, nullptr) ==
+               SQLITE_OK);
+        sqlite3_close(raw);
+    }
 
     const ProfileState::FlushResult retried {system->flushPersonalState()};
     EXPECT(retried.status == ProfileState::FlushStatus::success);
     if (store != nullptr)
         EXPECT(!store->hasPendingWrites());
-
-    EXPECT(fileMatches(fixture.statePath(), testData("retry.json")));
-    EXPECT(readFile(fixture.statePath().string() + ".bak") == firstBytes);
+    EXPECT(fixture.databaseInteger("SELECT playcount FROM play_status WHERE system = 'gamegear' "
+                                  "AND record_type = 'game' AND record_path = "
+                                  "'Beta Game (USA).sfc'") == 4);
 
     delete system;
     leaveProfileMode();
 }
 
-// A change made before a rescan survives it: the rescan hook stages the pending records before
-// the old trees are destroyed, and the store outlives them.
+// An unresolved store accepts no capture, so the change flags stay set and the next save point
+// still sees the pending change. The database is broken behind ProfileMode's back so the store's
+// load fails while the shared ProfileDatabase itself is resolved.
+TEST_CASE(profileUnresolvedStoreKeepsPendingChanges)
+{
+    Fixture fixture {"zxspectrum"};
+    fixture.enterProfileMode();
+
+    {
+        sqlite3* raw {nullptr};
+        EXPECT(sqlite3_open_v2(fixture.databasePath().string().c_str(), &raw,
+                               SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOFOLLOW, nullptr) == SQLITE_OK);
+        EXPECT(sqlite3_exec(raw, "DROP TABLE game_prefs", nullptr, nullptr, nullptr) == SQLITE_OK);
+        sqlite3_close(raw);
+    }
+
+    const std::string databaseBytes {readFile(fixture.databasePath())};
+    const long long revisionRows {fixture.databaseInteger("SELECT count(*) FROM revisions")};
+
+    SystemData* system {loadSystem(fixture)};
+    ProfileState::Store* store {system->personalStore()};
+    EXPECT(store != nullptr);
+    if (store != nullptr) {
+        EXPECT(!store->isResolved());
+        EXPECT(!store->loadErrors().empty());
+    }
+
+    FileData* alpha {findNode(*system, "Alpha Game (USA).sfc")};
+    EXPECT(alpha != nullptr);
+    if (alpha != nullptr)
+        alpha->metadata.set("favorite", "true");
+
+    const ProfileState::FlushResult result {system->flushPersonalState()};
+    EXPECT(result.status == ProfileState::FlushStatus::failure);
+    EXPECT(!result.reason.empty());
+    if (alpha != nullptr)
+        EXPECT(alpha->metadata.wasChanged());
+
+    // Nothing was written over the surviving tables, and the profile_meta row is intact.
+    EXPECT(readFile(fixture.databasePath()) == databaseBytes);
+    EXPECT(fixture.databaseInteger("SELECT count(*) FROM revisions") == revisionRows);
+    EXPECT(fixture.databaseText("SELECT display_name FROM profile_meta") == "Tester");
+
+    delete system;
+    leaveProfileMode();
+}
+
+// A store opened later that is unresolved makes the whole profile unresolved, even though the
+// already loaded system's store resolved earlier. The process-wide gate then keeps every staged
+// edit and refuses to write anything.
+TEST_CASE(profileNewlyOpenedUnresolvedStoreBlocksTheProfile)
+{
+    Fixture first {"saturn"};
+    Fixture second {"dreamcast"};
+    first.enterProfileMode();
+
+    SystemData* loaded {loadSystem(first)};
+    ProfileState::Store* storeA {loaded->personalStore()};
+    EXPECT(storeA != nullptr);
+    if (storeA != nullptr)
+        EXPECT(storeA->isResolved());
+    EXPECT(ProfileMode::storesResolved());
+
+    FileData* alpha {findNode(*loaded, "Alpha Game (USA).sfc")};
+    EXPECT(alpha != nullptr);
+    const std::optional<ProfileRecordKey> key {
+        ProfileRecordKey::fromPath("saturn", ProfileRecordType::game, "Alpha Game (USA).sfc")};
+    EXPECT(key.has_value());
+    if (storeA != nullptr && alpha != nullptr && key.has_value()) {
+        alpha->metadata.set("favorite", "true");
+        EXPECT(storeA->capture(*key, alpha->metadata));
+        EXPECT(storeA->hasPendingWrites());
+    }
+
+    // The rescan discovers a second system after the shared database lost a table.
+    {
+        sqlite3* raw {nullptr};
+        EXPECT(sqlite3_open_v2(first.databasePath().string().c_str(), &raw,
+                               SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOFOLLOW, nullptr) == SQLITE_OK);
+        EXPECT(sqlite3_exec(raw, "DROP TABLE game_prefs", nullptr, nullptr, nullptr) == SQLITE_OK);
+        sqlite3_close(raw);
+    }
+
+    SystemData* discovered {loadSystem(second)};
+    ProfileState::Store* storeB {discovered->personalStore()};
+    EXPECT(storeB != nullptr);
+    if (storeB != nullptr)
+        EXPECT(!storeB->isResolved());
+
+    EXPECT(!ProfileMode::storesResolved());
+    const std::string reason {ProfileMode::unresolvedReason()};
+    EXPECT(reason.find("dreamcast") != std::string::npos);
+
+    const std::vector<std::pair<std::string, std::string>> failures {ProfileMode::flushStores()};
+    EXPECT(failures.size() == 2);
+    bool saturnReported {false};
+    bool dreamcastReported {false};
+    for (const std::pair<std::string, std::string>& failure : failures) {
+        if (failure.first == "saturn")
+            saturnReported = failure.second.find("unresolved") != std::string::npos;
+        if (failure.first == "dreamcast")
+            dreamcastReported = failure.second.find("unresolved") != std::string::npos;
+    }
+    EXPECT(saturnReported);
+    EXPECT(dreamcastReported);
+    if (storeA != nullptr)
+        EXPECT(storeA->hasPendingWrites());
+    EXPECT(first.databaseInteger("SELECT count(*) FROM play_status WHERE system = 'saturn'") == 0);
+
+    delete discovered;
+    delete loaded;
+    leaveProfileMode();
+}
+
 TEST_CASE(profileCaptureBeforeRescanSurvives)
 {
     Fixture fixture {"mastersystem"};
@@ -447,7 +656,8 @@ TEST_CASE(profileCaptureBeforeRescanSurvives)
     SystemData::captureAllPersonalStates();
     SystemData::sSystemVector.pop_back();
 
-    EXPECT(!fs::exists(fixture.statePath()));
+    EXPECT(fixture.databaseInteger("SELECT count(*) FROM play_status WHERE system = "
+                                  "'mastersystem'") == 0);
     delete system;
 
     SystemData* reloaded {loadSystem(fixture)};
@@ -469,7 +679,7 @@ TEST_CASE(profileDestructorCapturesPendingChanges)
     const std::string gamelistBytes {readFile(fixture.gamelist)};
 
     SystemData* system {loadSystem(fixture)};
-    ProfileState::JsonStore* store {system->personalStore()};
+    ProfileState::Store* store {system->personalStore()};
     EXPECT(store != nullptr);
 
     FileData* alpha {findNode(*system, "Alpha Game (USA).sfc")};
@@ -482,7 +692,8 @@ TEST_CASE(profileDestructorCapturesPendingChanges)
     if (store != nullptr)
         EXPECT(store->hasPendingWrites());
     // The capture does not write: the next save point owns the flush.
-    EXPECT(!fs::exists(fixture.statePath()));
+    EXPECT(fixture.databaseInteger("SELECT count(*) FROM play_status WHERE system = "
+                                  "'vectrex'") == 0);
     EXPECT(readFile(fixture.gamelist) == gamelistBytes);
 
     // The staged change is visible to the next load.
@@ -514,7 +725,8 @@ TEST_CASE(profileCollectionSystemsAreNeverCaptured)
 
     const ProfileState::FlushResult result {collection.flushPersonalState()};
     EXPECT(result.status == ProfileState::FlushStatus::nothingToDo);
-    EXPECT(!fs::exists(fixture.stateDirectory / "collections.json"));
+    EXPECT(fixture.databaseInteger("SELECT count(*) FROM play_status WHERE system = "
+                                  "'collections'") == 0);
 
     // A collection entry is a view over a source game: even with the collection system in the
     // live set, nothing is staged for it.
@@ -530,7 +742,8 @@ TEST_CASE(profileCollectionSystemsAreNeverCaptured)
     SystemData::captureAllPersonalStates();
     SystemData::sSystemVector.pop_back();
 
-    EXPECT(!fs::exists(fixture.stateDirectory / "collections.json"));
+    EXPECT(fixture.databaseInteger("SELECT count(*) FROM play_status WHERE system = "
+                                  "'collections'") == 0);
     EXPECT(source->personalStore() != nullptr &&
            !source->personalStore()->hasPendingWrites());
 
@@ -546,13 +759,13 @@ TEST_CASE(profileInvalidMarkerIsNeverStored)
     fixture.enterProfileMode();
 
     SystemData* system {loadSystem(fixture)};
-    ProfileState::JsonStore* store {system->personalStore()};
+    ProfileState::Store* store {system->personalStore()};
     EXPECT(store != nullptr);
 
     system->setAlternativeEmulator("<INVALID>Gone Emulator");
     system->storeAlternativeEmulator();
 
-    EXPECT(!fs::exists(fixture.statePath()));
+    EXPECT(fixture.databaseInteger("SELECT count(*) FROM system_prefs WHERE system = 'ngp'") == 0);
     if (store != nullptr) {
         EXPECT(!store->hasPendingWrites());
         EXPECT(!store->hasAlternativeEmulator());
@@ -562,22 +775,24 @@ TEST_CASE(profileInvalidMarkerIsNeverStored)
     system->setAlternativeEmulator("RetroArch");
     system->storeAlternativeEmulator();
 
-    EXPECT(fs::exists(fixture.statePath()));
+    EXPECT(fixture.databaseInteger("SELECT count(*) FROM system_prefs WHERE system = 'ngp' "
+                                    "AND alternative_emulator = 'RetroArch'") == 1);
     if (store != nullptr)
         EXPECT(store->alternativeEmulator() == "RetroArch");
-    EXPECT(readFile(fixture.statePath()).find("\"alternativeEmulator\": \"RetroArch\"") !=
-           std::string::npos);
 
     // The launch-on-other-screen choice is personal state of the same file, and the default is
     // omitted.
     system->setLaunchOnOtherScreen(false);
     system->storeLaunchOnOtherScreen();
-    EXPECT(readFile(fixture.statePath()).find("\"launchOnOtherScreen\": false") !=
-           std::string::npos);
+    EXPECT(fixture.databaseInteger("SELECT launch_on_other_screen FROM system_prefs "
+                                    "WHERE system = 'ngp'") == 0);
 
     system->setLaunchOnOtherScreen(true);
     system->storeLaunchOnOtherScreen();
-    EXPECT(readFile(fixture.statePath()).find("launchOnOtherScreen") == std::string::npos);
+    // The alternative emulator is still stored, so the shared row remains and carries the
+    // launched-on-other-screen default.
+    EXPECT(fixture.databaseInteger("SELECT launch_on_other_screen FROM system_prefs "
+                                    "WHERE system = 'ngp'") == 1);
 
     delete system;
     leaveProfileMode();
@@ -634,14 +849,17 @@ TEST_CASE(profileFlushWritesNothingWithoutChanges)
     const ProfileState::FlushResult result {system->flushPersonalState()};
     EXPECT(result.status == ProfileState::FlushStatus::nothingToDo);
     EXPECT(result.reason.empty());
-    EXPECT(!fs::exists(fixture.statePath()));
+    EXPECT(fixture.databaseInteger("SELECT count(*) FROM play_status WHERE system = "
+                                  "'atari7800'") == 0);
 
     system->onMetaDataSavePoint();
     system->writeMetaData();
-    EXPECT(!fs::exists(fixture.statePath()));
+    EXPECT(fixture.databaseInteger("SELECT count(*) FROM play_status WHERE system = "
+                                  "'atari7800'") == 0);
 
     delete system;
-    EXPECT(!fs::exists(fixture.statePath()));
+    EXPECT(fixture.databaseInteger("SELECT count(*) FROM play_status WHERE system = "
+                                  "'atari7800'") == 0);
 
     leaveProfileMode();
 }
@@ -665,148 +883,19 @@ TEST_CASE(profileShutdownFlushCoversStoresWithoutATree)
     SystemData::captureAllPersonalStates();
     SystemData::sSystemVector.pop_back();
     delete system;
-    EXPECT(!fs::exists(fixture.statePath()));
+    EXPECT(fixture.databaseInteger("SELECT count(*) FROM play_status WHERE system = 'c64'") == 0);
 
     const auto failures {ProfileMode::flushStores()};
     EXPECT(failures.empty());
-    EXPECT(fs::exists(fixture.statePath()));
-    EXPECT(readFile(fixture.statePath()).find("\"favorite\": true") != std::string::npos);
+    EXPECT(fixture.databaseInteger("SELECT favorite FROM play_status WHERE system = 'c64' "
+                                   "AND record_type = 'game' AND record_path = "
+                                   "'Alpha Game (USA).sfc'") == 1);
 
     leaveProfileMode();
 }
 
 // An unresolved store accepts no capture, so the change flags stay set and the next save point
 // still sees the pending change. Clearing them here would drop the edit without a write.
-TEST_CASE(profileUnresolvedStoreKeepsPendingChanges)
-{
-    Fixture fixture {"zxspectrum"};
-
-    // A version this reader does not support: the document is valid JSON but too new.
-    const std::string tooNew {"{\n  \"schema\": \"nitropie.profile-state\",\n  \"version\": 99,\n"
-                              "  \"system\": \"zxspectrum\",\n  \"systemPreferences\": {},\n"
-                              "  \"entries\": []\n}\n"};
-    writeFile(fixture.statePath(), tooNew);
-
-    fixture.enterProfileMode();
-
-    SystemData* system {loadSystem(fixture)};
-    ProfileState::JsonStore* store {system->personalStore()};
-    EXPECT(store != nullptr);
-    if (store != nullptr)
-        EXPECT(!store->isResolved());
-
-    FileData* alpha {findNode(*system, "Alpha Game (USA).sfc")};
-    EXPECT(alpha != nullptr);
-    if (alpha != nullptr)
-        alpha->metadata.set("favorite", "true");
-
-    const ProfileState::FlushResult result {system->flushPersonalState()};
-    EXPECT(result.status == ProfileState::FlushStatus::failure);
-    EXPECT(!result.reason.empty());
-
-    if (alpha != nullptr)
-        EXPECT(alpha->metadata.wasChanged());
-    // Nothing was written over the unusable file.
-    EXPECT(readFile(fixture.statePath()) == tooNew);
-
-    delete system;
-    leaveProfileMode();
-}
-
-// A newly opened store is part of the process-wide gate. This is the state a rescan reaches when
-// a configured system directory that was absent at startup appears and its state is unreadable:
-// the already loaded systems have resolved stores, but the profile as a whole is unresolved.
-TEST_CASE(profileNewlyOpenedUnresolvedStoreBlocksTheProfile)
-{
-    Fixture first {"saturn"};
-    Fixture second {"dreamcast"};
-
-    const std::string tooNew {"{\n  \"schema\": \"nitropie.profile-state\",\n  \"version\": "
-                              "99,\n  \"system\": \"dreamcast\",\n  "
-                              "\"systemPreferences\": {},\n  \"entries\": []\n}\n"};
-    writeFile(second.statePath(), tooNew);
-
-    first.enterProfileMode();
-
-    SystemData* loaded {loadSystem(first)};
-    EXPECT(ProfileMode::storesResolved());
-
-    // The rescan discovers the second system and opens its store for the first time.
-    SystemData* discovered {loadSystem(second)};
-    EXPECT(!ProfileMode::storesResolved());
-
-    delete discovered;
-    delete loaded;
-    leaveProfileMode();
-}
-
-// A partial recovery resolves one store but leaves another unresolved. The recovered store is
-// dirty, yet the process-wide gate must keep every state byte untouched, including pending
-// changes in the already loaded tree, until the whole profile resolves.
-TEST_CASE(profilePartialRecoveryDoesNotPublishResolvedStores)
-{
-    Fixture first {"saturn"};
-    Fixture second {"dreamcast"};
-
-    const std::string corruptFirst {
-        "{\n  \"schema\": \"nitropie.profile-state\",\n  \"version\": 99,\n  "
-        "\"system\": \"saturn\",\n  \"systemPreferences\": {},\n  \"entries\": []\n}\n"};
-    const std::string corruptSecond {
-        "{\n  \"schema\": \"nitropie.profile-state\",\n  \"version\": 99,\n  "
-        "\"system\": \"dreamcast\",\n  \"systemPreferences\": {},\n  \"entries\": []\n}\n"};
-    const std::string backupFirst {testData("recovery-a-backup.json")};
-
-    writeFile(first.statePath(), corruptFirst);
-    writeFile(fs::path {first.statePath().string() + ".bak"}, backupFirst);
-    writeFile(second.statePath(), corruptSecond);
-
-    first.enterProfileMode();
-
-    SystemData* recovered {loadSystem(first)};
-    SystemData* unresolved {loadSystem(second)};
-    EXPECT(!ProfileMode::storesResolved());
-
-    // Only the first store can recover; the second has no backup.
-    EXPECT(!ProfileMode::recoverStores());
-    EXPECT(!ProfileMode::storesResolved());
-
-    FileData* alpha {findNode(*recovered, "Alpha Game (USA).sfc")};
-    EXPECT(alpha != nullptr);
-    if (alpha != nullptr)
-        alpha->metadata.set("favorite", "true");
-
-    SystemData::sSystemVector.push_back(recovered);
-    SystemData::sSystemVector.push_back(unresolved);
-    SystemData::captureAllPersonalStates();
-    SystemData::sSystemVector.pop_back();
-    SystemData::sSystemVector.pop_back();
-
-    const auto failures {ProfileMode::flushStores()};
-    EXPECT(failures.size() == 2);
-    if (failures.size() == 2) {
-        EXPECT(failures.at(0).first == "dreamcast");
-        EXPECT(failures.at(1).first == "saturn");
-        EXPECT(!failures.at(0).second.empty());
-        EXPECT(!failures.at(1).second.empty());
-    }
-
-    EXPECT(readFile(first.statePath()) == corruptFirst);
-    EXPECT(readFile(second.statePath()) == corruptSecond);
-    EXPECT(readFile(fs::path {first.statePath().string() + ".bak"}) == backupFirst);
-
-    // Recovered state and the pending edit are still staged in memory, not dropped.
-    if (recovered->personalStore() != nullptr)
-        EXPECT(recovered->personalStore()->hasPendingWrites());
-    if (alpha != nullptr)
-        EXPECT(alpha->metadata.wasChanged());
-
-    delete recovered;
-    delete unresolved;
-    leaveProfileMode();
-}
-
-// A session-level unresolved profile with no open stores still reports a failed flush instead of
-// an empty, apparently successful result.
 TEST_CASE(profileUnresolvedSessionReportsSkippedFlush)
 {
     const fs::path session {fs::temp_directory_path() / "es-de-profile-unresolved-session"};
@@ -831,70 +920,6 @@ TEST_CASE(profileUnresolvedSessionReportsSkippedFlush)
 
 // A retry after the second store gains a usable backup resolves the whole profile, and only then
 // are the recovered stores and the pending edit published.
-TEST_CASE(profilePartialRecoveryRetryPublishesAllStores)
-{
-    Fixture first {"saturn"};
-    Fixture second {"dreamcast"};
-
-    const std::string corruptFirst {
-        "{\n  \"schema\": \"nitropie.profile-state\",\n  \"version\": 99,\n  "
-        "\"system\": \"saturn\",\n  \"systemPreferences\": {},\n  \"entries\": []\n}\n"};
-    const std::string corruptSecond {
-        "{\n  \"schema\": \"nitropie.profile-state\",\n  \"version\": 99,\n  "
-        "\"system\": \"dreamcast\",\n  \"systemPreferences\": {},\n  \"entries\": []\n}\n"};
-    const std::string backupFirst {testData("recovery-a-backup.json")};
-    const std::string backupSecond {testData("recovery-b-backup.json")};
-
-    writeFile(first.statePath(), corruptFirst);
-    writeFile(fs::path {first.statePath().string() + ".bak"}, backupFirst);
-    writeFile(second.statePath(), corruptSecond);
-
-    first.enterProfileMode();
-
-    SystemData* firstAttempt {loadSystem(first)};
-    SystemData* secondAttempt {loadSystem(second)};
-    EXPECT(!ProfileMode::recoverStores());
-
-    // The second backup appears and the retry resolves every store.
-    writeFile(fs::path {second.statePath().string() + ".bak"}, backupSecond);
-    EXPECT(ProfileMode::recoverStores());
-    EXPECT(ProfileMode::storesResolved());
-
-    // The next rescan rebuilds the trees from the recovered stores before any capture happens.
-    delete firstAttempt;
-    delete secondAttempt;
-    SystemData* firstSystem {loadSystem(first)};
-    SystemData* secondSystem {loadSystem(second)};
-
-    FileData* alpha {findNode(*firstSystem, "Alpha Game (USA).sfc")};
-    EXPECT(alpha != nullptr);
-    if (alpha != nullptr) {
-        EXPECT(alpha->metadata.get("playcount") == "4");
-        alpha->metadata.set("favorite", "true");
-    }
-
-    SystemData::sSystemVector.push_back(firstSystem);
-    SystemData::sSystemVector.push_back(secondSystem);
-    SystemData::captureAllPersonalStates();
-    SystemData::sSystemVector.pop_back();
-    SystemData::sSystemVector.pop_back();
-
-    const auto failures {ProfileMode::flushStores()};
-    EXPECT(failures.empty());
-
-    EXPECT(readFile(first.statePath()) == testData("recovery-a-restored.json"));
-    EXPECT(readFile(second.statePath()) == backupSecond);
-    EXPECT(readFile(fs::path {first.statePath().string() + ".bak"}) == backupFirst);
-    EXPECT(readFile(fs::path {second.statePath().string() + ".bak"}) == backupSecond);
-
-    delete firstSystem;
-    delete secondSystem;
-    leaveProfileMode();
-}
-
-// A shared gamelist entry can name an absolute path that shares the system root's string prefix
-// without a directory boundary. The legacy parser accepts it, but the profile key seam must not
-// let it alias the valid descendant "other/Game.sfc" and overwrite that record.
 TEST_CASE(profileOutsideRootSiblingCannotAliasAPersonalKey)
 {
     Fixture fixture {"sega32x"};
@@ -902,14 +927,13 @@ TEST_CASE(profileOutsideRootSiblingCannotAliasAPersonalKey)
 
     // A legitimate descendant already has a personal record. The outside sibling below would map
     // to the same relative key with prefix stripping and overwrite it.
-    const std::string existingState {
-        "{\n  \"schema\": \"nitropie.profile-state\",\n  \"version\": 1,\n  "
-        "\"system\": \"sega32x\",\n  \"systemPreferences\": {},\n  \"entries\": [\n"
-        "    {\n      \"type\": \"game\",\n      \"path\": \"other/zzz.sfc\",\n      "
-        "\"fields\": {\n        \"playcount\": 4\n      }\n    }\n  ]\n}\n"};
-    writeFile(fixture.statePath(), existingState);
-
     fixture.enterProfileMode();
+    {
+        ProfileDatabase database {fixture.databasePath().string()};
+        EXPECT(database.isResolved());
+        EXPECT(ProfileDatabaseTestSupport::insertPlayStatus(database.handle(), "sega32x", "game", "other/zzz.sfc", 0, 0, 4,
+                                0, ""));
+    }
 
     SystemData* system {loadSystem(fixture)};
     FileData* legitimate {findNode(*system, "other/zzz.sfc")};
@@ -929,7 +953,12 @@ TEST_CASE(profileOutsideRootSiblingCannotAliasAPersonalKey)
     EXPECT(result.status == ProfileState::FlushStatus::nothingToDo);
     EXPECT(!outside->metadata.wasChanged());
 
-    EXPECT(readFile(fixture.statePath()) == existingState);
+    EXPECT(fixture.databaseInteger("SELECT playcount FROM play_status WHERE system = 'sega32x' "
+                                  "AND record_type = 'game' AND record_path = 'other/zzz.sfc'") ==
+           4);
+    EXPECT(fixture.databaseInteger("SELECT count(*) FROM play_status WHERE system = 'sega32x' "
+                                  "AND record_type = 'game' AND record_path = 'other/zzz.sfc' "
+                                  "AND favorite = 1") == 0);
 
     delete system;
 
@@ -1002,9 +1031,6 @@ TEST_CASE(profileScraperMediaBoundaryRefusesInProfileMode)
 {
     Fixture fixture {"wonderswan"};
     const fs::path mediaDirectory {fixture.root / "scraper-media"};
-    Settings::getInstance()->setString("MediaDirectory", mediaDirectory.string());
-    Settings::getInstance()->setBool("ScrapeCovers", true);
-    Settings::getInstance()->setBool("ScraperOverwriteData", true);
 
     const std::string cover {testData("scraper-cover.png")};
     ScraperSearchResult result;
@@ -1014,6 +1040,9 @@ TEST_CASE(profileScraperMediaBoundaryRefusesInProfileMode)
     result.thumbnailImageData = cover;
 
     fixture.enterProfileMode();
+    Settings::getInstance()->setString("MediaDirectory", mediaDirectory.string());
+    Settings::getInstance()->setBool("ScrapeCovers", true);
+    Settings::getInstance()->setBool("ScraperOverwriteData", true);
     SystemData* system {loadSystem(fixture)};
     FileData* game {findNode(*system, "Alpha Game (USA).sfc")};
     ScraperSearchParams params;
@@ -1063,6 +1092,11 @@ TEST_CASE(profileMiximageGeneratorRefusesInProfileMode)
 {
     Fixture fixture {"pcfx"};
     const fs::path mediaDirectory {fixture.root / "miximage-media"};
+
+    const std::string image {testData("scraper-cover.png")};
+    const std::string sentinel {"existing miximage sentinel"};
+
+    fixture.enterProfileMode();
     Settings::getInstance()->setString("MediaDirectory", mediaDirectory.string());
     Settings::getInstance()->setBool("MiximageGenerate", true);
     Settings::getInstance()->setBool("MiximageOverwrite", true);
@@ -1070,11 +1104,6 @@ TEST_CASE(profileMiximageGeneratorRefusesInProfileMode)
     Settings::getInstance()->setBool("MiximageIncludeBox", false);
     Settings::getInstance()->setBool("MiximageIncludePhysicalMedia", false);
     Settings::getInstance()->setString("MiximageFileFormat", "png");
-
-    const std::string image {testData("scraper-cover.png")};
-    const std::string sentinel {"existing miximage sentinel"};
-
-    fixture.enterProfileMode();
     SystemData* system {loadSystem(fixture)};
     FileData* game {findNode(*system, "Alpha Game (USA).sfc")};
     EXPECT(game != nullptr);
@@ -1194,7 +1223,7 @@ TEST_CASE(profileUnencodableEditStaysPending)
     fixture.enterProfileMode();
 
     SystemData* system {loadSystem(fixture)};
-    ProfileState::JsonStore* store {system->personalStore()};
+    ProfileState::Store* store {system->personalStore()};
     EXPECT(store != nullptr);
 
     FileData* alpha {findNode(*system, "Alpha Game (USA).sfc")};
@@ -1207,13 +1236,14 @@ TEST_CASE(profileUnencodableEditStaysPending)
 
         const ProfileState::FlushResult result {system->flushPersonalState()};
         // The rejection is a failure, not a quiet success: the user is told, and nothing was
-        // staged for that field so the file is untouched.
+        // staged for that field so no row was written.
         EXPECT(result.status == ProfileState::FlushStatus::failure);
         EXPECT(!result.reason.empty());
         // The edit is not dropped: the next save point retries it.
         if (alpha != nullptr)
             EXPECT(alpha->metadata.wasChanged());
-        EXPECT(!fs::exists(fixture.statePath()));
+        EXPECT(fixture.databaseInteger("SELECT count(*) FROM play_status WHERE system = 'snes'") ==
+               0);
 
         // The rejection is reported with the field that could not be written.
         bool reported {false};
@@ -1231,8 +1261,9 @@ TEST_CASE(profileUnencodableEditStaysPending)
     EXPECT(result.status == ProfileState::FlushStatus::success);
     if (alpha != nullptr)
         EXPECT(!alpha->metadata.wasChanged());
-    EXPECT(fs::exists(fixture.statePath()));
-    EXPECT(readFile(fixture.statePath()).find("\"playcount\": 4") != std::string::npos);
+    EXPECT(fixture.databaseInteger("SELECT playcount FROM play_status WHERE system = 'snes' "
+                                  "AND record_type = 'game' AND record_path = "
+                                  "'Alpha Game (USA).sfc'") == 4);
 
     delete system;
     leaveProfileMode();
@@ -1280,7 +1311,7 @@ TEST_CASE(profileRejectedValueIsReportedAfterTeardown)
     fixture.enterProfileMode();
 
     SystemData* system {loadSystem(fixture)};
-    ProfileState::JsonStore* store {system->personalStore()};
+    ProfileState::Store* store {system->personalStore()};
     EXPECT(store != nullptr);
 
     FileData* alpha {findNode(*system, "Alpha Game (USA).sfc")};
@@ -1301,7 +1332,7 @@ TEST_CASE(profileRejectedValueIsReportedAfterTeardown)
     }
     EXPECT(reported);
     // Nothing unencodable was written.
-    EXPECT(!fs::exists(fixture.statePath()));
+    EXPECT(fixture.databaseInteger("SELECT count(*) FROM play_status WHERE system = 'snes'") == 0);
 
     leaveProfileMode();
 }

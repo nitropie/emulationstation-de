@@ -92,10 +92,25 @@ namespace ProfileState
         // pending, so a switch can never drop a staged personal change.
         virtual bool canSwitchProfile() const = 0;
 
+        // True when a backup of the state exists that this reader can load. SQLite profiles keep
+        // their history in the database and have no backup files, so the default is no.
+        virtual bool hasUsableBackup() const { return false; }
+
         // System preferences (the alternative-emulator label and the launch-on-other-screen
         // choice) are personal state of the same profile and live in the same state file, so the
         // implementation persists them alongside the records. They belong to the system rather
-        // than to a record and are therefore not part of the record API.
+        // than to a record and are therefore not part of the record API. The defaults keep a store
+        // that has no preferences (such as a test double) usable without an override.
+        virtual bool hasAlternativeEmulator() const { return false; }
+        virtual const std::string& alternativeEmulator() const
+        {
+            static const std::string empty;
+            return empty;
+        }
+        virtual void setAlternativeEmulator(const std::string&) {}
+        virtual bool hasLaunchOnOtherScreen() const { return false; }
+        virtual bool launchOnOtherScreen() const { return true; }
+        virtual void setLaunchOnOtherScreen(bool) {}
     };
 } // namespace ProfileState
 

@@ -22,6 +22,7 @@ ButtonComponent::ButtonComponent(const std::string& text,
     , mPadding {0.0f, 0.0f, 0.0f, 0.0f}
     , mFocused {false}
     , mEnabled {true}
+    , mDestructive {false}
     , mFlatStyle {flatStyle}
     , mMinWidth {0.0f}
     , mTextColorFocused {mMenuColorButtonTextFocused}
@@ -103,6 +104,13 @@ void ButtonComponent::setEnabled(bool state)
         updateImage();
 }
 
+void ButtonComponent::setDestructive(bool state)
+{
+    mDestructive = state;
+    if (!mFlatStyle)
+        updateImage();
+}
+
 void ButtonComponent::setPadding(const glm::vec4 padding)
 {
     if (mPadding == padding)
@@ -172,6 +180,8 @@ std::vector<HelpPrompt> ButtonComponent::getHelpPrompts()
 
 unsigned int ButtonComponent::getCurTextColor() const
 {
+    if (mDestructive)
+        return mFocused ? mMenuColorButtonTextFocused : mMenuColorRed;
     if (!mFocused)
         return mTextColorUnfocused;
     else
@@ -186,6 +196,6 @@ void ButtonComponent::updateImage()
         return;
     }
 
-    mBox.setFrameColor(mMenuColorButtonFocused);
+    mBox.setFrameColor(mDestructive ? mMenuColorRed : mMenuColorButtonFocused);
     mBox.setImagePath(mFocused ? ":/graphics/button_filled.svg" : ":/graphics/button.svg");
 }

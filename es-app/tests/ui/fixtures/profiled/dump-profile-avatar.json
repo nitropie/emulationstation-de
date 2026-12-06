@@ -1,0 +1,51 @@
+{
+  "game_prefs": [],
+  "play_status": [],
+  "profile_meta": [
+    {
+      "avatar_id": "cat",
+      "display_name": "David",
+      "profile_id": "bbb35f7a-a579-4721-8510-2f777c27225a"
+    }
+  ],
+  "revisions": [
+    {
+      "created_at": "<TS>",
+      "label": null,
+      "parent_rev_id": null,
+      "payload_json": "{\"avatar_id\":\"dog\",\"display_name\":\"David\",\"profile_id\":\"bbb35f7a-a579-4721-8510-2f777c27225a\"}",
+      "payload_sha256": "ad33b7dd3309afdecc8254fdc93b1f8ca6fa913b53785c26ff368cca36369890",
+      "pinned": 0,
+      "restored_from": null,
+      "rev_id": 1,
+      "scope_key": "",
+      "scope_type": "profile_meta",
+      "source": "seed",
+      "summary": "Seeded UI test fixture"
+    },
+    {
+      "created_at": "<TS>",
+      "label": null,
+      "parent_rev_id": 1,
+      "payload_json": "{\"avatar_id\":\"cat\",\"display_name\":\"David\",\"profile_id\":\"bbb35f7a-a579-4721-8510-2f777c27225a\"}",
+      "payload_sha256": "53be35742fb623e156056d2dec23c7c2d3e748e7b7c8a79e764e1d61267b9ed0",
+      "pinned": 0,
+      "restored_from": null,
+      "rev_id": 2,
+      "scope_key": "",
+      "scope_type": "profile_meta",
+      "source": "ui",
+      "summary": "Profile metadata"
+    }
+  ],
+  "scope_heads": [
+    {
+      "active_rev_id": 2,
+      "scope_key": "",
+      "scope_type": "profile_meta"
+    }
+  ],
+  "system_prefs": [],
+  "ui_settings": [],
+  "user_version": 1
+}

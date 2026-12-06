@@ -1,0 +1,13 @@
+# The chooser has no gamelists, so the screensaver used to dereference a null Screensaver and
+# crash the process as soon as the idle timer expired. The default ScreensaverType is video;
+# with no systems loaded it must clamp to dim instead of building an empty media list.
+wait-text "chooser focus=0" 300
+capture chooser-idle
+wait-frames 150
+capture chooser-dimmed
+# The dim overlay does not remove the chooser; the process is still rendering.
+wait-text "chooser focus=0" 120
+assert-text "chooser focus=0 entries=David|Dolly|Unresolved profile"
+wait-frames 30
+capture chooser-still-alive
+quit

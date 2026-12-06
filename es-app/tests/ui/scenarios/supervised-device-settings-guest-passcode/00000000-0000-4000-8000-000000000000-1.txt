@@ -1,0 +1,18 @@
+wait-text "First fixture game." 600
+key escape down
+key escape up
+wait-text "SYSTEM VOLUME" 200
+key down down
+key down up
+key return down
+key return up
+wait-text "ENTER PASSCODE" 200
+capture guest-passcode-prompt
+text "654321"
+wait-frames 3
+key return down
+key return up
+wait-text "ALL GUEST PROGRESS AND SAVES WILL BE WIPED" 300
+key return down
+key return up
+expect-exit

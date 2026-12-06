@@ -12,6 +12,8 @@
 
 #include "rapidjson/document.h"
 
+#include <filesystem>
+
 #include <cstdlib>
 #include <set>
 
@@ -29,6 +31,24 @@ namespace
         if (member == object.MemberEnd() || !member->value.IsString())
             return false;
         value = member->value.GetString();
+        return true;
+    }
+
+    // Reads an optional boolean member. Absent means the default is kept; a
+    // present non-boolean is an error, never a silent fallback.
+    bool readOptionalBool(const rapidjson::Value& object,
+                          const char* key,
+                          bool& value,
+                          std::string& error)
+    {
+        const rapidjson::Value::ConstMemberIterator member {object.FindMember(key)};
+        if (member == object.MemberEnd())
+            return true;
+        if (!member->value.IsBool()) {
+            error = std::string {"the profile catalog field "} + key + " is not a boolean";
+            return false;
+        }
+        value = member->value.GetBool();
         return true;
     }
 
@@ -62,6 +82,51 @@ namespace
         readString(value, "xdgDataHome", entry.xdgDataHome);
         readString(value, "xdgStateHome", entry.xdgStateHome);
         readString(value, "xdgCacheHome", entry.xdgCacheHome);
+
+        // Optional in the catalog: absent means a plain user with no login gate,
+        // so an older catalog still parses. The supervisor always writes them.
+        std::string role;
+        if (value.HasMember("role")) {
+            if (!readString(value, "role", role) || (role != "admin" && role != "user")) {
+                error = "a catalog profile has an invalid role";
+                return false;
+            }
+            entry.role = role;
+        }
+        std::string fieldError;
+        if (!readOptionalBool(value, "passcodeRequired", entry.passcodeRequired, fieldError) ||
+            !readOptionalBool(value, "mustSetPassword", entry.mustSetPassword, fieldError) ||
+            !readOptionalBool(value, "hasPasscode", entry.hasPasscode, fieldError) ||
+            !readOptionalBool(value, "requireForLogin", entry.requireForLogin, fieldError) ||
+            !readOptionalBool(value, "requireForKiosk", entry.requireForKiosk, fieldError)) {
+            error = fieldError;
+            return false;
+        }
+        // The metadata projection is optional so an older catalog still parses. A
+        // present value must be a non-empty string; an empty one is a producer bug,
+        // not a fallback request.
+        std::string displayName;
+        if (value.HasMember("displayName")) {
+            if (!readString(value, "displayName", displayName) || displayName.empty()) {
+                error = "a catalog profile has an invalid displayName";
+                return false;
+            }
+            entry.displayName = displayName;
+        }
+        std::string avatar;
+        if (value.HasMember("avatar")) {
+            if (!readString(value, "avatar", avatar) || avatar.empty()) {
+                error = "a catalog profile has an invalid avatar";
+                return false;
+            }
+            entry.avatar = avatar;
+        }
+        // A first-login profile is never gated at the chooser: the wizard runs
+        // after the launch. Contradictory facts are a catalog error, not a guess.
+        if (entry.passcodeRequired && entry.mustSetPassword) {
+            error = "a catalog profile cannot require a login passcode and must-set-password at once";
+            return false;
+        }
 
         return true;
     }
@@ -142,9 +207,20 @@ ProfileSession::Context ProfileSession::fromCatalog(const std::string& catalogBy
         return context;
     }
 
-    if (!readString(document, "avatarManifest", context.mCatalog.avatarManifest) ||
-        context.mCatalog.avatarManifest.empty()) {
-        context.mError = "the profile catalog has no avatar manifest";
+    // The avatar set is baked into the frontend now. A catalog may still carry
+    // an explicit manifest for fixtures; absent or empty means the resources.
+    if (document.HasMember("avatarManifest")) {
+        if (!readString(document, "avatarManifest", context.mCatalog.avatarManifest)) {
+            context.mError = "the profile catalog avatar manifest is not a string";
+            return context;
+        }
+    }
+
+    if (!readOptionalBool(document, "allowGuestProfile", context.mCatalog.allowGuestProfile,
+                          error) ||
+        !readOptionalBool(document, "allowSelfSignup", context.mCatalog.allowSelfSignup,
+                          error)) {
+        context.mError = "the profile catalog is not usable: " + error;
         return context;
     }
 
@@ -234,5 +310,40 @@ ProfileSession::Context ProfileSession::fromEnvironment(ProfileState::FileOperat
         return context;
     }
 
-    return fromCatalog(bytes, profileId);
+    Context resolved {fromCatalog(bytes, profileId)};
+    if (resolved.active()
+        || std::string {profileId} != ProfileSession::GUEST_PROFILE_ID) {
+        return resolved;
+    }
+
+    // Guest is not a catalog entry, so the catalog lookup above cannot resolve
+    // it. The launcher exported the Guest tree and its XDG roots; the metadata
+    // file follows the catalog convention (<profile root>/profile.json), and
+    // HOME is <profile root>/home.
+    const auto env = [](const char* name) -> std::string {
+        const char* value {std::getenv(name)};
+        return value != nullptr ? value : "";
+    };
+    const std::string home {env("HOME")};
+    const std::string appdata {env("ESDE_APPDATA_DIR")};
+    if (home.empty() || appdata.empty()) {
+        resolved.mError = "the Guest session has no HOME or appdata directory";
+        return resolved;
+    }
+
+    CatalogEntry entry;
+    entry.id = ProfileSession::GUEST_PROFILE_ID;
+    entry.home = home;
+    entry.appdata = appdata;
+    entry.metadata = (std::filesystem::path(home).parent_path() / "profile.json").string();
+    entry.saves = (std::filesystem::path(home) / "saves").string();
+    entry.xdgConfigHome = env("XDG_CONFIG_HOME");
+    entry.xdgDataHome = env("XDG_DATA_HOME");
+    entry.xdgStateHome = env("XDG_STATE_HOME");
+    entry.xdgCacheHome = env("XDG_CACHE_HOME");
+    entry.role = "guest";
+    resolved.mEntry = entry;
+    resolved.mActive = true;
+    resolved.mError.clear();
+    return resolved;
 }

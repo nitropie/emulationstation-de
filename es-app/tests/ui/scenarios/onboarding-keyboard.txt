@@ -1,0 +1,40 @@
+# First boot: the zero-profile Welcome screen leads into the New Profile flow
+# (name -> shared avatar picker -> passcode) and submits create-admin.
+wait-text "welcome focus=0" 300
+assert-text "Welcome"
+assert-text "Create a profile to get started."
+assert-absent "SHUTDOWN SYSTEM"
+assert-absent "REBOOT SYSTEM"
+capture onboarding-welcome
+
+# The CTA starts the flow directly at Name.
+key return down
+key return up
+wait-text "YOUR NAME" 120
+assert-text "onboarding step=name"
+key return down
+key return up
+wait-frames 5
+text "Adam"
+wait-frames 3
+key return down
+key return up
+wait-text "CHOOSE AN AVATAR" 120
+wait-text "avatar-picker focus=0" 120
+capture avatar-picker
+
+# The default avatar is focused; Select accepts it and opens the passcode prompt.
+key return down
+key return up
+wait-text "SET PASSCODE" 120
+assert-text "passcode-state=collect-new phase=enter"
+text "123456"
+wait-frames 5
+key return down
+key return up
+wait-text "CONFIRM PASSCODE" 120
+text "123456"
+wait-frames 5
+key return down
+key return up
+expect-exit

@@ -1,0 +1,50 @@
+wait-text "First fixture game." 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+wait-text "THEME FONT SIZE" 120
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+controller y down
+controller y up
+wait-text "ENFORCE AS POLICY" 120
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+key backspace down
+key backspace up
+wait-text "LARGE" 120
+controller y down
+controller y up
+wait-text "ENFORCE AS POLICY" 120
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+key down down
+key down up
+key return down
+key return up
+key backspace down
+key backspace up
+wait-text "LARGE" 120
+key backspace down
+key backspace up
+wait-frames 8
+capture setting-policy-restored
+quit

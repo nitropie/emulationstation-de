@@ -54,6 +54,12 @@ HelpComponent::HelpComponent(std::shared_ptr<Font> font)
     updateGrid();
 }
 
+void HelpComponent::setLetterCase(const std::string& letterCase)
+{
+    mLetterCase = letterCase;
+    updateGrid();
+}
+
 void HelpComponent::clearPrompts()
 {
     mPrompts.clear();
@@ -682,10 +688,13 @@ void HelpComponent::updateGrid()
         lbl->setOpacity(isDimmed ? mHelpOpacityDimmed : mHelpOpacity);
         labels.push_back(lbl);
 
-        width +=
-            icon->getSize().x + lbl->getSize().x +
-            (((isDimmed ? mIconTextSpacingDimmed : mIconTextSpacing) * mRenderer->getScreenWidth() +
-              (isDimmed ? mEntrySpacingDimmed : mEntrySpacing) * mRenderer->getScreenWidth()));
+        const bool hasLabel {!lblInput.empty()};
+        const float iconGap {(isDimmed ? mIconTextSpacingDimmed : mIconTextSpacing) *
+                             mRenderer->getScreenWidth()};
+        const float entryGap {hasLabel ? (isDimmed ? mEntrySpacingDimmed : mEntrySpacing) *
+                                             mRenderer->getScreenWidth() :
+                                         0.0f};
+        width += icon->getSize().x + (hasLabel ? lbl->getSize().x : 0.0f) + iconGap + entryGap;
     }
 
     mGrid->setSize(width, height);
@@ -693,23 +702,37 @@ void HelpComponent::updateGrid()
     if (mEntryLayout == EntryLayout::ICON_FIRST) {
         for (int i {0}; i < static_cast<int>(icons.size()); ++i) {
             const int col {i * 5};
+            const bool hasLabel {!labels.at(i)->getValue().empty()};
             mGrid->setColWidthPerc(col, icons.at(i)->getSize().x / width);
             mGrid->setColWidthPerc(col + 1,
                                    ((isDimmed ? mIconTextSpacingDimmed : mIconTextSpacing) *
                                     mRenderer->getScreenWidth()) /
                                        width);
-            mGrid->setColWidthPerc(col + 2, labels.at(i)->getSize().x / width);
-            mGrid->setColWidthPerc(col + 3, ((isDimmed ? mEntrySpacingDimmed : mEntrySpacing) *
-                                             mRenderer->getScreenWidth()) /
-                                                width);
+            mGrid->setColWidthPerc(col + 2, hasLabel ? labels.at(i)->getSize().x / width : 0.0f);
+            mGrid->setColWidthPerc(col + 3,
+                                   hasLabel ? ((isDimmed ? mEntrySpacingDimmed : mEntrySpacing) *
+                                               mRenderer->getScreenWidth()) /
+                                                  width :
+                                              0.0f);
 
             mGrid->setEntry(icons.at(i), glm::ivec2 {col, 0}, false, false);
-            mGrid->setEntry(labels.at(i), glm::ivec2 {col + 2, 0}, false, false);
+            if (hasLabel)
+                mGrid->setEntry(labels.at(i), glm::ivec2 {col + 2, 0}, false, false);
         }
     }
     else {
         for (int i {0}; i < static_cast<int>(icons.size()); ++i) {
             const int col {i * 5};
+            const bool hasLabel {!labels.at(i)->getValue().empty()};
+            if (!hasLabel) {
+                mGrid->setColWidthPerc(col, icons.at(i)->getSize().x / width);
+                mGrid->setColWidthPerc(col + 1,
+                                       ((isDimmed ? mIconTextSpacingDimmed : mIconTextSpacing) *
+                                        mRenderer->getScreenWidth()) /
+                                           width);
+                mGrid->setEntry(icons.at(i), glm::ivec2 {col, 0}, false, false);
+                continue;
+            }
             mGrid->setColWidthPerc(col, labels.at(i)->getSize().x / width);
             mGrid->setColWidthPerc(col + 1,
                                    ((isDimmed ? mIconTextSpacingDimmed : mIconTextSpacing) *

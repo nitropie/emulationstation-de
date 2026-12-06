@@ -1,0 +1,15 @@
+{
+  "runs": 2,
+  "chooser": {
+    "fixture": "chooser-boot",
+    "onboarding": true
+  },
+  "launch": [
+    "chooser-onboarding.txt"
+  ],
+  "exitStatus": 0,
+  "request": {
+    "expect": "absent"
+  },
+  "unchanged": true
+}

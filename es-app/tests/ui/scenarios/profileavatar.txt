@@ -1,18 +1,36 @@
+# PROFILE INFO replaces the inline avatar grid: the AVATAR row opens the shared
+# picker, the choice is staged, and leaving PROFILE INFO commits it once.
 wait-text "Super Nintendo Entertainment System" 600
 key escape down
 key escape up
 wait-text "MAIN MENU" 120
 key return down
 key return up
-wait-text "NAME" 120
-key down down
-key down up
-key right down
-key right up
-wait-frames 10
-capture focused
+wait-text "PROFILE INFO" 120
 key return down
 key return up
-wait-text "SAVED" 120
+wait-text "DISPLAY NAME" 300
+wait-text "profile-info name=David avatar=dog changed=false" 120
+key down down
+key down up
+capture profile-info
+key return down
+key return up
+wait-text "CHOOSE AN AVATAR" 120
+wait-frames 10
+capture avatar-picker
+key right down
+key right up
+key return down
+key return up
+# Back on PROFILE INFO the choice is staged but not committed yet.
+wait-text "profile-info name=David avatar=cat changed=true" 120
 capture picked
+# Leaving the screen commits the staged avatar in one request.
+key backspace down
+key backspace up
+wait-text "PROFILE INFO" 120
+key return down
+key return up
+wait-text "profile-info name=David avatar=cat changed=false" 120
 quit

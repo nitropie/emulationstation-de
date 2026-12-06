@@ -18,26 +18,117 @@
     "expect": {
       "exit": 0,
       "events": [
-        {"event": "child-started", "mode": "chooser"},
-        {"event": "child-ready", "mode": "chooser"},
-        {"event": "switch-accepted", "source": "chooser", "target": "david"},
-        {"event": "child-started", "mode": "profile", "profileId": "david"},
-        {"event": "child-ready", "mode": "profile", "profileId": "david"},
-        {"event": "switch-accepted", "source": "david", "target": "second"},
-        {"event": "child-started", "mode": "profile", "profileId": "second"},
-        {"event": "child-ready", "mode": "profile", "profileId": "second"},
-        {"event": "switch-accepted", "source": "second", "target": "david"},
-        {"event": "child-started", "mode": "profile", "profileId": "david"},
-        {"event": "child-ready", "mode": "profile", "profileId": "david"}
+        {
+          "event": "child-started",
+          "mode": "chooser"
+        },
+        {
+          "event": "child-ready",
+          "mode": "chooser"
+        },
+        {
+          "event": "action-accepted",
+          "source": "chooser",
+          "action": "select-profile"
+        },
+        {
+          "event": "child-started",
+          "mode": "profile",
+          "profileId": "david"
+        },
+        {
+          "event": "child-ready",
+          "mode": "profile",
+          "profileId": "david"
+        },
+        {
+          "event": "action-accepted",
+          "source": "david",
+          "action": "logout"
+        },
+        {
+          "event": "child-started",
+          "mode": "chooser"
+        },
+        {
+          "event": "child-ready",
+          "mode": "chooser"
+        },
+        {
+          "event": "action-accepted",
+          "source": "chooser",
+          "action": "select-profile"
+        },
+        {
+          "event": "child-started",
+          "mode": "profile",
+          "profileId": "second"
+        },
+        {
+          "event": "child-ready",
+          "mode": "profile",
+          "profileId": "second"
+        },
+        {
+          "event": "action-accepted",
+          "source": "second",
+          "action": "logout"
+        },
+        {
+          "event": "child-started",
+          "mode": "chooser"
+        },
+        {
+          "event": "child-ready",
+          "mode": "chooser"
+        },
+        {
+          "event": "action-accepted",
+          "source": "chooser",
+          "action": "select-profile"
+        },
+        {
+          "event": "child-started",
+          "mode": "profile",
+          "profileId": "david"
+        },
+        {
+          "event": "child-ready",
+          "mode": "profile",
+          "profileId": "david"
+        }
       ],
       "starts": [
-        {"mode": "chooser", "profileId": null, "script": "chooser.txt"},
-        {"mode": "profile", "profileId": "david",
-         "script": "11111111-1111-4111-8111-111111111111-1.txt"},
-        {"mode": "profile", "profileId": "second",
-         "script": "22222222-2222-4222-8222-222222222222-1.txt"},
-        {"mode": "profile", "profileId": "david",
-         "script": "11111111-1111-4111-8111-111111111111-2.txt"}
+        {
+          "mode": "chooser",
+          "profileId": null,
+          "script": "chooser-1.txt"
+        },
+        {
+          "mode": "profile",
+          "profileId": "david",
+          "script": "11111111-1111-4111-8111-111111111111-1.txt"
+        },
+        {
+          "mode": "chooser",
+          "profileId": null,
+          "script": "chooser-2.txt"
+        },
+        {
+          "mode": "profile",
+          "profileId": "second",
+          "script": "22222222-2222-4222-8222-222222222222-1.txt"
+        },
+        {
+          "mode": "chooser",
+          "profileId": null,
+          "script": "chooser-3.txt"
+        },
+        {
+          "mode": "profile",
+          "profileId": "david",
+          "script": "11111111-1111-4111-8111-111111111111-2.txt"
+        }
       ],
       "lastProfile": "david",
       "phase": "stopped",
@@ -59,12 +150,11 @@
           "home/ES-DE/logs",
           "home/ES-DE/logs/es_log.txt",
           "home/ES-DE/logs/es_log.txt.bak",
-          "home/ES-DE/profile-state/snes.json",
           "home/ES-DE/screensavers",
           "home/ES-DE/screensavers/custom_slideshow",
           "home/ES-DE/scripts",
-          "home/ES-DE/settings/es_settings.xml",
-          "home/ES-DE/themes"
+          "home/ES-DE/themes",
+          "profile.db"
         ],
         "second": [
           "home/ES-DE/collections",
@@ -72,12 +162,11 @@
           "home/ES-DE/gamelists",
           "home/ES-DE/logs",
           "home/ES-DE/logs/es_log.txt",
-          "home/ES-DE/profile-state/snes.json",
           "home/ES-DE/screensavers",
           "home/ES-DE/screensavers/custom_slideshow",
           "home/ES-DE/scripts",
-          "home/ES-DE/settings/es_settings.xml",
-          "home/ES-DE/themes"
+          "home/ES-DE/themes",
+          "profile.db"
         ]
       }
     }

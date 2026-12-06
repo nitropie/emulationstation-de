@@ -236,6 +236,24 @@ bool UiTest::parseScript(const std::string& script, std::vector<Step>& steps, st
             if (tokens.size() != 1)
                 return fail("expect-exit takes no arguments");
         }
+        else if (verb == "passcode-verify" || verb == "passcode-verify-nocancel") {
+            step.verb = verb == "passcode-verify" ? Verb::passcodeVerify :
+                                                    Verb::passcodeVerifyNoCancel;
+            if (tokens.size() != 1)
+                return fail(verb + " takes no arguments");
+        }
+        else if (verb == "passcode-set" || verb == "passcode-set-nocancel") {
+            step.verb = verb == "passcode-set" ? Verb::passcodeSet : Verb::passcodeSetNoCancel;
+            if (tokens.size() != 2)
+                return fail(verb + " takes the expected passcode as one argument");
+            if (tokens[1].quoted || tokens[1].value.size() < 6 || tokens[1].value.size() > 64)
+                return fail(verb + " needs an unquoted passcode of 6 to 64 digits");
+            for (const char character : tokens[1].value) {
+                if (character < '0' || character > '9')
+                    return fail(verb + " needs an unquoted passcode of 6 to 64 digits");
+            }
+            step.text = tokens[1].value;
+        }
         else if (verb == "quit") {
             step.verb = Verb::quit;
             if (tokens.size() != 1)

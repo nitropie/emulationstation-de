@@ -561,7 +561,8 @@ void Window::render()
         bool renderBottom {true};
         if (mRenderMediaViewer || mRenderPDFViewer)
             renderBottom = false;
-        else if (mRenderScreensaver && mScreensaver->isFallbackScreensaver())
+        else if (mRenderScreensaver && mScreensaver != nullptr &&
+                 mScreensaver->isFallbackScreensaver())
             renderBottom = true;
         else if (mRenderScreensaver &&
                  Settings::getInstance()->getString("ScreensaverType") == "video")
@@ -741,7 +742,8 @@ void Window::render()
         // the screensaver in the background when running a game.
         else if (mGameLaunchedState)
             mTimeSinceLastInput = 0;
-        else if (!isProcessing() && !mScreensaver->isScreensaverActive())
+        else if (!isProcessing() && mScreensaver != nullptr &&
+                 !mScreensaver->isScreensaverActive())
             startScreensaver(true);
     }
 
@@ -930,40 +932,47 @@ void Window::setHelpPrompts(const std::vector<HelpPrompt>& prompts)
         }
     }
 
-    // Sort the prompts so that they are always displayed in the same order on screen.
-    std::sort(addPrompts.begin(), addPrompts.end(),
-              [](const HelpPrompt& a, const HelpPrompt& b) -> bool {
-                  static const std::vector<std::string> map {"thumbstickclick",
-                                                             "lr",
-                                                             "ltrt",
-                                                             "up/down/left/right",
-                                                             "up/down",
-                                                             "up",
-                                                             "down",
-                                                             "left/right",
-                                                             "rt",
-                                                             "lt",
-                                                             "r",
-                                                             "l",
-                                                             "y",
-                                                             "x",
-                                                             "b",
-                                                             "a",
-                                                             "start",
-                                                             "back"};
-                  int i {0};
-                  int aVal {0};
-                  int bVal {0};
-                  while (i < static_cast<int>(map.size())) {
-                      if (a.first == map[i])
-                          aVal = i;
-                      if (b.first == map[i])
-                          bVal = i;
-                      ++i;
-                  }
+    // Preserve caller order when prompts contain empty-label icon groups; otherwise
+    // sort so prompts are always displayed in the standard order on screen.
+    const bool hasIconGroup {std::any_of(addPrompts.cbegin(), addPrompts.cend(),
+                                         [](const HelpPrompt& prompt) {
+                                             return prompt.second.empty();
+                                         })};
+    if (!hasIconGroup) {
+        std::sort(addPrompts.begin(), addPrompts.end(),
+                  [](const HelpPrompt& a, const HelpPrompt& b) -> bool {
+                      static const std::vector<std::string> map {"thumbstickclick",
+                                                                 "lr",
+                                                                 "ltrt",
+                                                                 "up/down/left/right",
+                                                                 "up/down",
+                                                                 "up",
+                                                                 "down",
+                                                                 "left/right",
+                                                                 "rt",
+                                                                 "lt",
+                                                                 "r",
+                                                                 "l",
+                                                                 "y",
+                                                                 "x",
+                                                                 "b",
+                                                                 "a",
+                                                                 "start",
+                                                                 "back"};
+                      int i {0};
+                      int aVal {0};
+                      int bVal {0};
+                      while (i < static_cast<int>(map.size())) {
+                          if (a.first == map[i])
+                              aVal = i;
+                          if (b.first == map[i])
+                              bVal = i;
+                          ++i;
+                      }
 
-                  return aVal > bVal;
-              });
+                      return aVal > bVal;
+                  });
+    }
 
     if (mHelpComponents != nullptr) {
         for (auto& helpComponent : *mHelpComponents) {
@@ -978,6 +987,9 @@ void Window::setHelpPrompts(const std::vector<HelpPrompt>& prompts)
         }
     }
     else if (mHelp != nullptr) {
+        // No theme is loaded (the chooser and the Welcome screen): keep the one
+        // native presentation, uppercase and left aligned.
+        mHelp->setLetterCase("uppercase");
         mHelp->setPrompts(addPrompts);
     }
 }

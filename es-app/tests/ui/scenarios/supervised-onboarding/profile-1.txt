@@ -1,0 +1,7 @@
+# The admin the supervisor created from the wizard. Its id is generated, so the
+# journey ships this script for any freshly created profile. The supervisor
+# must have committed the catalog and the profile tree before this start.
+wait-text "First fixture game." 600
+assert-absent "SET PASSCODE"
+capture created-admin
+quit

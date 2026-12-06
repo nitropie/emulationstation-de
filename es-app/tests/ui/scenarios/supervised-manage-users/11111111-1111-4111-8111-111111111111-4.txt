@@ -1,0 +1,20 @@
+wait-text "First fixture game." 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+key down down
+key down up
+key return down
+key return up
+wait-text "ACCOUNTS" 200
+key return down
+key return up
+wait-text "MANAGE USERS" 200
+wait-text "David" 200
+key return down
+key return up
+wait-text "THE LAST ADMIN CANNOT BE DEMOTED" 200
+assert-text "THE LAST ADMIN CANNOT BE DELETED"
+wait-frames 5
+capture manage-users-sole-admin
+quit

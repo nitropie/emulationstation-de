@@ -1,7 +1,6 @@
-# The personal state is too new and there is no backup: the gate offers only QUIT, and choosing
-# it exits the application.
+# The database is too new: the gate offers only QUIT, and choosing it exits the application.
 wait-text "THE PROFILE STATE COULD NOT BE LOADED" 600
-assert-text "snes"
+assert-text "schema 2"
 assert-absent "First fixture game."
 capture gate
 expect-exit

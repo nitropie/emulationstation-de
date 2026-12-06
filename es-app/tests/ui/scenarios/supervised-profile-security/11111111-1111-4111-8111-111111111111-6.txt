@@ -1,0 +1,59 @@
+wait-text "First fixture game." 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+key return down
+key return up
+wait-text "ENTER KIOSK" 120
+key down down
+key down up
+key return down
+key return up
+wait-text "CHANGE PASSCODE" 200
+# Turn the kiosk requirement on first, then clear while it is confirmed ON:
+# the clear must commit it OFF and the next kiosk exit must be prompt-free.
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+wait-text "security passcode=true login=off login-locked=false kiosk=on kiosk-enabled=true gate-required=true gate-available=true" 200
+capture phase6-kiosk-on-before-clear
+key up down
+key up up
+key up down
+key up up
+key return down
+key return up
+wait-text "REMOVE THE PASSCODE?" 200
+key return down
+key return up
+# The committed clear updates the rows and the live gate in this same screen.
+wait-text "security passcode=false login=off login-locked=false kiosk=off kiosk-enabled=false gate-required=false gate-available=true" 200
+assert-text "SET PASSCODE"
+assert-absent "REMOVE PASSCODE"
+capture action-11111111-1111-4111-8111-111111111111-6
+
+# Product bite: the next kiosk exit in this session must not ask for a passcode.
+key backspace down
+key backspace up
+wait-text "ENTER KIOSK" 120
+key down down
+key down up
+key return down
+key return up
+wait-text "First fixture game." 300
+key escape down
+key escape up
+wait-text "EXIT KIOSK" 200
+key down down
+key down up
+key return down
+key return up
+wait-text "First fixture game." 300
+assert-absent "ENTER PASSCODE"
+capture gate-cleared-exit
+quit

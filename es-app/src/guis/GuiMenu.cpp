@@ -9,9 +9,18 @@
 
 #include "guis/GuiMenu.h"
 
-#include "guis/GuiProfile.h"
-#include "guis/GuiProfileSwitch.h"
-#include "profiles/ProfileChooserModel.h"
+#include "guis/MainMenuFooter.h"
+
+#include "profiles/ProfileRbac.h"
+#include "profiles/SessionAction.h"
+
+#include "guis/GuiHistory.h"
+#include "guis/GuiSoundSettings.h"
+
+#include "guis/GuiAccountsMenu.h"
+#include "guis/GuiProfileMenu.h"
+#include "guis/ProfileHeaderStrip.h"
+#include "profiles/DeviceSettingsStore.h"
 #include "profiles/ProfileMode.h"
 #include "profiles/ProfileSwitch.h"
 #include "profiles/ProfileSwitchUi.h"
@@ -45,6 +54,7 @@
 #include "guis/GuiGameImporter.h"
 #include "guis/GuiMediaViewerOptions.h"
 #include "guis/GuiMsgBox.h"
+#include "guis/GuiPasscodePrompt.h"
 #include "guis/GuiOrphanedDataCleanup.h"
 #include "guis/GuiScraperMenu.h"
 #include "guis/GuiScreensaverOptions.h"
@@ -69,164 +79,77 @@
 
 namespace
 {
-    // The audio output picker of the sound settings. Selecting an output changes the sound server's
-    // default right away, and the entries are rebuilt when the manager publishes a new snapshot, so
-    // a Bluetooth sink that appears while the screen is open shows up in the list.
-    class AudioOutputComponent : public OptionListComponent<std::string>
-    {
-    public:
-        AudioOutputComponent()
-            : OptionListComponent<std::string>(_("AUDIO OUTPUT"), false)
-        {
-            // The list is filled before the callback is set, so that adding the entries does not
-            // look like a selection.
-            rebuild();
-
-            setCallback([this](const std::string& outputId) {
-                if (mRebuilding)
-                    return;
-
-                AudioOutputManager::getInstance().setDefault(outputId);
-                // The live stream is pinned to the sink it was opened on, so the device is
-                // reopened once the sound server confirms the new default.
-                AudioManager::getInstance().requestAudioReopenForOutput(outputId);
-            });
-        }
-
-        void update(int deltaTime) override
-        {
-            OptionListComponent<std::string>::update(deltaTime);
-
-            if (AudioOutputManager::getInstance().getSequence() != mSequence)
-                rebuild();
-        }
-
-    private:
-        void rebuild()
-        {
-            AudioOutputManager& manager {AudioOutputManager::getInstance()};
-            const std::shared_ptr<const AudioSnapshot> snapshot {manager.getSnapshot()};
-
-            // The snapshot's own sequence, so that the entries on the screen cannot be older than
-            // the sequence recorded for them.
-            mSequence = snapshot != nullptr ? snapshot->sequence : manager.getSequence();
-
-            if (snapshot == nullptr)
-                return;
-
-            // Filling the entries fires the selection callback, which must not reach the manager.
-            mRebuilding = true;
-            clearEntries();
-
-            if (snapshot->outputs.empty()) {
-                // The row is already on the screen, so it has to say something even when the sound
-                // server is gone.
-                add(_("NO AUDIO OUTPUTS"), std::string {}, true);
-                mRebuilding = false;
-                return;
-            }
-
-            bool foundDefault {false};
-            for (const AudioOutput& output : snapshot->outputs) {
-                const bool isDefault {!snapshot->defaultId.empty() &&
-                                      output.id == snapshot->defaultId};
-                foundDefault = foundDefault || isDefault;
-
-                const std::string label {output.description.empty() ? output.id :
-                                                                     output.description};
-                add(label, output.id, isDefault);
-            }
-
-            // When the default output is not part of the list any more nothing would be selected,
-            // and the row would keep showing the old text.
-            if (!foundDefault)
-                selectEntry(0);
-
-            mRebuilding = false;
-        }
-
-        std::uint64_t mSequence {0};
-        bool mRebuilding {false};
-    };
-
 } // namespace
 
-GuiMenu::GuiMenu(const bool reducedSwitchMenu)
+GuiMenu::GuiMenu()
     : mRenderer {Renderer::getInstance()}
     , mMenu {_("MAIN MENU")}
     , mThemeDownloaderReloadCounter {0}
 {
-    const bool isFullUI {UIModeController::getInstance()->isUIModeFull()};
-
-    // The reduced menu exists only for kid mode with EnableMenuKidMode off: its sole entry is
-    // SWITCH PROFILE, chosen because every other kid-mode entry (including PROFILE, SOUND
-    // SETTINGS and QUIT/reboot/poweroff) must stay out of the way.
-    if (reducedSwitchMenu) {
-        addSwitchProfileEntry();
-        addChild(&mMenu);
-        addVersionInfo();
-        setSize(mMenu.getSize());
-        setPosition((mRenderer->getScreenWidth() - mSize.x) / 2.0f,
-                    std::round(mRenderer->getScreenHeight() * 0.13f));
-        return;
-    }
-
     // Profile mode only. The screen is read-only when the profile is unresolved, so the entry
     // is still shown and explains why.
-    if (ProfileMode::isMode()) {
+    const ProfileRbac::State rbac {ProfileRbac::current()};
+
+    if (ProfileMode::isMode() && ProfileRbac::canManageOwnSettings(rbac)) {
         addEntry(_("PROFILE"), mMenuColorPrimary, true,
-                 [this] { mWindow->pushGui(new GuiProfile()); });
-        addSwitchProfileEntry();
+                 [this] { mWindow->pushGui(new GuiProfileMenu()); });
     }
 
-    if (isFullUI && !ProfileMode::isMode())
+    // Accounts replaces the monolithic Device Settings surface: users, the
+    // Guest/signup controls and the privileged history live here.
+    if (ProfileMode::isMode() && ProfileRbac::canManageUsers(rbac))
+        addEntry(std::string {_("ACCOUNTS")} + "  " + "\uf132", mMenuColorPrimary, true,
+                 [this] { mWindow->pushGui(new GuiAccountsMenu()); });
+
+    if (ProfileRbac::canManageOwnSettings(rbac) && !ProfileMode::isMode())
         addEntry(_("SCRAPER"), mMenuColorPrimary, true, [this] { openScraperOptions(); });
 
-    if (isFullUI)
+    if (ProfileRbac::canManageOwnSettings(rbac))
         addEntry(_("UI SETTINGS"), mMenuColorPrimary, true, [this] { openUIOptions(); });
 
+    // Volume and audio output are available to every role, including Guest.
     addEntry(_("SOUND SETTINGS"), mMenuColorPrimary, true, [this] { openSoundOptions(); });
 
-    if (isFullUI)
+    if (ProfileRbac::canManageOwnSettings(rbac))
         addEntry(_("INPUT DEVICE SETTINGS"), mMenuColorPrimary, true,
                  [this] { openInputDeviceOptions(); });
 
-    // Strictly full UI mode: unlike the other settings entries this one also has to stay out of
-    // kid mode when EnableMenuKidMode is set. The entry also needs a real backend, so a build
-    // without Bluetooth support looks exactly like it did before the feature existed.
-    if (isFullUI && !UIModeController::getInstance()->isUIModeKid() &&
-        BluetoothManager::hasBackend())
+    // The network backends are only exposed to user and admin sessions. The entry also needs a
+    // real backend, so a build without Bluetooth support looks exactly like it did before.
+    if (ProfileRbac::canManageWifiBluetooth(rbac) && BluetoothManager::hasBackend())
         addEntry(_("BLUETOOTH"), mMenuColorPrimary, true, [this] { openBluetoothSettings(); });
 
-    if (isFullUI && !UIModeController::getInstance()->isUIModeKid() &&
-        WifiManager::hasBackend())
+    if (ProfileRbac::canManageWifiBluetooth(rbac) && WifiManager::hasBackend())
         addEntry(_("WI-FI"), mMenuColorPrimary, true, [this] { openWifiSettings(); });
 
-    if (isFullUI)
+    if (ProfileRbac::canManageOwnSettings(rbac))
         addEntry(_("GAME COLLECTION SETTINGS"), mMenuColorPrimary, true,
                  [this] { openCollectionSystemOptions(); });
 
-    if (isFullUI)
+    if (ProfileRbac::canManageOwnSettings(rbac))
         addEntry(_("OTHER SETTINGS"), mMenuColorPrimary, true, [this] { openOtherOptions(); });
 
-    if (isFullUI)
+    if (ProfileRbac::canManageOwnSettings(rbac))
         addEntry(_("UTILITIES"), mMenuColorPrimary, true, [this] { openUtilities(); });
 
-    if (!Settings::getInstance()->getBool("ForceKiosk") &&
-        Settings::getInstance()->getString("UIMode") != "kiosk") {
-#if defined(__APPLE__)
-        addEntry(_("QUIT ES-DE"), mMenuColorPrimary, false, [this] { openQuitMenu(); });
-#elif defined(__ANDROID__)
-        if (!AndroidVariables::sIsHomeApp)
-            addEntry(_("QUIT ES-DE"), mMenuColorPrimary, false, [this] { openQuitMenu(); });
-#else
-        if (Settings::getInstance()->getBool("ShowQuitMenu"))
-            addEntry(_("QUIT"), mMenuColorPrimary, true, [this] { openQuitMenu(); });
-        else
-            addEntry(_("QUIT ES-DE"), mMenuColorPrimary, false, [this] { openQuitMenu(); });
+    // QUIT opens a menu; there is no direct quit entry, because a quit leaves the appliance
+    // with a blank screen. The menu carries LOGOUT in a multi-profile session and the platform
+    // power entries when ShowQuitMenu is set, so it is offered when either exists.
+    bool showQuit {false};
+#if !defined(__APPLE__) && !defined(__ANDROID__)
+    showQuit = Settings::getInstance()->getBool("ShowQuitMenu");
 #endif
-    }
+    const bool showLogout {
+        ProfileRbac::canLogout(rbac) && ProfileMode::isMode() &&
+        ProfileSwitchUi::isLogoutVisible(ProfileSwitch::isEnabled(), ProfileSwitch::isChooser(),
+                                         ProfileMode::isResolved())};
+    const bool showPower {ProfileRbac::canPowerAction(rbac) && showQuit};
 
+    if (showPower || showLogout)
+        addEntry(_("QUIT"), mMenuColorPrimary, true, [this] { openQuitMenu(); });
+
+    if (ProfileMode::isMode())
+        mMenu.setHeader(ProfileHeaderStrip::current(mMenu.getSize().x));
     addChild(&mMenu);
     addVersionInfo();
     setSize(mMenu.getSize());
@@ -234,24 +157,10 @@ GuiMenu::GuiMenu(const bool reducedSwitchMenu)
                 std::round(mRenderer->getScreenHeight() * 0.13f));
 }
 
-void GuiMenu::addSwitchProfileEntry()
-{
-    const std::size_t declaredProfiles {
-        ProfileMode::isMode() ? ProfileMode::session().catalog().profiles.size() : 0};
-    if (ProfileMode::isMode() &&
-        ProfileSwitchUi::isMenuEntryVisible(ProfileSwitch::isEnabled(),
-                                            ProfileSwitch::isChooser(),
-                                            declaredProfiles,
-                                            ProfileMode::isResolved())) {
-        addEntry(_("SWITCH PROFILE"), mMenuColorPrimary, true, [this] {
-            mWindow->pushGui(new GuiProfileSwitch(
-                this, ProfileChooser::Model::fromEnvironment()));
-        });
-    }
-}
-
 GuiMenu::~GuiMenu()
-{    if (ViewController::getInstance()->getState().viewing != ViewController::ViewMode::NOTHING) {
+{
+    removeChild(&mVersion);
+    if (ViewController::getInstance()->getState().viewing != ViewController::ViewMode::NOTHING) {
         // This is required for the situation where scrolling started just before the menu
         // was openened. Without this, the scrolling would run until manually stopped after
         // the menu has been closed.
@@ -322,7 +231,8 @@ void GuiMenu::openUIOptions()
             theme->add(themeName, it->second.first, (*it).second.first == selectedTheme->first,
                        maxNameLength);
         }
-        s->addWithLabel(_("THEME"), theme);
+        s->addWithLabel(_("THEME"), theme, "Theme");
+    s->lockPolicyRow("Theme", theme.get());
         s->addSaveFunc([this, theme, s] {
             if (theme->getSelected() != Settings::getInstance()->getString("Theme")) {
                 Scripting::fireEvent("theme-changed", theme->getSelected(),
@@ -358,7 +268,8 @@ void GuiMenu::openUIOptions()
     // Theme variants.
     auto themeVariant =
         std::make_shared<OptionListComponent<std::string>>(_("THEME VARIANT"), false);
-    s->addWithLabel(_("THEME VARIANT"), themeVariant);
+    s->addWithLabel(_("THEME VARIANT"), themeVariant, "ThemeVariant");
+    s->lockPolicyRow("ThemeVariant", themeVariant.get());
     s->addSaveFunc([themeVariant, s] {
         if (themeVariant->getSelected() != Settings::getInstance()->getString("ThemeVariant")) {
             Settings::getInstance()->setString("ThemeVariant", themeVariant->getSelected());
@@ -418,7 +329,8 @@ void GuiMenu::openUIOptions()
     // Theme color schemes.
     auto themeColorScheme =
         std::make_shared<OptionListComponent<std::string>>(_("THEME COLOR SCHEME"), false);
-    s->addWithLabel(_("THEME COLOR SCHEME"), themeColorScheme);
+    s->addWithLabel(_("THEME COLOR SCHEME"), themeColorScheme, "ThemeColorScheme");
+    s->lockPolicyRow("ThemeColorScheme", themeColorScheme.get());
     s->addSaveFunc([themeColorScheme, s] {
         if (themeColorScheme->getSelected() !=
             Settings::getInstance()->getString("ThemeColorScheme")) {
@@ -472,10 +384,16 @@ void GuiMenu::openUIOptions()
     // Theme font sizes.
     auto themeFontSize =
         std::make_shared<OptionListComponent<std::string>>(_("THEME FONT SIZE"), false);
-    s->addWithLabel(_("THEME FONT SIZE"), themeFontSize);
+    s->addWithLabel(_("THEME FONT SIZE"), themeFontSize, "ThemeFontSize");
+    s->lockPolicyRow("ThemeFontSize", themeFontSize.get());
     s->addSaveFunc([themeFontSize, s] {
-        if (themeFontSize->getSelected() != Settings::getInstance()->getString("ThemeFontSize")) {
-            Settings::getInstance()->setString("ThemeFontSize", themeFontSize->getSelected());
+        const std::string selected {themeFontSize->getSelected()};
+        const std::string current {Settings::getInstance()->getString("ThemeFontSize")};
+        // The first native choice displays the theme's automatic default when the
+        // stored value is empty. Closing that view must not persist it as an override.
+        const bool showingDefault {current.empty() && selected == themeFontSize->getEntryObject(0)};
+        if (selected != current && !showingDefault) {
+            Settings::getInstance()->setString("ThemeFontSize", selected);
             s->setNeedsSaving();
             s->setNeedsReloading();
             s->setNeedsClearHelpPromptsImageCache();
@@ -515,7 +433,8 @@ void GuiMenu::openUIOptions()
     // Theme aspect ratios.
     auto themeAspectRatio =
         std::make_shared<OptionListComponent<std::string>>(_("THEME ASPECT RATIO"), false);
-    s->addWithLabel(_("THEME ASPECT RATIO"), themeAspectRatio);
+    s->addWithLabel(_("THEME ASPECT RATIO"), themeAspectRatio, "ThemeAspectRatio");
+    s->lockPolicyRow("ThemeAspectRatio", themeAspectRatio.get());
     s->addSaveFunc([themeAspectRatio, s] {
         if (themeAspectRatio->getSelected() !=
             Settings::getInstance()->getString("ThemeAspectRatio")) {
@@ -566,7 +485,8 @@ void GuiMenu::openUIOptions()
     // configuration file. Simply set theme transitions to "automatic" in this case.
     if (themeTransitions->getSelectedObjects().size() == 0)
         themeTransitions->selectEntry(0);
-    s->addWithLabel(_("THEME TRANSITIONS"), themeTransitions);
+    s->addWithLabel(_("THEME TRANSITIONS"), themeTransitions, "ThemeTransitions");
+    s->lockPolicyRow("ThemeTransitions", themeTransitions.get());
     s->addSaveFunc([themeTransitions, s] {
         if (themeTransitions->getSelected() !=
             Settings::getInstance()->getString("ThemeTransitions")) {
@@ -675,7 +595,8 @@ void GuiMenu::openUIOptions()
     // Theme language.
     auto themeLanguage =
         std::make_shared<OptionListComponent<std::string>>(_("THEME LANGUAGE"), false);
-    s->addWithLabel(_("THEME LANGUAGE"), themeLanguage);
+    s->addWithLabel(_("THEME LANGUAGE"), themeLanguage, "ThemeLanguage");
+    s->lockPolicyRow("ThemeLanguage", themeLanguage.get());
     s->addSaveFunc([themeLanguage, s] {
         if (themeLanguage->getSelected() != Settings::getInstance()->getString("ThemeLanguage")) {
             Settings::getInstance()->setString("ThemeLanguage", themeLanguage->getSelected());
@@ -754,7 +675,8 @@ void GuiMenu::openUIOptions()
     // configuration file. Simply set the application langauge to "automatic" in this case.
     if (applicationLanguage->getSelectedObjects().size() == 0)
         applicationLanguage->selectEntry(0);
-    s->addWithLabel(_("APPLICATION LANGUAGE"), applicationLanguage);
+    s->addWithLabel(_("APPLICATION LANGUAGE"), applicationLanguage, "ApplicationLanguage");
+    s->lockPolicyRow("ApplicationLanguage", applicationLanguage.get());
     s->addSaveFunc([this, applicationLanguage, s] {
         if (applicationLanguage->getSelected() !=
             Settings::getInstance()->getString("ApplicationLanguage")) {
@@ -787,7 +709,8 @@ void GuiMenu::openUIOptions()
     // configuration file. Simply set the quick system select to "leftrightshoulders" in this case.
     if (quickSystemSelect->getSelectedObjects().size() == 0)
         quickSystemSelect->selectEntry(0);
-    s->addWithLabel(_("QUICK SYSTEM SELECT"), quickSystemSelect);
+    s->addWithLabel(_("QUICK SYSTEM SELECT"), quickSystemSelect, "QuickSystemSelect");
+    s->lockPolicyRow("QuickSystemSelect", quickSystemSelect.get());
     s->addSaveFunc([quickSystemSelect, s] {
         if (quickSystemSelect->getSelected() !=
             Settings::getInstance()->getString("QuickSystemSelect")) {
@@ -818,7 +741,8 @@ void GuiMenu::openUIOptions()
     // Simply set the startup system to default in this case.
     if (startupSystem->getSelectedObjects().size() == 0)
         startupSystem->selectEntry(0);
-    s->addWithLabel(_("SYSTEM ON STARTUP"), startupSystem);
+    s->addWithLabel(_("SYSTEM ON STARTUP"), startupSystem, "StartupSystem");
+    s->lockPolicyRow("StartupSystem", startupSystem.get());
     s->addSaveFunc([startupSystem, s] {
         if (startupSystem->getSelected() != Settings::getInstance()->getString("StartupSystem")) {
             Settings::getInstance()->setString("StartupSystem", startupSystem->getSelected());
@@ -835,7 +759,8 @@ void GuiMenu::openUIOptions()
     // configuration file. Simply set the startup view to "system" in this case.
     if (startupView->getSelectedObjects().size() == 0)
         startupView->selectEntry(0);
-    s->addWithLabel(_("STARTUP VIEW"), startupView);
+    s->addWithLabel(_("STARTUP VIEW"), startupView, "StartupView");
+    s->lockPolicyRow("StartupView", startupView.get());
     s->addSaveFunc([startupView, s] {
         if (startupView->getSelected() != Settings::getInstance()->getString("StartupView")) {
             Settings::getInstance()->setString("StartupView", startupView->getSelected());
@@ -859,7 +784,8 @@ void GuiMenu::openUIOptions()
     // configuration file. Simply set the systems sorting to "default" in this case.
     if (systemsSorting->getSelectedObjects().size() == 0)
         systemsSorting->selectEntry(0);
-    s->addWithLabel(_("SYSTEMS SORTING"), systemsSorting);
+    s->addWithLabel(_("SYSTEMS SORTING"), systemsSorting, "SystemsSorting");
+    s->lockPolicyRow("SystemsSorting", systemsSorting.get());
     s->addSaveFunc([this, systemsSorting, s] {
         if (systemsSorting->getSelected() != Settings::getInstance()->getString("SystemsSorting")) {
             Settings::getInstance()->setString("SystemsSorting", systemsSorting->getSelected());
@@ -900,7 +826,8 @@ void GuiMenu::openUIOptions()
             defaultSortOrder->add(Utils::String::toUpper(_(sort.description.c_str())), &sort,
                                   false);
     }
-    s->addWithLabel(_("GAMES DEFAULT SORT ORDER"), defaultSortOrder);
+    s->addWithLabel(_("GAMES DEFAULT SORT ORDER"), defaultSortOrder, "DefaultSortOrder");
+    s->lockPolicyRow("DefaultSortOrder", defaultSortOrder.get());
     s->addSaveFunc([defaultSortOrder, sortOrder, s] {
         std::string selectedSortOrder {defaultSortOrder.get()->getSelected()->description};
         if (selectedSortOrder != sortOrder) {
@@ -923,7 +850,8 @@ void GuiMenu::openUIOptions()
     // configuration file. Simply set the menu color scheme to "dark" in this case.
     if (menuColorScheme->getSelectedObjects().size() == 0)
         menuColorScheme->selectEntry(0);
-    s->addWithLabel(_("MENU COLOR SCHEME"), menuColorScheme);
+    s->addWithLabel(_("MENU COLOR SCHEME"), menuColorScheme, "MenuColorScheme");
+    s->lockPolicyRow("MenuColorScheme", menuColorScheme.get());
     s->addSaveFunc([this, menuColorScheme, s] {
         if (menuColorScheme->getSelected() !=
             Settings::getInstance()->getString("MenuColorScheme")) {
@@ -947,7 +875,8 @@ void GuiMenu::openUIOptions()
     // configuration file. Simply set the opening effect to "scale-up" in this case.
     if (menuOpeningEffect->getSelectedObjects().size() == 0)
         menuOpeningEffect->selectEntry(0);
-    s->addWithLabel(_("MENU OPENING ANIMATION"), menuOpeningEffect);
+    s->addWithLabel(_("MENU OPENING ANIMATION"), menuOpeningEffect, "MenuOpeningEffect");
+    s->lockPolicyRow("MenuOpeningEffect", menuOpeningEffect.get());
     s->addSaveFunc([menuOpeningEffect, s] {
         if (menuOpeningEffect->getSelected() !=
             Settings::getInstance()->getString("MenuOpeningEffect")) {
@@ -970,7 +899,8 @@ void GuiMenu::openUIOptions()
     // configuration file. Simply set the duration to "normal" in this case.
     if (launchScreenDuration->getSelectedObjects().size() == 0)
         launchScreenDuration->selectEntry(0);
-    s->addWithLabel(_("LAUNCH SCREEN DURATION"), launchScreenDuration);
+    s->addWithLabel(_("LAUNCH SCREEN DURATION"), launchScreenDuration, "LaunchScreenDuration");
+    s->lockPolicyRow("LaunchScreenDuration", launchScreenDuration.get());
     s->addSaveFunc([launchScreenDuration, s] {
         if (launchScreenDuration->getSelected() !=
             Settings::getInstance()->getString("LaunchScreenDuration")) {
@@ -980,97 +910,37 @@ void GuiMenu::openUIOptions()
         }
     });
 
-    // UI mode.
+    // UI mode: FULL and KID are a reversible per-profile display filter. Kid mode only filters
+    // the gamelists by the kidgame metadata; it never blocks the menus and there is no passkey.
     auto uiMode = std::make_shared<OptionListComponent<std::string>>(_("UI MODE"), false);
-    std::string setMode;
-    if (Settings::getInstance()->getBool("ForceKiosk"))
-        setMode = "kiosk";
-    else if (Settings::getInstance()->getBool("ForceKid"))
-        setMode = "kid";
-    else
-        setMode = Settings::getInstance()->getString("UIMode");
+    const std::string setMode {
+        Settings::getInstance()->getString("UIMode") == "kid" ? "kid" : "full"};
     uiMode->add(_("FULL"), "full", setMode == "full");
-    uiMode->add(_("KIOSK"), "kiosk", setMode == "kiosk");
     uiMode->add(_("KID"), "kid", setMode == "kid");
-    // If there are no objects returned, then there must be a manually modified entry in the
-    // configuration file. Simply set the UI mode to "full" in this case.
-    if (uiMode->getSelectedObjects().size() == 0)
-        uiMode->selectEntry(0);
-    s->addWithLabel(_("UI MODE"), uiMode);
+    s->addWithLabel(_("UI MODE"), uiMode, "UIMode");
+    s->lockPolicyRow("UIMode", uiMode.get());
     s->addSaveFunc([uiMode, this, s] {
-        std::string selectedMode {uiMode->getSelected()};
-        // If any of the force flags are set, then always apply and save the setting.
-        if (selectedMode == Settings::getInstance()->getString("UIMode") &&
-            !Settings::getInstance()->getBool("ForceFull") &&
-            !Settings::getInstance()->getBool("ForceKiosk") &&
-            !Settings::getInstance()->getBool("ForceKid")) {
+        const std::string selectedMode {uiMode->getSelected()};
+        if (selectedMode == Settings::getInstance()->getString("UIMode"))
             return;
-        }
-        else if (selectedMode != "full") {
-            std::string msg;
-            if (selectedMode == "kiosk") {
-                msg = Utils::String::format(
-                    _("THIS CHANGES THE UI TO THE RESTRICTED MODE\n'KIOSK'\n"
-                      "THIS WILL HIDE MOST MENU OPTIONS\n"
-                      "TO UNLOCK AND RETURN TO THE FULL UI, ENTER THIS CODE:\n%s\n\n"
-                      "DO YOU WANT TO PROCEED?"),
-                    UIModeController::getInstance()->getFormattedPassKeyStr().c_str());
+        LOG(LogDebug) << "GuiMenu::openUISettings(): Setting UI mode to '" << selectedMode << "'.";
+        Settings::getInstance()->setString("UIMode", selectedMode);
+        if (CollectionSystemsManager::getInstance()->isEditing())
+            CollectionSystemsManager::getInstance()->exitEditMode();
+        UIModeController::getInstance()->setCurrentUIMode(selectedMode);
+        for (auto it = SystemData::sSystemVector.cbegin(); it != SystemData::sSystemVector.cend();
+             ++it) {
+            if ((*it)->getThemeFolder() == "custom-collections") {
+                for (FileData* customSystem : (*it)->getRootFolder()->getChildrenListToDisplay())
+                    customSystem->getSystem()->getIndex()->resetFilters();
             }
-            else {
-                msg = Utils::String::format(
-                    _("THIS CHANGES THE UI TO THE RESTRICTED MODE\n'KID'\n"
-                      "THIS ONLY ENABLES GAMES THAT HAVE BEEN FLAGGED\n"
-                      "AS SUITABLE FOR CHILDREN\n"
-                      "TO UNLOCK AND RETURN TO THE FULL UI, ENTER THIS CODE:\n%s\n\n"
-                      "DO YOU WANT TO PROCEED?"),
-                    UIModeController::getInstance()->getFormattedPassKeyStr().c_str());
-            }
-            mWindow->pushGui(new GuiMsgBox(
-                msg, _("YES"),
-                [this, selectedMode] {
-                    LOG(LogDebug) << "GuiMenu::openUISettings(): Setting UI mode to '"
-                                  << selectedMode << "'.";
-                    Settings::getInstance()->setString("UIMode", selectedMode);
-                    Settings::getInstance()->setBool("ForceFull", false);
-                    Settings::getInstance()->setBool("ForceKiosk", false);
-                    Settings::getInstance()->setBool("ForceKid", false);
-                    Settings::getInstance()->saveFile();
-                    if (CollectionSystemsManager::getInstance()->isEditing())
-                        CollectionSystemsManager::getInstance()->exitEditMode();
-                    UIModeController::getInstance()->setCurrentUIMode(selectedMode);
-                    for (auto it = SystemData::sSystemVector.cbegin();
-                         it != SystemData::sSystemVector.cend(); ++it) {
-                        if ((*it)->getThemeFolder() == "custom-collections") {
-                            for (FileData* customSystem :
-                                 (*it)->getRootFolder()->getChildrenListToDisplay())
-                                customSystem->getSystem()->getIndex()->resetFilters();
-                        }
-                        (*it)->sortSystem();
-                        (*it)->getIndex()->resetFilters();
-                    }
-                    ViewController::getInstance()->reloadAll();
-                    ViewController::getInstance()->goToSystem(SystemData::sSystemVector.front(),
-                                                              false);
-                    mWindow->invalidateCachedBackground();
-                },
-                _("NO"), nullptr, "", nullptr, "", nullptr, nullptr, true));
+            (*it)->sortSystem();
+            (*it)->getIndex()->resetFilters();
         }
-        else {
-            LOG(LogDebug) << "GuiMenu::openUISettings(): Setting UI mode to '" << selectedMode
-                          << "'.";
-            Settings::getInstance()->setString("UIMode", uiMode->getSelected());
-            Settings::getInstance()->setBool("ForceFull", false);
-            Settings::getInstance()->setBool("ForceKiosk", false);
-            Settings::getInstance()->setBool("ForceKid", false);
-            UIModeController::getInstance()->setCurrentUIMode("full");
-            s->setNeedsSaving();
-            s->setNeedsSorting();
-            s->setNeedsSortingCollections();
-            s->setNeedsResetFilters();
-            s->setNeedsReloading();
-            s->setNeedsGoToSystem(SystemData::sSystemVector.front());
-            s->setInvalidateCachedBackground();
-        }
+        ViewController::getInstance()->reloadAll();
+        ViewController::getInstance()->goToSystem(SystemData::sSystemVector.front(), false);
+        mWindow->invalidateCachedBackground();
+        s->setNeedsSaving();
     });
 
     // Random entry button.
@@ -1086,7 +956,8 @@ void GuiMenu::openUIOptions()
     // configuration file. Simply set the random entry button to "games" in this case.
     if (randomEntryButton->getSelectedObjects().size() == 0)
         randomEntryButton->selectEntry(0);
-    s->addWithLabel(_("RANDOM ENTRY BUTTON"), randomEntryButton);
+    s->addWithLabel(_("RANDOM ENTRY BUTTON"), randomEntryButton, "RandomEntryButton");
+    s->lockPolicyRow("RandomEntryButton", randomEntryButton.get());
     s->addSaveFunc([randomEntryButton, s] {
         if (randomEntryButton->getSelected() !=
             Settings::getInstance()->getString("RandomEntryButton")) {
@@ -1134,7 +1005,8 @@ void GuiMenu::openUIOptions()
     // Enable theme variant triggers.
     auto themeVariantTriggers = std::make_shared<SwitchComponent>();
     themeVariantTriggers->setState(Settings::getInstance()->getBool("ThemeVariantTriggers"));
-    s->addWithLabel(_("ENABLE THEME VARIANT TRIGGERS"), themeVariantTriggers);
+    s->addWithLabel(_("ENABLE THEME VARIANT TRIGGERS"), themeVariantTriggers, "ThemeVariantTriggers");
+    s->lockPolicyRow("ThemeVariantTriggers", themeVariantTriggers.get());
     s->addSaveFunc([themeVariantTriggers, s] {
         if (themeVariantTriggers->getState() !=
             Settings::getInstance()->getBool("ThemeVariantTriggers")) {
@@ -1149,7 +1021,8 @@ void GuiMenu::openUIOptions()
     // Display clock.
     auto displayClock = std::make_shared<SwitchComponent>();
     displayClock->setState(Settings::getInstance()->getBool("DisplayClock"));
-    s->addWithLabel(_("DISPLAY CLOCK"), displayClock);
+    s->addWithLabel(_("DISPLAY CLOCK"), displayClock, "DisplayClock");
+    s->lockPolicyRow("DisplayClock", displayClock.get());
     s->addSaveFunc([displayClock, s] {
         if (displayClock->getState() != Settings::getInstance()->getBool("DisplayClock")) {
             Settings::getInstance()->setBool("DisplayClock", displayClock->getState());
@@ -1162,7 +1035,8 @@ void GuiMenu::openUIOptions()
     if (mRenderer->getScreenRotation() == 90 || mRenderer->getScreenRotation() == 270) {
         // TODO: Add support for non-blurred background when rotating screen 90 or 270 degrees.
         menuBlurBackground->setState(true);
-        s->addWithLabel(_("BLUR BACKGROUND WHEN MENU IS OPEN"), menuBlurBackground);
+        s->addWithLabel(_("BLUR BACKGROUND WHEN MENU IS OPEN"), menuBlurBackground, "MenuBlurBackground");
+    s->lockPolicyRow("MenuBlurBackground", menuBlurBackground.get());
         menuBlurBackground->setEnabled(false);
         menuBlurBackground->setOpacity(DISABLED_OPACITY);
         menuBlurBackground->getParent()
@@ -1171,7 +1045,8 @@ void GuiMenu::openUIOptions()
     }
     else {
         menuBlurBackground->setState(Settings::getInstance()->getBool("MenuBlurBackground"));
-        s->addWithLabel(_("BLUR BACKGROUND WHEN MENU IS OPEN"), menuBlurBackground);
+        s->addWithLabel(_("BLUR BACKGROUND WHEN MENU IS OPEN"), menuBlurBackground, "MenuBlurBackground");
+    s->lockPolicyRow("MenuBlurBackground", menuBlurBackground.get());
         s->addSaveFunc([menuBlurBackground, s] {
             if (menuBlurBackground->getState() !=
                 Settings::getInstance()->getBool("MenuBlurBackground")) {
@@ -1186,7 +1061,8 @@ void GuiMenu::openUIOptions()
     // Sort folders on top of the gamelists.
     auto foldersOnTop = std::make_shared<SwitchComponent>();
     foldersOnTop->setState(Settings::getInstance()->getBool("FoldersOnTop"));
-    s->addWithLabel(_("SORT FOLDERS ON TOP OF GAMELISTS"), foldersOnTop);
+    s->addWithLabel(_("SORT FOLDERS ON TOP OF GAMELISTS"), foldersOnTop, "FoldersOnTop");
+    s->lockPolicyRow("FoldersOnTop", foldersOnTop.get());
     s->addSaveFunc([foldersOnTop, s] {
         if (foldersOnTop->getState() != Settings::getInstance()->getBool("FoldersOnTop")) {
             Settings::getInstance()->setBool("FoldersOnTop", foldersOnTop->getState());
@@ -1199,7 +1075,8 @@ void GuiMenu::openUIOptions()
     // Sort favorites on top of non-favorites in the gamelists.
     auto favoritesFirst = std::make_shared<SwitchComponent>();
     favoritesFirst->setState(Settings::getInstance()->getBool("FavoritesFirst"));
-    s->addWithLabel(_("SORT FAVORITE GAMES ABOVE NON-FAVORITES"), favoritesFirst);
+    s->addWithLabel(_("SORT FAVORITE GAMES ABOVE NON-FAVORITES"), favoritesFirst, "FavoritesFirst");
+    s->lockPolicyRow("FavoritesFirst", favoritesFirst.get());
     s->addSaveFunc([favoritesFirst, s] {
         if (favoritesFirst->getState() != Settings::getInstance()->getBool("FavoritesFirst")) {
             Settings::getInstance()->setBool("FavoritesFirst", favoritesFirst->getState());
@@ -1213,7 +1090,8 @@ void GuiMenu::openUIOptions()
     // Enable gamelist star markings for favorite games.
     auto favoritesStar = std::make_shared<SwitchComponent>();
     favoritesStar->setState(Settings::getInstance()->getBool("FavoritesStar"));
-    s->addWithLabel(_("ADD STAR MARKINGS TO FAVORITE GAMES"), favoritesStar);
+    s->addWithLabel(_("ADD STAR MARKINGS TO FAVORITE GAMES"), favoritesStar, "FavoritesStar");
+    s->lockPolicyRow("FavoritesStar", favoritesStar.get());
     s->addSaveFunc([favoritesStar, s] {
         if (favoritesStar->getState() != Settings::getInstance()->getBool("FavoritesStar")) {
             Settings::getInstance()->setBool("FavoritesStar", favoritesStar->getState());
@@ -1226,7 +1104,8 @@ void GuiMenu::openUIOptions()
     // Enable quick list scrolling overlay.
     auto listScrollOverlay = std::make_shared<SwitchComponent>();
     listScrollOverlay->setState(Settings::getInstance()->getBool("ListScrollOverlay"));
-    s->addWithLabel(_("ENABLE TEXTLIST QUICK SCROLLING OVERLAY"), listScrollOverlay);
+    s->addWithLabel(_("ENABLE TEXTLIST QUICK SCROLLING OVERLAY"), listScrollOverlay, "ListScrollOverlay");
+    s->lockPolicyRow("ListScrollOverlay", listScrollOverlay.get());
     s->addSaveFunc([listScrollOverlay, s] {
         if (listScrollOverlay->getState() !=
             Settings::getInstance()->getBool("ListScrollOverlay")) {
@@ -1238,7 +1117,8 @@ void GuiMenu::openUIOptions()
     // Enable virtual (on-screen) keyboard.
     auto virtualKeyboard = std::make_shared<SwitchComponent>();
     virtualKeyboard->setState(Settings::getInstance()->getBool("VirtualKeyboard"));
-    s->addWithLabel(_("ENABLE VIRTUAL KEYBOARD"), virtualKeyboard);
+    s->addWithLabel(_("ENABLE VIRTUAL KEYBOARD"), virtualKeyboard, "VirtualKeyboard");
+    s->lockPolicyRow("VirtualKeyboard", virtualKeyboard.get());
     s->addSaveFunc([virtualKeyboard, s] {
         if (virtualKeyboard->getState() != Settings::getInstance()->getBool("VirtualKeyboard")) {
             Settings::getInstance()->setBool("VirtualKeyboard", virtualKeyboard->getState());
@@ -1256,7 +1136,8 @@ void GuiMenu::openUIOptions()
     // Enable the 'Y' button for tagging games as favorites.
     auto favoritesAddButton = std::make_shared<SwitchComponent>();
     favoritesAddButton->setState(Settings::getInstance()->getBool("FavoritesAddButton"));
-    s->addWithLabel(_("ENABLE TOGGLE FAVORITES BUTTON"), favoritesAddButton);
+    s->addWithLabel(_("ENABLE TOGGLE FAVORITES BUTTON"), favoritesAddButton, "FavoritesAddButton");
+    s->lockPolicyRow("FavoritesAddButton", favoritesAddButton.get());
     s->addSaveFunc([favoritesAddButton, s] {
         if (Settings::getInstance()->getBool("FavoritesAddButton") !=
             favoritesAddButton->getState()) {
@@ -1268,7 +1149,8 @@ void GuiMenu::openUIOptions()
     // Gamelist filters.
     auto gamelistFilters = std::make_shared<SwitchComponent>();
     gamelistFilters->setState(Settings::getInstance()->getBool("GamelistFilters"));
-    s->addWithLabel(_("ENABLE GAMELIST FILTERS"), gamelistFilters);
+    s->addWithLabel(_("ENABLE GAMELIST FILTERS"), gamelistFilters, "GamelistFilters");
+    s->lockPolicyRow("GamelistFilters", gamelistFilters.get());
     s->addSaveFunc([gamelistFilters, s] {
         if (Settings::getInstance()->getBool("GamelistFilters") != gamelistFilters->getState()) {
             Settings::getInstance()->setBool("GamelistFilters", gamelistFilters->getState());
@@ -1280,7 +1162,8 @@ void GuiMenu::openUIOptions()
     // On-screen help prompts.
     auto showHelpPrompts = std::make_shared<SwitchComponent>();
     showHelpPrompts->setState(Settings::getInstance()->getBool("ShowHelpPrompts"));
-    s->addWithLabel(_("DISPLAY ON-SCREEN HELP"), showHelpPrompts);
+    s->addWithLabel(_("DISPLAY ON-SCREEN HELP"), showHelpPrompts, "ShowHelpPrompts");
+    s->lockPolicyRow("ShowHelpPrompts", showHelpPrompts.get());
     s->addSaveFunc([showHelpPrompts, s] {
         if (Settings::getInstance()->getBool("ShowHelpPrompts") != showHelpPrompts->getState()) {
             Settings::getInstance()->setBool("ShowHelpPrompts", showHelpPrompts->getState());
@@ -1381,170 +1264,33 @@ void GuiMenu::openUIOptions()
     scrollThemeFunc(selectedTheme->first, true);
     theme->setCallback(scrollThemeFunc);
 
+    // Configuration history is the last row, so every existing driver's navigation is unchanged.
+    if (GuiHistory::visible()) {
+        ComponentListRow historyRow;
+        historyRow.elements.clear();
+        historyRow.addElement(std::make_shared<TextComponent>(_("SETTINGS HISTORY"),
+                                                               Font::get(FONT_SIZE_MEDIUM),
+                                                               mMenuColorPrimary),
+                              true);
+        historyRow.addElement(mMenu.makeArrow(), false);
+        // Apply the menu's pending edits exactly as closing it does, so a staged change is a
+        // committed revision before the history screen can restore an older one. Otherwise the
+        // parent's widgets would still describe the pre-restore state when it is closed later.
+        historyRow.makeAcceptInputHandler([this, s] {
+            s->save();
+            mWindow->pushGui(new GuiSettingsHistory());
+        });
+        s->addRow(historyRow);
+    }
+
     s->setSize(mSize);
     mWindow->pushGui(s);
 }
 
 void GuiMenu::openSoundOptions()
 {
-    auto s = new GuiSettings(_("SOUND SETTINGS"));
-
-#if defined(__ANDROID__)
-    // Audio driver.
-    auto audioDriver = std::make_shared<OptionListComponent<std::string>>(_("AUDIO DRIVER"), false);
-    std::string selectedDriver {Settings::getInstance()->getString("AudioDriver")};
-    audioDriver->add("OPENSL ES", "openslES", selectedDriver == "openslES");
-    audioDriver->add("AAUDIO", "AAudio", selectedDriver == "AAudio");
-    // If there are no objects returned, then there must be a manually modified entry in the
-    // configuration file. Simply set the audio driver to "openslES" in this case.
-    if (audioDriver->getSelectedObjects().size() == 0)
-        audioDriver->selectEntry(0);
-    s->addWithLabel(_("AUDIO DRIVER (REQUIRES RESTART)"), audioDriver);
-    s->addSaveFunc([audioDriver, s] {
-        if (audioDriver->getSelected() != Settings::getInstance()->getString("AudioDriver")) {
-            Settings::getInstance()->setString("AudioDriver", audioDriver->getSelected());
-            s->setNeedsSaving();
-        }
-    });
-#endif
-
-    // Audio output. Choosing one changes the sound server's default, which the navigation sounds
-    // and the games follow, so there is nothing to save when the screen closes.
-    if (UIModeController::getInstance()->isUIModeFull() &&
-        !UIModeController::getInstance()->isUIModeKid() &&
-        AudioOutputManager::getInstance().isAvailable()) {
-        s->addWithLabel(_("AUDIO OUTPUT"), std::make_shared<AudioOutputComponent>());
-    }
-
-    // What happens when a Bluetooth audio device connects. The change applies immediately, so
-    // there is nothing to save when the screen closes.
-    if (UIModeController::getInstance()->isUIModeFull() &&
-        !UIModeController::getInstance()->isUIModeKid()) {
-        auto bluetoothAudioMode {std::make_shared<OptionListComponent<std::string>>(
-            _("BLUETOOTH AUDIO"), false)};
-        const std::string currentMode {Settings::getInstance()->getString("BluetoothAudioMode")};
-        bluetoothAudioMode->add(_("ASK"), "ask", currentMode == "ask");
-        bluetoothAudioMode->add(_("AUTO"), "auto", currentMode == "auto");
-        bluetoothAudioMode->add(_("OFF"), "off", currentMode == "off");
-
-        // A manually edited setting that matches none of the entries leaves nothing selected.
-        if (bluetoothAudioMode->getSelectedObjects().size() == 0)
-            bluetoothAudioMode->selectEntry(0);
-
-        bluetoothAudioMode->setCallback([](const std::string& value) {
-            Settings::getInstance()->setString("BluetoothAudioMode", value);
-            Settings::getInstance()->saveFile();
-        });
-
-        s->addWithLabel(_("BLUETOOTH AUDIO"), bluetoothAudioMode);
-    }
-
-// TODO: Implement system volume support for macOS and Android.
-#if !defined(__APPLE__) && !defined(__ANDROID__) && !defined(__FreeBSD__) && !defined(__HAIKU__)
-    // System volume.
-    // The reason to create the VolumeControl object every time instead of making it a singleton
-    // is that this is the easiest way to detect new default audio devices or changes to the
-    // audio volume done by the operating system. And we don't really need this object laying
-    // around anyway as it's only used here.
-    VolumeControl volumeControl;
-    int currentVolume {volumeControl.getVolume()};
-
-    auto systemVolume = std::make_shared<SliderComponent>(0.0f, 100.0f, 1.0f, "%");
-    systemVolume->setValue(static_cast<float>(currentVolume));
-    s->addWithLabel(_("SYSTEM VOLUME"), systemVolume);
-    s->addSaveFunc([systemVolume, currentVolume] {
-        // No need to create the VolumeControl object unless the volume has actually been changed.
-        if (static_cast<int>(systemVolume->getValue()) != currentVolume) {
-            VolumeControl volumeControl;
-            volumeControl.setVolume(static_cast<int>(std::round(systemVolume->getValue())));
-        }
-    });
-#endif
-
-    // Volume for navigation sounds.
-    auto soundVolumeNavigation = std::make_shared<SliderComponent>(0.0f, 100.0f, 1.0f, "%");
-    soundVolumeNavigation->setValue(
-        static_cast<float>(Settings::getInstance()->getInt("SoundVolumeNavigation")));
-    s->addWithLabel(_("NAVIGATION SOUNDS VOLUME"), soundVolumeNavigation);
-    s->addSaveFunc([soundVolumeNavigation, s] {
-        if (soundVolumeNavigation->getValue() !=
-            static_cast<float>(Settings::getInstance()->getInt("SoundVolumeNavigation"))) {
-            Settings::getInstance()->setInt("SoundVolumeNavigation",
-                                            static_cast<int>(soundVolumeNavigation->getValue()));
-            s->setNeedsSaving();
-        }
-    });
-
-    // Volume for videos.
-    auto soundVolumeVideos = std::make_shared<SliderComponent>(0.0f, 100.0f, 1.0f, "%");
-    soundVolumeVideos->setValue(
-        static_cast<float>(Settings::getInstance()->getInt("SoundVolumeVideos")));
-    s->addWithLabel(_("VIDEO PLAYER VOLUME"), soundVolumeVideos);
-    s->addSaveFunc([soundVolumeVideos, s] {
-        if (soundVolumeVideos->getValue() !=
-            static_cast<float>(Settings::getInstance()->getInt("SoundVolumeVideos"))) {
-            Settings::getInstance()->setInt("SoundVolumeVideos",
-                                            static_cast<int>(soundVolumeVideos->getValue()));
-            s->setNeedsSaving();
-        }
-    });
-
-    if (UIModeController::getInstance()->isUIModeFull()) {
-        // Play audio for gamelist videos.
-        auto viewsVideoAudio = std::make_shared<SwitchComponent>();
-        viewsVideoAudio->setState(Settings::getInstance()->getBool("ViewsVideoAudio"));
-        s->addWithLabel(_("PLAY AUDIO FOR GAMELIST AND SYSTEM VIEW VIDEOS"), viewsVideoAudio);
-        s->addSaveFunc([viewsVideoAudio, s] {
-            if (viewsVideoAudio->getState() !=
-                Settings::getInstance()->getBool("ViewsVideoAudio")) {
-                Settings::getInstance()->setBool("ViewsVideoAudio", viewsVideoAudio->getState());
-                s->setNeedsSaving();
-            }
-        });
-
-        // Play audio for media viewer videos.
-        auto mediaViewerVideoAudio = std::make_shared<SwitchComponent>();
-        mediaViewerVideoAudio->setState(Settings::getInstance()->getBool("MediaViewerVideoAudio"));
-        s->addWithLabel(_("PLAY AUDIO FOR MEDIA VIEWER VIDEOS"), mediaViewerVideoAudio);
-        s->addSaveFunc([mediaViewerVideoAudio, s] {
-            if (mediaViewerVideoAudio->getState() !=
-                Settings::getInstance()->getBool("MediaViewerVideoAudio")) {
-                Settings::getInstance()->setBool("MediaViewerVideoAudio",
-                                                 mediaViewerVideoAudio->getState());
-                s->setNeedsSaving();
-            }
-        });
-
-        // Play audio for screensaver videos.
-        auto screensaverVideoAudio = std::make_shared<SwitchComponent>();
-        screensaverVideoAudio->setState(Settings::getInstance()->getBool("ScreensaverVideoAudio"));
-        s->addWithLabel(_("PLAY AUDIO FOR SCREENSAVER VIDEOS"), screensaverVideoAudio);
-        s->addSaveFunc([screensaverVideoAudio, s] {
-            if (screensaverVideoAudio->getState() !=
-                Settings::getInstance()->getBool("ScreensaverVideoAudio")) {
-                Settings::getInstance()->setBool("ScreensaverVideoAudio",
-                                                 screensaverVideoAudio->getState());
-                s->setNeedsSaving();
-            }
-        });
-
-        // Navigation sounds.
-        auto navigationSounds = std::make_shared<SwitchComponent>();
-        navigationSounds->setState(Settings::getInstance()->getBool("NavigationSounds"));
-        s->addWithLabel(_("ENABLE NAVIGATION SOUNDS"), navigationSounds);
-        s->addSaveFunc([navigationSounds, s] {
-            if (navigationSounds->getState() !=
-                Settings::getInstance()->getBool("NavigationSounds")) {
-                Settings::getInstance()->setBool("NavigationSounds", navigationSounds->getState());
-                s->setNeedsSaving();
-            }
-        });
-    }
-
-    s->setSize(mSize);
-    mWindow->pushGui(s);
+    mWindow->pushGui(new GuiSoundSettings());
 }
-
 void GuiMenu::openBluetoothSettings()
 {
     mWindow->pushGui(new GuiBluetoothSettings);
@@ -1574,7 +1320,8 @@ void GuiMenu::openInputDeviceOptions()
     // configuration file. Simply set the controller type to "xbox" in this case.
     if (inputControllerType->getSelectedObjects().size() == 0)
         inputControllerType->selectEntry(0);
-    s->addWithLabel(_("CONTROLLER TYPE"), inputControllerType);
+    s->addWithLabel(_("CONTROLLER TYPE"), inputControllerType, "InputControllerType");
+    s->lockPolicyRow("InputControllerType", inputControllerType.get());
     s->addSaveFunc([inputControllerType, s] {
         if (inputControllerType->getSelected() !=
             Settings::getInstance()->getString("InputControllerType")) {
@@ -1598,7 +1345,8 @@ void GuiMenu::openInputDeviceOptions()
     // configuration file. Simply set the overlay size to "medium" in this case.
     if (touchOverlaySize->getSelectedObjects().size() == 0)
         touchOverlaySize->selectEntry(0);
-    s->addWithLabel(_("TOUCH OVERLAY SIZE"), touchOverlaySize);
+    s->addWithLabel(_("TOUCH OVERLAY SIZE"), touchOverlaySize, "InputTouchOverlaySize");
+    s->lockPolicyRow("InputTouchOverlaySize", touchOverlaySize.get());
     s->addSaveFunc([touchOverlaySize, s] {
         if (touchOverlaySize->getSelected() !=
             Settings::getInstance()->getString("InputTouchOverlaySize")) {
@@ -1621,7 +1369,8 @@ void GuiMenu::openInputDeviceOptions()
     // configuration file. Simply set the overlay opacity to "normal" in this case.
     if (touchOverlayOpacity->getSelectedObjects().size() == 0)
         touchOverlayOpacity->selectEntry(0);
-    s->addWithLabel(_("TOUCH OVERLAY OPACITY"), touchOverlayOpacity);
+    s->addWithLabel(_("TOUCH OVERLAY OPACITY"), touchOverlayOpacity, "InputTouchOverlayOpacity");
+    s->lockPolicyRow("InputTouchOverlayOpacity", touchOverlayOpacity.get());
     s->addSaveFunc([touchOverlayOpacity, s] {
         if (touchOverlayOpacity->getSelected() !=
             Settings::getInstance()->getString("InputTouchOverlayOpacity")) {
@@ -1636,7 +1385,8 @@ void GuiMenu::openInputDeviceOptions()
     auto touchOverlayFadeTime = std::make_shared<SliderComponent>(0.0f, 20.0f, 1.0f, "s");
     touchOverlayFadeTime->setValue(
         static_cast<float>(Settings::getInstance()->getInt("InputTouchOverlayFadeTime")));
-    s->addWithLabel(_("TOUCH OVERLAY FADE-OUT TIME"), touchOverlayFadeTime);
+    s->addWithLabel(_("TOUCH OVERLAY FADE-OUT TIME"), touchOverlayFadeTime, "InputTouchOverlayFadeTime");
+    s->lockPolicyRow("InputTouchOverlayFadeTime", touchOverlayFadeTime.get());
     s->addSaveFunc([touchOverlayFadeTime, s] {
         if (touchOverlayFadeTime->getValue() !=
             static_cast<float>(Settings::getInstance()->getInt("InputTouchOverlayFadeTime"))) {
@@ -1650,7 +1400,8 @@ void GuiMenu::openInputDeviceOptions()
     // Whether to enable the touch overlay.
     auto inputTouchOverlay = std::make_shared<SwitchComponent>();
     inputTouchOverlay->setState(Settings::getInstance()->getBool("InputTouchOverlay"));
-    s->addWithLabel(_("ENABLE TOUCH OVERLAY"), inputTouchOverlay);
+    s->addWithLabel(_("ENABLE TOUCH OVERLAY"), inputTouchOverlay, "InputTouchOverlay");
+    s->lockPolicyRow("InputTouchOverlay", inputTouchOverlay.get());
     s->addSaveFunc([inputTouchOverlay, s] {
         if (Settings::getInstance()->getBool("InputTouchOverlay") !=
             inputTouchOverlay->getState()) {
@@ -1749,7 +1500,8 @@ void GuiMenu::openInputDeviceOptions()
     auto inputOnlyFirstController = std::make_shared<SwitchComponent>();
     inputOnlyFirstController->setState(
         Settings::getInstance()->getBool("InputOnlyFirstController"));
-    s->addWithLabel(_("ONLY ACCEPT INPUT FROM FIRST CONTROLLER"), inputOnlyFirstController);
+    s->addWithLabel(_("ONLY ACCEPT INPUT FROM FIRST CONTROLLER"), inputOnlyFirstController, "InputOnlyFirstController");
+    s->lockPolicyRow("InputOnlyFirstController", inputOnlyFirstController.get());
     s->addSaveFunc([inputOnlyFirstController, s] {
         if (Settings::getInstance()->getBool("InputOnlyFirstController") !=
             inputOnlyFirstController->getState()) {
@@ -1762,7 +1514,8 @@ void GuiMenu::openInputDeviceOptions()
     // Whether to swap the A/B and X/Y buttons.
     auto inputSwapButtons = std::make_shared<SwitchComponent>();
     inputSwapButtons->setState(Settings::getInstance()->getBool("InputSwapButtons"));
-    s->addWithLabel(_("SWAP THE A/B AND X/Y BUTTONS"), inputSwapButtons);
+    s->addWithLabel(_("SWAP THE A/B AND X/Y BUTTONS"), inputSwapButtons, "InputSwapButtons");
+    s->lockPolicyRow("InputSwapButtons", inputSwapButtons.get());
     s->addSaveFunc([inputSwapButtons, s] {
         if (Settings::getInstance()->getBool("InputSwapButtons") != inputSwapButtons->getState()) {
             Settings::getInstance()->setBool("InputSwapButtons", inputSwapButtons->getState());
@@ -1773,7 +1526,8 @@ void GuiMenu::openInputDeviceOptions()
     // Whether to ignore keyboard input (except the quit shortcut).
     auto inputIgnoreKeyboard = std::make_shared<SwitchComponent>();
     inputIgnoreKeyboard->setState(Settings::getInstance()->getBool("InputIgnoreKeyboard"));
-    s->addWithLabel(_("IGNORE KEYBOARD INPUT"), inputIgnoreKeyboard);
+    s->addWithLabel(_("IGNORE KEYBOARD INPUT"), inputIgnoreKeyboard, "InputIgnoreKeyboard");
+    s->lockPolicyRow("InputIgnoreKeyboard", inputIgnoreKeyboard.get());
     s->addSaveFunc([inputIgnoreKeyboard, s] {
         if (Settings::getInstance()->getBool("InputIgnoreKeyboard") !=
             inputIgnoreKeyboard->getState()) {
@@ -1787,7 +1541,8 @@ void GuiMenu::openInputDeviceOptions()
     auto inputDeviceNotifications = std::make_shared<SwitchComponent>();
     inputDeviceNotifications->setState(
         Settings::getInstance()->getBool("InputDeviceNotifications"));
-    s->addWithLabel(_("INPUT DEVICE NOTIFICATIONS"), inputDeviceNotifications);
+    s->addWithLabel(_("INPUT DEVICE NOTIFICATIONS"), inputDeviceNotifications, "InputDeviceNotifications");
+    s->lockPolicyRow("InputDeviceNotifications", inputDeviceNotifications.get());
     s->addSaveFunc([inputDeviceNotifications, s] {
         if (Settings::getInstance()->getBool("InputDeviceNotifications") !=
             inputDeviceNotifications->getState()) {
@@ -1919,7 +1674,8 @@ void GuiMenu::openOtherOptions()
     auto maxPlayTimeTracking = std::make_shared<SliderComponent>(0.0f, 24.0f, 1.0f, "h");
     maxPlayTimeTracking->setValue(static_cast<float>(
         glm::clamp(Settings::getInstance()->getInt("MaxPlayTimeTracking"), 0, 24)));
-    s->addWithLabel(_("MAX PLAY TIME TRACKING"), maxPlayTimeTracking);
+    s->addWithLabel(_("MAX PLAY TIME TRACKING"), maxPlayTimeTracking, "MaxPlayTimeTracking");
+    s->lockPolicyRow("MaxPlayTimeTracking", maxPlayTimeTracking.get());
     s->addSaveFunc([maxPlayTimeTracking, s] {
         if (maxPlayTimeTracking->getValue() !=
             Settings::getInstance()->getInt("MaxPlayTimeTracking")) {
@@ -1933,7 +1689,8 @@ void GuiMenu::openOtherOptions()
     // Maximum VRAM.
     auto maxVram = std::make_shared<SliderComponent>(128.0f, 2048.0f, 16.0f, "MiB");
     maxVram->setValue(static_cast<float>(Settings::getInstance()->getInt("MaxVRAM")));
-    s->addWithLabel(_("VRAM LIMIT"), maxVram);
+    s->addWithLabel(_("VRAM LIMIT"), maxVram, "MaxVRAM");
+    s->lockPolicyRow("MaxVRAM", maxVram.get());
     s->addSaveFunc([maxVram, s] {
         if (maxVram->getValue() != Settings::getInstance()->getInt("MaxVRAM")) {
             Settings::getInstance()->setInt("MaxVRAM",
@@ -1955,7 +1712,8 @@ void GuiMenu::openOtherOptions()
     // configuration file. Simply set anti-aliasing to "0" in this case.
     if (antiAliasing->getSelectedObjects().size() == 0)
         antiAliasing->selectEntry(0);
-    s->addWithLabel(_("ANTI-ALIASING (MSAA) (REQUIRES RESTART)"), antiAliasing);
+    s->addWithLabel(_("ANTI-ALIASING (MSAA) (REQUIRES RESTART)"), antiAliasing, "AntiAliasing");
+    s->lockPolicyRow("AntiAliasing", antiAliasing.get());
     s->addSaveFunc([antiAliasing, s] {
         if (antiAliasing->getSelected() !=
             std::to_string(Settings::getInstance()->getInt("AntiAliasing"))) {
@@ -1978,7 +1736,8 @@ void GuiMenu::openOtherOptions()
     for (auto it = displayIndexEntry.cbegin(); it != displayIndexEntry.cend(); ++it)
         displayIndex->add(*it, *it,
                           Settings::getInstance()->getInt("DisplayIndex") == atoi((*it).c_str()));
-    s->addWithLabel(_("DISPLAY/MONITOR INDEX (REQUIRES RESTART)"), displayIndex);
+    s->addWithLabel(_("DISPLAY/MONITOR INDEX (REQUIRES RESTART)"), displayIndex, "DisplayIndex");
+    s->lockPolicyRow("DisplayIndex", displayIndex.get());
     s->addSaveFunc([displayIndex, s] {
         if (atoi(displayIndex->getSelected().c_str()) !=
             Settings::getInstance()->getInt("DisplayIndex")) {
@@ -2002,7 +1761,8 @@ void GuiMenu::openOtherOptions()
     // configuration file. Simply set screen rotation to "0" in this case.
     if (screenRotate->getSelectedObjects().size() == 0)
         screenRotate->selectEntry(0);
-    s->addWithLabel(_("ROTATE SCREEN (REQUIRES RESTART)"), screenRotate);
+    s->addWithLabel(_("ROTATE SCREEN (REQUIRES RESTART)"), screenRotate, "ScreenRotate");
+    s->lockPolicyRow("ScreenRotate", screenRotate.get());
     s->addSaveFunc([screenRotate, s] {
         if (screenRotate->getSelected() !=
             std::to_string(Settings::getInstance()->getInt("ScreenRotate"))) {
@@ -2031,7 +1791,8 @@ void GuiMenu::openOtherOptions()
     // configuration file. Simply set the keyboard quit shortcut to the first entry in this case.
     if (keyboardQuitShortcut->getSelectedObjects().size() == 0)
         keyboardQuitShortcut->selectEntry(0);
-    s->addWithLabel(_("KEYBOARD QUIT SHORTCUT"), keyboardQuitShortcut);
+    s->addWithLabel(_("KEYBOARD QUIT SHORTCUT"), keyboardQuitShortcut, "KeyboardQuitShortcut");
+    s->lockPolicyRow("KeyboardQuitShortcut", keyboardQuitShortcut.get());
     s->addSaveFunc([keyboardQuitShortcut, s] {
         if (keyboardQuitShortcut->getSelected() !=
             Settings::getInstance()->getString("KeyboardQuitShortcut")) {
@@ -2054,7 +1815,8 @@ void GuiMenu::openOtherOptions()
     // configuration file. Simply set save game metadata to "always" in this case.
     if (saveGamelistsMode->getSelectedObjects().size() == 0)
         saveGamelistsMode->selectEntry(0);
-    s->addWithLabel(_("WHEN TO SAVE GAME METADATA"), saveGamelistsMode);
+    s->addWithLabel(_("WHEN TO SAVE GAME METADATA"), saveGamelistsMode, "SaveGamelistsMode");
+    s->lockPolicyRow("SaveGamelistsMode", saveGamelistsMode.get());
     s->addSaveFunc([saveGamelistsMode, s] {
         if (saveGamelistsMode->getSelected() !=
             Settings::getInstance()->getString("SaveGamelistsMode")) {
@@ -2087,7 +1849,8 @@ void GuiMenu::openOtherOptions()
     // configuration file. Simply set updater frequency to "always" in this case.
     if (applicationUpdaterFrequency->getSelectedObjects().size() == 0)
         applicationUpdaterFrequency->selectEntry(0);
-    s->addWithLabel(_("CHECK FOR APPLICATION UPDATES"), applicationUpdaterFrequency);
+    s->addWithLabel(_("CHECK FOR APPLICATION UPDATES"), applicationUpdaterFrequency, "ApplicationUpdaterFrequency");
+    s->lockPolicyRow("ApplicationUpdaterFrequency", applicationUpdaterFrequency.get());
     s->addSaveFunc([applicationUpdaterFrequency, s] {
         if (applicationUpdaterFrequency->getSelected() !=
             Settings::getInstance()->getString("ApplicationUpdaterFrequency")) {
@@ -2103,7 +1866,8 @@ void GuiMenu::openOtherOptions()
     // Add a dummy entry to indicate that this setting is always enabled when running a prerelease.
     auto applicationUpdaterPrereleases = std::make_shared<SwitchComponent>();
     applicationUpdaterPrereleases->setState(true);
-    s->addWithLabel(_("INCLUDE PRERELEASES IN UPDATE CHECKS"), applicationUpdaterPrereleases);
+    s->addWithLabel(_("INCLUDE PRERELEASES IN UPDATE CHECKS"), applicationUpdaterPrereleases, "ApplicationUpdaterPrereleases");
+    s->lockPolicyRow("ApplicationUpdaterPrereleases", applicationUpdaterPrereleases.get());
     applicationUpdaterPrereleases->setEnabled(false);
     applicationUpdaterPrereleases->setOpacity(DISABLED_OPACITY);
     applicationUpdaterPrereleases->getParent()
@@ -2114,7 +1878,8 @@ void GuiMenu::openOtherOptions()
     auto applicationUpdaterPrereleases = std::make_shared<SwitchComponent>();
     applicationUpdaterPrereleases->setState(
         Settings::getInstance()->getBool("ApplicationUpdaterPrereleases"));
-    s->addWithLabel(_("INCLUDE PRERELEASES IN UPDATE CHECKS"), applicationUpdaterPrereleases);
+    s->addWithLabel(_("INCLUDE PRERELEASES IN UPDATE CHECKS"), applicationUpdaterPrereleases, "ApplicationUpdaterPrereleases");
+    s->lockPolicyRow("ApplicationUpdaterPrereleases", applicationUpdaterPrereleases.get());
     s->addSaveFunc([applicationUpdaterPrereleases, s] {
         if (applicationUpdaterPrereleases->getState() !=
             Settings::getInstance()->getBool("ApplicationUpdaterPrereleases")) {
@@ -2130,7 +1895,8 @@ void GuiMenu::openOtherOptions()
     // Hide taskbar during the program session.
     auto hide_taskbar = std::make_shared<SwitchComponent>();
     hide_taskbar->setState(Settings::getInstance()->getBool("HideTaskbar"));
-    s->addWithLabel(_("HIDE TASKBAR (REQUIRES RESTART)"), hide_taskbar);
+    s->addWithLabel(_("HIDE TASKBAR (REQUIRES RESTART)"), hide_taskbar, "HideTaskbar");
+    s->lockPolicyRow("HideTaskbar", hide_taskbar.get());
     s->addSaveFunc([hide_taskbar, s] {
         if (hide_taskbar->getState() != Settings::getInstance()->getBool("HideTaskbar")) {
             Settings::getInstance()->setBool("HideTaskbar", hide_taskbar->getState());
@@ -2143,7 +1909,8 @@ void GuiMenu::openOtherOptions()
     // Run ES in the background when a game has been launched.
     auto runInBackground = std::make_shared<SwitchComponent>();
     runInBackground->setState(Settings::getInstance()->getBool("RunInBackground"));
-    s->addWithLabel(_("RUN IN BACKGROUND (WHILE GAME IS LAUNCHED)"), runInBackground);
+    s->addWithLabel(_("RUN IN BACKGROUND (WHILE GAME IS LAUNCHED)"), runInBackground, "RunInBackground");
+    s->lockPolicyRow("RunInBackground", runInBackground.get());
     s->addSaveFunc([runInBackground, s] {
         if (runInBackground->getState() != Settings::getInstance()->getBool("RunInBackground")) {
             Settings::getInstance()->setBool("RunInBackground", runInBackground->getState());
@@ -2156,7 +1923,8 @@ void GuiMenu::openOtherOptions()
     // Whether to enable hardware decoding for the FFmpeg video player.
     auto videoHardwareDecoding = std::make_shared<SwitchComponent>();
     videoHardwareDecoding->setState(Settings::getInstance()->getBool("VideoHardwareDecoding"));
-    s->addWithLabel(_("VIDEO HARDWARE DECODING (EXPERIMENTAL)"), videoHardwareDecoding);
+    s->addWithLabel(_("VIDEO HARDWARE DECODING (EXPERIMENTAL)"), videoHardwareDecoding, "VideoHardwareDecoding");
+    s->lockPolicyRow("VideoHardwareDecoding", videoHardwareDecoding.get());
     s->addSaveFunc([videoHardwareDecoding, s] {
         if (videoHardwareDecoding->getState() !=
             Settings::getInstance()->getBool("VideoHardwareDecoding")) {
@@ -2170,7 +1938,8 @@ void GuiMenu::openOtherOptions()
     // Whether to upscale the video frame rate to 60 FPS.
     auto videoUpscaleFrameRate = std::make_shared<SwitchComponent>();
     videoUpscaleFrameRate->setState(Settings::getInstance()->getBool("VideoUpscaleFrameRate"));
-    s->addWithLabel(_("UPSCALE VIDEO FRAME RATE TO 60 FPS"), videoUpscaleFrameRate);
+    s->addWithLabel(_("UPSCALE VIDEO FRAME RATE TO 60 FPS"), videoUpscaleFrameRate, "VideoUpscaleFrameRate");
+    s->lockPolicyRow("VideoUpscaleFrameRate", videoUpscaleFrameRate.get());
     s->addSaveFunc([videoUpscaleFrameRate, s] {
         if (videoUpscaleFrameRate->getState() !=
             Settings::getInstance()->getBool("VideoUpscaleFrameRate")) {
@@ -2185,7 +1954,8 @@ void GuiMenu::openOtherOptions()
     auto retroArchCoreQuery = std::make_shared<SwitchComponent>();
     retroArchCoreQuery->setState(
         Settings::getInstance()->getBool("RetroArchCoreQueryExperimental"));
-    s->addWithLabel(_("QUERY INSTALLED RETROARCH CORES (EXPERIMENTAL)"), retroArchCoreQuery);
+    s->addWithLabel(_("QUERY INSTALLED RETROARCH CORES (EXPERIMENTAL)"), retroArchCoreQuery, "RetroArchCoreQueryExperimental");
+    s->lockPolicyRow("RetroArchCoreQueryExperimental", retroArchCoreQuery.get());
     s->addSaveFunc([retroArchCoreQuery, s] {
         if (retroArchCoreQuery->getState() !=
             Settings::getInstance()->getBool("RetroArchCoreQueryExperimental")) {
@@ -2198,7 +1968,8 @@ void GuiMenu::openOtherOptions()
     //  Use RetroArch in SAF mode.
     auto retroArchSAFMode = std::make_shared<SwitchComponent>();
     retroArchSAFMode->setState(Settings::getInstance()->getBool("RetroArchSAFMode"));
-    s->addWithLabel(_("USE RETROARCH IN SAF MODE (NOT RECOMMENDED)"), retroArchSAFMode);
+    s->addWithLabel(_("USE RETROARCH IN SAF MODE (NOT RECOMMENDED)"), retroArchSAFMode, "RetroArchSAFMode");
+    s->lockPolicyRow("RetroArchSAFMode", retroArchSAFMode.get());
     s->addSaveFunc([this, retroArchSAFMode, s] {
         if (retroArchSAFMode->getState() != Settings::getInstance()->getBool("RetroArchSAFMode")) {
             Settings::getInstance()->setBool("RetroArchSAFMode", retroArchSAFMode->getState());
@@ -2215,7 +1986,8 @@ void GuiMenu::openOtherOptions()
     auto alternativeEmulatorPerGame = std::make_shared<SwitchComponent>();
     alternativeEmulatorPerGame->setState(
         Settings::getInstance()->getBool("AlternativeEmulatorPerGame"));
-    s->addWithLabel(_("ENABLE ALTERNATIVE EMULATORS PER GAME"), alternativeEmulatorPerGame);
+    s->addWithLabel(_("ENABLE ALTERNATIVE EMULATORS PER GAME"), alternativeEmulatorPerGame, "AlternativeEmulatorPerGame");
+    s->lockPolicyRow("AlternativeEmulatorPerGame", alternativeEmulatorPerGame.get());
     s->addSaveFunc([alternativeEmulatorPerGame, s] {
         if (alternativeEmulatorPerGame->getState() !=
             Settings::getInstance()->getBool("AlternativeEmulatorPerGame")) {
@@ -2230,7 +2002,8 @@ void GuiMenu::openOtherOptions()
     // Show hidden files.
     auto showHiddenFiles = std::make_shared<SwitchComponent>();
     showHiddenFiles->setState(Settings::getInstance()->getBool("ShowHiddenFiles"));
-    s->addWithLabel(_("SHOW HIDDEN FILES AND FOLDERS"), showHiddenFiles);
+    s->addWithLabel(_("SHOW HIDDEN FILES AND FOLDERS"), showHiddenFiles, "ShowHiddenFiles");
+    s->lockPolicyRow("ShowHiddenFiles", showHiddenFiles.get());
     s->addSaveFunc([this, showHiddenFiles, s] {
         if (showHiddenFiles->getState() != Settings::getInstance()->getBool("ShowHiddenFiles")) {
             Settings::getInstance()->setBool("ShowHiddenFiles", showHiddenFiles->getState());
@@ -2243,7 +2016,8 @@ void GuiMenu::openOtherOptions()
     // Show hidden games.
     auto showHiddenGames = std::make_shared<SwitchComponent>();
     showHiddenGames->setState(Settings::getInstance()->getBool("ShowHiddenGames"));
-    s->addWithLabel(_("SHOW HIDDEN GAMES"), showHiddenGames);
+    s->addWithLabel(_("SHOW HIDDEN GAMES"), showHiddenGames, "ShowHiddenGames");
+    s->lockPolicyRow("ShowHiddenGames", showHiddenGames.get());
     s->addSaveFunc([this, showHiddenGames, s] {
         if (showHiddenGames->getState() != Settings::getInstance()->getBool("ShowHiddenGames")) {
             Settings::getInstance()->setBool("ShowHiddenGames", showHiddenGames->getState());
@@ -2257,7 +2031,8 @@ void GuiMenu::openOtherOptions()
     // Custom event scripts, fired using Scripting::fireEvent().
     auto customEventScripts = std::make_shared<SwitchComponent>();
     customEventScripts->setState(Settings::getInstance()->getBool("CustomEventScripts"));
-    s->addWithLabel(_("ENABLE CUSTOM EVENT SCRIPTS"), customEventScripts);
+    s->addWithLabel(_("ENABLE CUSTOM EVENT SCRIPTS"), customEventScripts, "CustomEventScripts");
+    s->lockPolicyRow("CustomEventScripts", customEventScripts.get());
     s->addSaveFunc([customEventScripts, s] {
         if (customEventScripts->getState() !=
             Settings::getInstance()->getBool("CustomEventScripts")) {
@@ -2270,7 +2045,8 @@ void GuiMenu::openOtherOptions()
     auto customEventScriptsBrowsing = std::make_shared<SwitchComponent>();
     customEventScriptsBrowsing->setState(
         Settings::getInstance()->getBool("CustomEventScriptsBrowsing"));
-    s->addWithLabel(_("BROWSING CUSTOM EVENTS"), customEventScriptsBrowsing);
+    s->addWithLabel(_("BROWSING CUSTOM EVENTS"), customEventScriptsBrowsing, "CustomEventScriptsBrowsing");
+    s->lockPolicyRow("CustomEventScriptsBrowsing", customEventScriptsBrowsing.get());
     s->addSaveFunc([customEventScriptsBrowsing, s] {
         if (customEventScriptsBrowsing->getState() !=
             Settings::getInstance()->getBool("CustomEventScriptsBrowsing")) {
@@ -2319,7 +2095,8 @@ void GuiMenu::openOtherOptions()
     // Only show games included in the gamelist.xml files.
     auto parseGamelistOnly = std::make_shared<SwitchComponent>();
     parseGamelistOnly->setState(Settings::getInstance()->getBool("ParseGamelistOnly"));
-    s->addWithLabel(_("ONLY SHOW GAMES FROM GAMELIST.XML FILES"), parseGamelistOnly);
+    s->addWithLabel(_("ONLY SHOW GAMES FROM GAMELIST.XML FILES"), parseGamelistOnly, "ParseGamelistOnly");
+    s->lockPolicyRow("ParseGamelistOnly", parseGamelistOnly.get());
     s->addSaveFunc([this, parseGamelistOnly, s] {
         if (parseGamelistOnly->getState() !=
             Settings::getInstance()->getBool("ParseGamelistOnly")) {
@@ -2333,7 +2110,8 @@ void GuiMenu::openOtherOptions()
     // Strip extra MAME name info.
     auto mameNameStripExtraInfo = std::make_shared<SwitchComponent>();
     mameNameStripExtraInfo->setState(Settings::getInstance()->getBool("MAMENameStripExtraInfo"));
-    s->addWithLabel(_("STRIP EXTRA MAME NAME INFO (REQUIRES RESTART)"), mameNameStripExtraInfo);
+    s->addWithLabel(_("STRIP EXTRA MAME NAME INFO (REQUIRES RESTART)"), mameNameStripExtraInfo, "MAMENameStripExtraInfo");
+    s->lockPolicyRow("MAMENameStripExtraInfo", mameNameStripExtraInfo.get());
     s->addSaveFunc([mameNameStripExtraInfo, s] {
         if (Settings::getInstance()->getBool("MAMENameStripExtraInfo") !=
             mameNameStripExtraInfo->getState()) {
@@ -2347,7 +2125,8 @@ void GuiMenu::openOtherOptions()
     // Whether to disable desktop composition.
     auto disableComposition = std::make_shared<SwitchComponent>();
     disableComposition->setState(Settings::getInstance()->getBool("DisableComposition"));
-    s->addWithLabel(_("DISABLE DESKTOP COMPOSITION (REQUIRES RESTART)"), disableComposition);
+    s->addWithLabel(_("DISABLE DESKTOP COMPOSITION (REQUIRES RESTART)"), disableComposition, "DisableComposition");
+    s->lockPolicyRow("DisableComposition", disableComposition.get());
     s->addSaveFunc([disableComposition, s] {
         if (disableComposition->getState() !=
             Settings::getInstance()->getBool("DisableComposition")) {
@@ -2362,7 +2141,8 @@ void GuiMenu::openOtherOptions()
         // Whether swiping or pressing back should exit the application.
         auto backEventAppExit = std::make_shared<SwitchComponent>();
         backEventAppExit->setState(Settings::getInstance()->getBool("BackEventAppExit"));
-        s->addWithLabel(_("BACK BUTTON/BACK SWIPE EXITS APP"), backEventAppExit);
+        s->addWithLabel(_("BACK BUTTON/BACK SWIPE EXITS APP"), backEventAppExit, "BackEventAppExit");
+    s->lockPolicyRow("BackEventAppExit", backEventAppExit.get());
         s->addSaveFunc([backEventAppExit, s] {
             if (backEventAppExit->getState() !=
                 Settings::getInstance()->getBool("BackEventAppExit")) {
@@ -2375,7 +2155,9 @@ void GuiMenu::openOtherOptions()
         // If we're running as the Android home app then we don't allow the application to quit,
         // so simply add a disabled dummy switch in this case.
         auto backEventAppExit = std::make_shared<SwitchComponent>();
-        s->addWithLabel(_("BACK BUTTON/BACK SWIPE EXITS APP"), backEventAppExit);
+        s->addWithLabel(_("BACK BUTTON/BACK SWIPE EXITS APP"), backEventAppExit,
+                        "BackEventAppExit");
+        s->lockPolicyRow("BackEventAppExit", backEventAppExit.get());
         backEventAppExit->setEnabled(false);
         backEventAppExit->setState(false);
         backEventAppExit->setOpacity(DISABLED_OPACITY);
@@ -2389,7 +2171,8 @@ void GuiMenu::openOtherOptions()
         // If the --debug command line option was passed then create a dummy entry.
         auto debugMode = std::make_shared<SwitchComponent>();
         debugMode->setState(true);
-        s->addWithLabel(_("DEBUG MODE"), debugMode);
+        s->addWithLabel(_("DEBUG MODE"), debugMode, "DebugMode");
+    s->lockPolicyRow("DebugMode", debugMode.get());
         debugMode->setEnabled(false);
         debugMode->setOpacity(DISABLED_OPACITY);
         debugMode->getParent()
@@ -2400,7 +2183,8 @@ void GuiMenu::openOtherOptions()
         // Debug mode.
         auto debugMode = std::make_shared<SwitchComponent>();
         debugMode->setState(Settings::getInstance()->getBool("DebugMode"));
-        s->addWithLabel(_("DEBUG MODE"), debugMode);
+        s->addWithLabel(_("DEBUG MODE"), debugMode, "DebugMode");
+    s->lockPolicyRow("DebugMode", debugMode.get());
         s->addSaveFunc([debugMode, s] {
             if (debugMode->getState() != Settings::getInstance()->getBool("DebugMode")) {
                 if (!Settings::getInstance()->getBool("DebugMode")) {
@@ -2421,24 +2205,13 @@ void GuiMenu::openOtherOptions()
     // GPU statistics overlay.
     auto displayGpuStatistics = std::make_shared<SwitchComponent>();
     displayGpuStatistics->setState(Settings::getInstance()->getBool("DisplayGPUStatistics"));
-    s->addWithLabel(_("DISPLAY GPU STATISTICS OVERLAY"), displayGpuStatistics);
+    s->addWithLabel(_("DISPLAY GPU STATISTICS OVERLAY"), displayGpuStatistics, "DisplayGPUStatistics");
+    s->lockPolicyRow("DisplayGPUStatistics", displayGpuStatistics.get());
     s->addSaveFunc([displayGpuStatistics, s] {
         if (displayGpuStatistics->getState() !=
             Settings::getInstance()->getBool("DisplayGPUStatistics")) {
             Settings::getInstance()->setBool("DisplayGPUStatistics",
                                              displayGpuStatistics->getState());
-            s->setNeedsSaving();
-        }
-    });
-
-    // Whether to enable the menu in Kid mode.
-    auto enableMenuKidMode = std::make_shared<SwitchComponent>();
-    enableMenuKidMode->setState(Settings::getInstance()->getBool("EnableMenuKidMode"));
-    s->addWithLabel(_("ENABLE MENU IN KID MODE"), enableMenuKidMode);
-    s->addSaveFunc([enableMenuKidMode, s] {
-        if (Settings::getInstance()->getBool("EnableMenuKidMode") !=
-            enableMenuKidMode->getState()) {
-            Settings::getInstance()->setBool("EnableMenuKidMode", enableMenuKidMode->getState());
             s->setNeedsSaving();
         }
     });
@@ -2449,7 +2222,8 @@ void GuiMenu::openOtherOptions()
     // Whether to show the quit menu with the options to reboot and shutdown the computer.
     auto showQuitMenu = std::make_shared<SwitchComponent>();
     showQuitMenu->setState(Settings::getInstance()->getBool("ShowQuitMenu"));
-    s->addWithLabel(_("SHOW QUIT MENU (REBOOT AND POWER OFF ENTRIES)"), showQuitMenu);
+    s->addWithLabel(_("SHOW QUIT MENU (REBOOT AND POWER OFF ENTRIES)"), showQuitMenu, "ShowQuitMenu");
+    s->lockPolicyRow("ShowQuitMenu", showQuitMenu.get());
     s->addSaveFunc([this, showQuitMenu, s] {
         if (showQuitMenu->getState() != Settings::getInstance()->getBool("ShowQuitMenu")) {
             Settings::getInstance()->setBool("ShowQuitMenu", showQuitMenu->getState());
@@ -2543,6 +2317,45 @@ void GuiMenu::openOtherOptions()
 void GuiMenu::openUtilities()
 {
     auto s = new GuiSettings(_("UTILITIES"));
+
+    const ProfileRbac::State rbac {ProfileRbac::current()};
+    if (ProfileMode::isMode() && ProfileRbac::canFactoryReset(rbac)) {
+        ComponentListRow factoryRow;
+        factoryRow.addElement(std::make_shared<TextComponent>(
+                                  std::string {_("FACTORY RESET")} + "  " + "\uf132",
+                                  Font::get(FONT_SIZE_MEDIUM), mMenuColorPrimary),
+                              true);
+        auto dummyArrow = mMenu.makeArrow();
+        dummyArrow->setOpacity(0.0f);
+        factoryRow.addElement(dummyArrow, false);
+        factoryRow.makeAcceptInputHandler([this] {
+            const std::string prompt {
+                std::string {_("FACTORY RESET")} + "  \uf132\n\n" +
+                _("FACTORY RESET ERASES ALL PROFILES, SAVES AND SETTINGS.") + "\n" +
+                _("Wireless pairings are cleared. The shared ROM library is kept.")};
+            auto* box = new GuiMsgBox(
+                prompt, _("RESET DEVICE"),
+                [this] {
+                    mWindow->pushGui(new GuiPasscodePrompt(
+                        GuiPasscodePrompt::Mode::Collect,
+                        [this](const std::string& passcode) {
+                            SessionAction::Request request;
+                            request.kind = SessionAction::Kind::FactoryReset;
+                            request.passcode = passcode;
+                            std::string error;
+                            if (!SessionAction::publish(request, error))
+                                mWindow->pushGui(new GuiMsgBox(
+                                    error.empty() ? _("THE DEVICE WAS NOT RESET") : error));
+                        },
+                        [] {}, true));
+                },
+                _("CANCEL"), nullptr);
+            box->setButtonDestructive(0);
+            box->setFocusButton(1);
+            mWindow->pushGui(box);
+        });
+        s->addRow(factoryRow);
+    }
 
     auto gameImporterUpdateFunc = [&, s]() {
         delete s;
@@ -2666,46 +2479,67 @@ void GuiMenu::openUtilities()
 
 void GuiMenu::openQuitMenu()
 {
-#if defined(__APPLE__) || defined(__ANDROID__)
-    if (true) {
-#else
-    if (!Settings::getInstance()->getBool("ShowQuitMenu")) {
-#endif
-        mWindow->pushGui(new GuiMsgBox(
-            _("REALLY QUIT?"), _("YES"),
-            [this] {
-                close(true);
-                Utils::Platform::quitES();
-            },
-            _("NO"), nullptr));
-    }
-    else {
-        auto s = new GuiSettings(_("QUIT"));
+    auto s = new GuiSettings(_("QUIT"));
 
-        Window* window {mWindow};
+    Window* window {mWindow};
 
-        ComponentListRow row;
+    ComponentListRow row;
+    const ProfileRbac::State rbac {ProfileRbac::current()};
 
-        row.makeAcceptInputHandler([window, this] {
+    const bool showLogout {
+        ProfileRbac::canLogout(rbac) && ProfileMode::isMode() &&
+        ProfileSwitchUi::isLogoutVisible(ProfileSwitch::isEnabled(), ProfileSwitch::isChooser(),
+                                         ProfileMode::isResolved())};
+
+    if (showLogout) {
+        row.makeAcceptInputHandler([window] {
+            if (!ProfileRbac::canLogout(ProfileRbac::current())) {
+                LOG(LogWarning) << "LOGOUT is not available in this session";
+                return;
+            }
             window->pushGui(new GuiMsgBox(
-                _("REALLY QUIT?"), _("YES"),
-                [this] {
-                    close(true);
-                    Utils::Platform::quitES();
+                _("REALLY LOGOUT?"), _("YES"),
+                [window] {
+                    // The logout refuses while a dialog is open, and deleting the dialog and
+                    // the menus inside the input callback would invalidate the stack. Defer
+                    // the unwind to the next frame, then request the logout.
+                    window->defer([window] {
+                        while (window->peekGui() != ViewController::getInstance())
+                            delete window->peekGui();
+                        std::string error;
+                        if (!ProfileSwitch::requestLogout(error))
+                            window->pushGui(
+                                new GuiMsgBox(ProfileSwitchUi::failureText(error)));
+                    });
                 },
                 _("NO"), nullptr));
         });
-        auto quitText = std::make_shared<TextComponent>(
-            _("QUIT ES-DE"), Font::get(FONT_SIZE_MEDIUM), mMenuColorPrimary);
-        quitText->setSelectable(true);
-        row.addElement(quitText, true);
+        auto logoutText = std::make_shared<TextComponent>(
+            _("LOGOUT"), Font::get(FONT_SIZE_MEDIUM), mMenuColorPrimary);
+        logoutText->setSelectable(true);
+        row.addElement(logoutText, true);
         s->addRow(row);
-
         row.elements.clear();
+    }
+
+    // The reboot, power-off and suspend entries need both the appliance setting and a
+    // user/admin session; kiosk and Guest never get them. LOGOUT is not a power action and is
+    // never controlled by this setting.
+    if (Settings::getInstance()->getBool("ShowQuitMenu") && ProfileRbac::canPowerAction(rbac)) {
         row.makeAcceptInputHandler([window] {
+            if (!ProfileRbac::canPowerAction(ProfileRbac::current())) {
+                LOG(LogWarning) << "Power actions are not available in this session";
+                return;
+            }
             window->pushGui(new GuiMsgBox(
                 _("REALLY REBOOT?"), _("YES"),
                 [] {
+                    // Re-check at the confirmation boundary: the dialog may outlive
+                    // a session change (for example entering kiosk).
+                    if (!ProfileRbac::canPowerAction(ProfileRbac::current())) {
+                        LOG(LogWarning) << "Power actions are not available in this session";
+                        return;
+                    }
                     if (Utils::Platform::quitES(Utils::Platform::QuitMode::REBOOT) != 0) {
                         LOG(LogWarning) << "Couldn't reboot system";
                     }
@@ -2720,9 +2554,17 @@ void GuiMenu::openQuitMenu()
 
         row.elements.clear();
         row.makeAcceptInputHandler([window] {
+            if (!ProfileRbac::canPowerAction(ProfileRbac::current())) {
+                LOG(LogWarning) << "Power actions are not available in this session";
+                return;
+            }
             window->pushGui(new GuiMsgBox(
                 _("REALLY POWER OFF?"), _("YES"),
                 [] {
+                    if (!ProfileRbac::canPowerAction(ProfileRbac::current())) {
+                        LOG(LogWarning) << "Power actions are not available in this session";
+                        return;
+                    }
                     if (Utils::Platform::quitES(Utils::Platform::QuitMode::POWEROFF) != 0) {
                         LOG(LogWarning) << "Couldn't power off system";
                     }
@@ -2738,9 +2580,17 @@ void GuiMenu::openQuitMenu()
 #if !defined(__HAIKU__)
         row.elements.clear();
         row.makeAcceptInputHandler([window, this] {
+            if (!ProfileRbac::canPowerAction(ProfileRbac::current())) {
+                LOG(LogWarning) << "Power actions are not available in this session";
+                return;
+            }
             window->pushGui(new GuiMsgBox(
                 _("REALLY SUSPEND?"), _("YES"),
                 [this] {
+                    if (!ProfileRbac::canPowerAction(ProfileRbac::current())) {
+                        LOG(LogWarning) << "Power actions are not available in this session";
+                        return;
+                    }
                     LOG(LogInfo) << "Suspending system";
                     Scripting::fireEvent("suspend");
                     if (Utils::Platform::runSuspendCommand() != 0) {
@@ -2758,38 +2608,16 @@ void GuiMenu::openQuitMenu()
         row.addElement(suspendText, true);
         s->addRow(row);
 #endif
-
-        s->setSize(mSize);
-        mWindow->pushGui(s);
     }
+
+    s->setSize(mSize);
+    s->centerMenu(460.0f);
+    mWindow->pushGui(s);
 }
 
 void GuiMenu::addVersionInfo()
 {
-    mVersion.setFont(Font::get(FONT_SIZE_SMALL));
-    mVersion.setAutoCalcExtent(glm::ivec2 {0, 0});
-    mVersion.setColor(mMenuColorTertiary);
-
-    const std::string applicationName {"ES-DE"};
-
-#if defined(IS_PRERELEASE)
-#if defined(__ANDROID__)
-    mVersion.setText(applicationName + "  " + Utils::String::toUpper(PROGRAM_VERSION_STRING) + "-" +
-                     std::to_string(ANDROID_VERSION_CODE) + " (Built " + __DATE__ + ")");
-#else
-    mVersion.setText(applicationName + "  " + Utils::String::toUpper(PROGRAM_VERSION_STRING) +
-                     " (Built " + __DATE__ + ")");
-#endif
-#else
-#if defined(__ANDROID__)
-    mVersion.setText(applicationName + "  " + Utils::String::toUpper(PROGRAM_VERSION_STRING) + "-" +
-                     std::to_string(ANDROID_VERSION_CODE));
-#else
-    mVersion.setText(applicationName + "  " + Utils::String::toUpper(PROGRAM_VERSION_STRING));
-#endif
-#endif
-
-    mVersion.setHorizontalAlignment(ALIGN_CENTER);
+    MainMenuFooter::apply(mVersion, mMenuColorTertiary);
     addChild(&mVersion);
 }
 
@@ -2844,7 +2672,8 @@ void GuiMenu::openScreenLaunchOptions()
     // Launch games on the other screen.
     auto launchOnOtherScreen = std::make_shared<SwitchComponent>();
     launchOnOtherScreen->setState(Settings::getInstance()->getBool("LaunchOnOtherScreen"));
-    s->addWithLabel(_("ENABLE LAUNCH ON OTHER SCREEN"), launchOnOtherScreen);
+    s->addWithLabel(_("ENABLE LAUNCH ON OTHER SCREEN"), launchOnOtherScreen, "LaunchOnOtherScreen");
+    s->lockPolicyRow("LaunchOnOtherScreen", launchOnOtherScreen.get());
     s->addSaveFunc([launchOnOtherScreen, s] {
         if (launchOnOtherScreen->getState() !=
             Settings::getInstance()->getBool("LaunchOnOtherScreen")) {

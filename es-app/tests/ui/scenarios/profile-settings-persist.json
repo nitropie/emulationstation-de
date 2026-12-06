@@ -1,0 +1,22 @@
+{
+  "runs": 2,
+  "profile": {
+    "fixture": "profiled",
+    "id": "bbb35f7a-a579-4721-8510-2f777c27225a",
+    "metadata": "profile.json",
+    "settingsSeed": {
+      "ThemeColorScheme": {"type": "string", "value": "dark"},
+      "ThemeFontSize": {"type": "string", "value": "medium"},
+      "ThemeVariant": {"type": "string", "value": "textlistWithVideos"}
+    }
+  },
+  "launch": [
+    "profile-settings-persist.txt"
+  ],
+  "database": [
+    {
+      "path": "profile/profile.db",
+      "golden": "dump-settings-persist.json"
+    }
+  ]
+}

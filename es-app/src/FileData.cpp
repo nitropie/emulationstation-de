@@ -27,6 +27,9 @@
 #include "views/GamelistView.h"
 #include "views/ViewController.h"
 
+#include "profiles/ProfileMode.h"
+#include "profiles/SessionAction.h"
+
 #include "rapidjson/document.h"
 
 #include <fstream>
@@ -939,6 +942,18 @@ std::string FileData::getDefaultLaunchPresetLabel()
 
 void FileData::launchGame(const std::string& selectedLabel)
 {
+    // The emulator must not inherit the session nonce or the daemon socket:
+    // either would let it speak for the live child. The values are cached
+    // first, so a later live mutation in this process still works.
+    SessionAction::scrubForEmulators();
+
+    // A launch is a save boundary for the profile settings. A failed commit is logged and never
+    // blocks the launch: the game is the user's intent, the setting change is not.
+    if (ProfileMode::isMode() && Settings::getInstance()->hasUnsavedChanges()) {
+        if (!Settings::getInstance()->saveFile())
+            LOG(LogWarning) << "FileData::launchGame(): could not save the profile settings";
+    }
+
     Window* window {Window::getInstance()};
 
     LOG(LogInfo) << "Launching game \"" << this->metadata.get("name") << "\" from system \""

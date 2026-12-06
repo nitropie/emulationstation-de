@@ -1,0 +1,23 @@
+wait-text "First fixture game." 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+wait-text "THEME FONT SIZE" 200
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-text "MEDIUM" 120
+wait-frames 5
+capture pattern-b-inherited-restart
+key backspace down
+key backspace up
+quit

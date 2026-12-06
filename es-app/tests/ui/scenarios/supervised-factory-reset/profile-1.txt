@@ -1,0 +1,4 @@
+wait-text "welcome focus=0" 300
+assert-text "Welcome"
+capture factory-onboarding
+quit

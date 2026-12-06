@@ -1,0 +1,141 @@
+# The ten gamepad buttons map to 0-9 in order (L1, Up, Down, Left, Right, A, B,
+# X, Y, R1), L2 deletes, SELECT steps back or cancels and START submits. The
+# card draws rings, so the entry state is asserted through the driver instead of
+# a text mask, and the card geometry must not change between states.
+wait-text "Super Nintendo Entertainment System" 600
+passcode-set 0123456789
+wait-text "SET PASSCODE" 120
+wait-frames 30
+assert-text "passcode-state=set phase=enter count=0 status=none card=380,224 520x228"
+assert-text "STEP 1 OF 2"
+assert-absent "0123456789"
+capture passcode-set-empty
+
+# Three digits: L1, Up, Down.
+controller leftshoulder down
+controller leftshoulder up
+controller up down
+controller up up
+controller down down
+controller down up
+wait-frames 10
+assert-text "passcode-state=set phase=enter count=3 status=none card=380,224 520x228"
+capture passcode-set-step1
+
+# Fill the entry to ten digits through the remaining buttons.
+controller left down
+controller left up
+controller right down
+controller right up
+controller a down
+controller a up
+controller b down
+controller b up
+controller x down
+controller x up
+controller y down
+controller y up
+controller rightshoulder down
+controller rightshoulder up
+wait-frames 10
+assert-text "count=10"
+assert-absent "0123456789"
+
+# L2 deletes the last digit; R1 appends it again.
+controller lefttrigger down
+controller lefttrigger up
+wait-frames 10
+assert-text "count=9"
+controller rightshoulder down
+controller rightshoulder up
+wait-frames 10
+assert-text "count=10"
+
+# START submits the first entry and asks for the confirmation.
+controller start down
+controller start up
+wait-text "CONFIRM PASSCODE" 120
+assert-text "passcode-state=set phase=confirm count=0 status=none card=380,224 520x228"
+assert-text "STEP 2 OF 2"
+
+# SELECT on the confirmation steps back to SET PASSCODE with the entry cleared.
+controller back down
+controller back up
+wait-frames 10
+assert-text "passcode-state=set phase=enter count=0 status=none card=380,224 520x228"
+assert-text "STEP 1 OF 2"
+
+# Re-enter the ten digits and confirm them with a mismatch.
+controller leftshoulder down
+controller leftshoulder up
+controller up down
+controller up up
+controller down down
+controller down up
+controller left down
+controller left up
+controller right down
+controller right up
+controller a down
+controller a up
+controller b down
+controller b up
+controller x down
+controller x up
+controller y down
+controller y up
+controller rightshoulder down
+controller rightshoulder up
+wait-frames 10
+controller start down
+controller start up
+wait-text "CONFIRM PASSCODE" 120
+key 1 down
+key 1 up
+key 2 down
+key 2 up
+key 3 down
+key 3 up
+key 4 down
+key 4 up
+key 5 down
+key 5 up
+key 6 down
+key 6 up
+wait-frames 10
+controller start down
+controller start up
+wait-frames 20
+assert-text "passcode-state=set phase=confirm count=0 status=mismatch card=380,224 520x228"
+capture passcode-confirm-error
+
+# The red state is the only cue: no status sentence and the same geometry.
+assert-absent "PASSCODES DO NOT MATCH"
+
+# Retry with the matching confirmation and submit.
+controller leftshoulder down
+controller leftshoulder up
+controller up down
+controller up up
+controller down down
+controller down up
+controller left down
+controller left up
+controller right down
+controller right up
+controller a down
+controller a up
+controller b down
+controller b up
+controller x down
+controller x up
+controller y down
+controller y up
+controller rightshoulder down
+controller rightshoulder up
+wait-frames 10
+controller start down
+controller start up
+wait-text "passcode-result=saved" 180
+assert-absent "SET PASSCODE"
+quit

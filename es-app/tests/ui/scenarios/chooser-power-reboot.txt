@@ -1,0 +1,23 @@
+# START opens the system menu; REBOOT SYSTEM asks and then asks the platform to reboot.
+wait-text "chooser focus=0" 300
+key escape down
+key escape up
+wait-text "SYSTEM MENU" 120
+assert-text "REBOOT SYSTEM"
+assert-absent "SHUTDOWN SYSTEM"
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-frames 30
+capture power-reboot-focused
+key return down
+key return up
+wait-text "REALLY REBOOT?" 300
+wait-frames 30
+capture power-reboot-confirm
+key return down
+key return up
+expect-exit

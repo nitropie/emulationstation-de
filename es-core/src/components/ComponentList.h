@@ -71,6 +71,12 @@ public:
     };
 
     void addRow(const ComponentListRow& row, bool setCursorHere = false);
+    // Removes every row and its element children; used when a screen rebuilds its
+    // rows in place after a committed change.
+    void clearRows();
+    // Re-runs the cursor bookkeeping after a rebuild, so focus and help prompts
+    // follow the first new row.
+    void refreshCursor();
 
     void textInput(const std::string& text, const bool pasting = false) override;
     bool input(InputConfig* config, Input input) override;

@@ -19,10 +19,12 @@
 class GuiSettings : public GuiComponent
 {
 public:
-    GuiSettings(std::string title);
+    // Main menus pass false: they use the same chrome as GuiMenu and close on B.
+    GuiSettings(std::string title, bool addBackButton = true);
     virtual ~GuiSettings();
 
     void save();
+    void centerMenu(float referenceWidth);
     void addRow(const ComponentListRow& row, bool setCursorHere = false)
     {
         mMenu.addRow(row, setCursorHere);
@@ -31,12 +33,50 @@ public:
     {
         mMenu.addWithLabel(label, comp);
     }
+    // A row whose setting key is tracked for the Y scope dialog.
+    void addWithLabel(const std::string& label,
+                      const std::shared_ptr<GuiComponent>& comp,
+                      const std::string& key,
+                      bool setCursorHere = false);
+    void addManagedRow(const ComponentListRow& row,
+                       const std::string& key,
+                       bool setCursorHere = false);
+    // The rendered state of one settings row under the profile policy. locked means the key is
+    // owned by the appliance: the control is disabled and faded, its label fades with it, and an
+    // editable text row never opens an editor. Pure so the decisions are unit-testable.
+    struct PolicyLockState {
+        bool locked {false};
+        bool enabled {true};
+        float opacity {1.0f};
+        bool editSuppressed {false};
+    };
+    static PolicyLockState policyLockState(const std::string& key);
+    // Applies the state above to one row. The label is taken from the control's previous sibling
+    // (the addWithLabel layout) unless the caller passes it, which edit rows do. Returns true when
+    // the row is policy-locked.
+    static bool lockPolicyRow(const std::string& key,
+                              GuiComponent* control,
+                              GuiComponent* label = nullptr,
+                              GuiComponent* bracket = nullptr);
+
     void addEditableTextComponent(const std::string label,
                                   std::shared_ptr<GuiComponent> ed,
                                   std::string value,
                                   std::string defaultValue = "",
-                                  bool isPassword = false);
+                                  bool isPassword = false,
+                                  const std::string& policyKey = "");
     void addSaveFunc(const std::function<void()>& func) { mSaveFuncs.push_back(func); }
+
+    // A configuration-history screen restored the settings tree that this menu's widgets were
+    // built from. Their editors and save functions describe the pre-restore state, so they must
+    // not run on close and write that state back over the restored one. Dropping them is the
+    // minimal existing-mechanics fix: the menu still closes normally, and reopening it rebuilds
+    // every row from the restored Settings.
+    void discardPendingSaves()
+    {
+        mSaveFuncs.clear();
+        mNeedsSaving = false;
+    }
 
     MenuComponent& getMenu() { return mMenu; }
     glm::vec2 getMenuSize() { return mMenu.getSize(); }
@@ -68,11 +108,17 @@ public:
 
     bool input(InputConfig* config, Input input) override;
     std::vector<HelpPrompt> getHelpPrompts() override;
+    void openSettingScope(const std::string& key, const std::shared_ptr<GuiComponent>& control);
+    void refreshManagedPolicy(const std::string& key);
 
 private:
     Renderer* mRenderer;
     MenuComponent mMenu;
     std::vector<std::function<void()>> mSaveFuncs;
+    std::map<int, std::string> mRowKeys;
+    std::map<int, std::shared_ptr<GuiComponent>> mRowControls;
+    std::map<int, std::shared_ptr<GuiComponent>> mRowLabels;
+    std::map<int, std::string> mRowBaseLabels;
     std::function<void()> mCloseMenuFunction;
     SystemData* mGoToSystem;
 

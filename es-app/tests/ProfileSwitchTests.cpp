@@ -13,7 +13,10 @@
 
 #include "Settings.h"
 #include "profiles/ProfileMode.h"
+#include "profiles/ProfileRbac.h"
 #include "profiles/ProfileSession.h"
+
+#include "ProfileDatabaseTestSupport.h"
 #include "profiles/ProfileSwitch.h"
 #include "utils/PlatformUtil.h"
 
@@ -73,7 +76,8 @@ namespace
         for (const char* name : {"NITROPIE_SESSION_MODE", "NITROPIE_SESSION_NONCE",
                                  "NITROPIE_READY_FD", "NITROPIE_SESSION_ROOT",
                                  "NITROPIE_SWITCH_REQUEST", "NITROPIE_SESSION_NOTICE",
-                                 "NITROPIE_PROFILE_CATALOG", "NITROPIE_PROFILE_ID"})
+                                 "NITROPIE_PROFILE_CATALOG", "NITROPIE_PROFILE_ID",
+                                 "NITROPIE_PROFILE_SETTINGS"})
             clearEnv(name);
         ProfileSwitch::resetForTesting();
         ProfileMode::initialize();
@@ -201,12 +205,12 @@ namespace
             const fs::path avatars {root / "avatars.json"};
             const fs::path homeA {root / "a/home"};
             const fs::path homeB {root / "b/home"};
-            writeFile(metadataA, "{\"schema\":\"nitropie.profile\",\"version\":1,\"id\":\"" +
-                                     std::string {sProfileA} +
-                                     "\",\"displayName\":\"A\",\"avatar\":\"dog\"}\n");
-            writeFile(metadataB, "{\"schema\":\"nitropie.profile\",\"version\":1,\"id\":\"" +
-                                     std::string {sProfileB} +
-                                     "\",\"displayName\":\"B\",\"avatar\":\"dog\"}\n");
+            fs::create_directories(root / "a");
+            fs::create_directories(root / "b");
+            EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(root / "a/profile.db",
+                                                                   sProfileA, "A", "dog"));
+            EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(root / "b/profile.db",
+                                                                   sProfileB, "B", "dog"));
             writeFile(avatars,
                       "{\"version\":1,\"default\":\"dog\",\"avatars\":[{\"id\":\"dog\","
                       "\"file\":\"dog.png\",\"label\":\"Dog\"}]}\n");
@@ -267,9 +271,8 @@ namespace
             const fs::path catalog {root / "catalog.json"};
             const fs::path home {root / "home"};
 
-            writeFile(metadata, "{\"schema\":\"nitropie.profile\",\"version\":1,\"id\":\"" +
-                                    std::string {sProfileA} +
-                                    "\",\"displayName\":\"Tester\",\"avatar\":\"dog\"}\n");
+            EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(root / "profile.db", sProfileA,
+                                                                   "Tester", "dog"));
             writeFile(avatars,
                       "{\"version\":1,\"default\":\"dog\",\"avatars\":[{\"id\":\"dog\","
                       "\"file\":\"dog.png\",\"label\":\"Dog\"}]}\n");
@@ -295,13 +298,21 @@ namespace
                           "\",\"xdgStateHome\":\"" + (root / "bhome/.local/state").string() +
                           "\",\"xdgCacheHome\":\"" + (root / "bhome/.cache").string() +
                           "\"}]}\n");
-            writeFile(root / "b.json", "{\"schema\":\"nitropie.profile\",\"version\":1,"
-                                       "\"id\":\"" +
-                                           std::string {sProfileB} +
-                                           "\",\"displayName\":\"B\",\"avatar\":\"dog\"}\n");
+            EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(root / "b.db", sProfileB, "B",
+                                                                   "dog"));
 
+            const fs::path settingsBundle {root / "profile-settings.json"};
+            writeFile(settingsBundle,
+                      "{\"schema\":\"nitropie.profile-settings\",\"version\":1,"
+                      "\"policy\":[],\"profiles\":[{\"id\":\"" + std::string {sProfileA} +
+                          "\",\"settingsSeed\":[],\"metadataSeed\":{\"displayName\":"
+                          "\"Tester\",\"avatar\":\"dog\"}},{\"id\":\"" +
+                          std::string {sProfileB} +
+                          "\",\"settingsSeed\":[],\"metadataSeed\":{\"displayName\":"
+                          "\"B\",\"avatar\":\"dog\"}}]}\n");
             setEnv("NITROPIE_PROFILE_CATALOG", catalog.string());
             setEnv("NITROPIE_PROFILE_ID", sProfileA);
+            setEnv("NITROPIE_PROFILE_SETTINGS", settingsBundle.string());
             ProfileMode::initialize();
         }
     };
@@ -315,7 +326,7 @@ TEST_CASE(switchIsDisabledWithoutTheEnvironment)
     EXPECT(!ProfileSwitch::disabledReason().empty());
 
     std::string error;
-    EXPECT(!ProfileSwitch::requestSwitch(sProfileB, error));
+    EXPECT(!ProfileSwitch::requestLogout(error));
     EXPECT(!error.empty());
     EXPECT(!ProfileSwitch::hasRequest());
 }
@@ -540,7 +551,7 @@ TEST_CASE(switchSettingsFlushReportsFailure)
                     fs::perm_options::replace, ec);
 }
 
-TEST_CASE(switchProfileRequestRefusesNonIdleAndUnknownTargets)
+TEST_CASE(logoutRequestRefusesNonIdleSessions)
 {
     ProfileFixture fixture {"refusals"};
     fixture.enter();
@@ -556,26 +567,120 @@ TEST_CASE(switchProfileRequestRefusesNonIdleAndUnknownTargets)
 
     EXPECT(ProfileSwitch::isEnabled());
 
+    // A registered blocker refuses the logout.
     std::string error;
-    // Not a canonical UUIDv4.
-    EXPECT(!ProfileSwitch::requestSwitch("not-a-uuid", error));
-    // Uppercase letters are not canonical.
-    EXPECT(!ProfileSwitch::requestSwitch("ABCDEF01-2345-4678-9ABC-DEF012345678", error));
-    // Unknown target.
-    EXPECT(!ProfileSwitch::requestSwitch("33333333-3333-4333-8333-333333333333", error));
-    // Target equals the active profile.
-    EXPECT(!ProfileSwitch::requestSwitch(sProfileA, error));
-    EXPECT(error.find("already the active profile") != std::string::npos);
-    // A registered blocker refuses the switch.
     ProfileSwitch::registerBlocker("test-blocker", []() { return true; });
-    EXPECT(!ProfileSwitch::requestSwitch(sProfileB, error));
+    EXPECT(!ProfileSwitch::requestLogout(error));
     EXPECT(error.find("test-blocker") != std::string::npos);
     EXPECT(!ProfileSwitch::hasRequest());
 
     clearSwitchEnvironment();
 }
 
-TEST_CASE(switchRequestRefusesAFailedFlushGroup)
+TEST_CASE(logoutRequestRefusesChooserMode)
+{
+    ChooserFixture fixture {"logout-chooser"};
+    fixture.enter();
+
+    std::string error;
+    EXPECT(!ProfileSwitch::requestLogout(error));
+    EXPECT(error.find("chooser mode") != std::string::npos);
+    EXPECT(!ProfileSwitch::hasRequest());
+
+    clearSwitchEnvironment();
+}
+
+TEST_CASE(logoutRequestWritesForTheLastDeclaredProfile)
+{
+    ProfileFixture fixture {"single-profile"};
+    fixture.enter();
+
+    // Rewrite the catalog with only the active profile: there is no chooser to return to.
+    const fs::path appdata {TestEnvironment::appDataDirectory()};
+    const fs::path home {fixture.root / "home"};
+    writeFile(fixture.root / "catalog.json",
+              "{\"version\":1,\"default\":\"" + std::string {sProfileA} +
+                  "\",\"libraryRoot\":\"" + appdata.string() +
+                  "\",\"avatarManifest\":\"" + (fixture.root / "avatars.json").string() +
+                  "\",\"profiles\":[{\"id\":\"" + std::string {sProfileA} +
+                  "\",\"metadata\":\"" + (fixture.root / "profile.json").string() +
+                  "\",\"home\":\"" + home.string() +
+                  "\",\"appdata\":\"" + appdata.string() + "\",\"saves\":\"" +
+                  home.string() + "/saves\",\"xdgConfigHome\":\"" + home.string() +
+                  "/.config\",\"xdgDataHome\":\"" + home.string() +
+                  "/.local/share\",\"xdgStateHome\":\"" + home.string() +
+                  "/.local/state\",\"xdgCacheHome\":\"" + home.string() +
+                  "/.cache\"}]}\n");
+    ProfileMode::initialize();
+
+    setEnv("NITROPIE_SESSION_MODE", "profile");
+    setEnv("NITROPIE_SESSION_NONCE", sNonce);
+    setEnv("NITROPIE_SESSION_ROOT", fixture.root.string());
+    setEnv("NITROPIE_SWITCH_REQUEST", (fixture.root / "switch-request.json").string());
+    Pipe pipe;
+    setEnv("NITROPIE_READY_FD", std::to_string(pipe.writeFd));
+    ProfileSwitch::resetForTesting();
+    ProfileSwitch::initialize();
+
+    ProfileSwitch::setRequestIdForTesting(sRequestId);
+    int quits {0};
+    ProfileSwitch::setQuitHandlerForTesting([&quits]() { ++quits; });
+
+    std::string error;
+    EXPECT(ProfileSwitch::requestLogout(error));
+    EXPECT(error.empty());
+    EXPECT(quits == 1);
+    EXPECT(ProfileSwitch::hasRequest());
+    const std::string request {readFile(fixture.root / "switch-request.json")};
+    EXPECT(request.find("\"sourceProfileId\":\"" + std::string {sProfileA} + "\"") !=
+           std::string::npos);
+    EXPECT(request.find("\"action\":\"logout\"") != std::string::npos);
+    EXPECT(request.find("\"schema\":\"nitropie.session-request\"") != std::string::npos);
+
+    clearSwitchEnvironment();
+}
+
+TEST_CASE(logoutRequestRefusesKioskDispatchWithoutWriting)
+{
+    ProfileFixture fixture {"kiosk-dispatch"};
+    fixture.enter();
+
+    const fs::path request {fixture.root / "switch-request.json"};
+    setEnv("NITROPIE_SESSION_MODE", "profile");
+    setEnv("NITROPIE_SESSION_NONCE", sNonce);
+    setEnv("NITROPIE_SESSION_ROOT", fixture.root.string());
+    setEnv("NITROPIE_SWITCH_REQUEST", request.string());
+    Pipe pipe;
+    setEnv("NITROPIE_READY_FD", std::to_string(pipe.writeFd));
+    ProfileSwitch::resetForTesting();
+    ProfileSwitch::initialize();
+    ProfileSwitch::setRequestIdForTesting(sRequestId);
+
+    int quits {0};
+    ProfileSwitch::setQuitHandlerForTesting([&quits]() { ++quits; });
+
+    ProfileRbac::resetForTest();
+    EXPECT(ProfileRbac::enterKiosk());
+    std::string error;
+    EXPECT(!ProfileSwitch::requestLogout(error));
+    EXPECT(error.find("not available") != std::string::npos);
+    EXPECT(quits == 0);
+    EXPECT(!ProfileSwitch::hasRequest());
+    EXPECT(!fs::exists(request));
+
+    // Leaving kiosk restores the same session's ability to log out.
+    ProfileRbac::exitKiosk();
+    error.clear();
+    EXPECT(ProfileSwitch::requestLogout(error));
+    EXPECT(error.empty());
+    EXPECT(quits == 1);
+    EXPECT(ProfileSwitch::hasRequest());
+
+    ProfileRbac::resetForTest();
+    clearSwitchEnvironment();
+}
+
+TEST_CASE(logoutRequestRefusesAFailedFlushGroup)
 {
     ProfileFixture fixture {"flush-failure"};
     fixture.enter();
@@ -602,7 +707,7 @@ TEST_CASE(switchRequestRefusesAFailedFlushGroup)
     ProfileSwitch::setQuitHandlerForTesting([&quits]() { ++quits; });
 
     std::string error;
-    EXPECT(!ProfileSwitch::requestSwitch(sProfileB, error));
+    EXPECT(!ProfileSwitch::requestLogout(error));
     EXPECT(error.find("flush failed") != std::string::npos);
     EXPECT(quits == 0);
     EXPECT(!ProfileSwitch::hasRequest());
@@ -610,7 +715,7 @@ TEST_CASE(switchRequestRefusesAFailedFlushGroup)
     clearSwitchEnvironment();
 }
 
-TEST_CASE(switchProfileRequestWritesTheFlushReport)
+TEST_CASE(logoutRequestWritesTheActionAfterASuccessfulFlush)
 {
     ProfileFixture fixture {"success"};
     fixture.enter();
@@ -630,19 +735,18 @@ TEST_CASE(switchProfileRequestWritesTheFlushReport)
     ProfileSwitch::setQuitHandlerForTesting([&quits]() { ++quits; });
 
     std::string error;
-    EXPECT(ProfileSwitch::requestSwitch(sProfileB, error));
+    EXPECT(ProfileSwitch::requestLogout(error));
     EXPECT(error.empty());
     EXPECT(quits == 1);
 
-    const std::string expected {"{\"flush\":{\"collections\":\"nothingToDo\","
-                                "\"metadata\":\"nothingToDo\",\"overlays\":\"ok\","
-                                "\"settings\":\"ok\"},\"idle\":true,\"requestId\":\"" +
+    // The flush is still enforced before the request is written, but the wire
+    // form is the session action the supervisor consumes.
+    const std::string expected {"{\"action\":\"logout\",\"requestId\":\"" +
                                 std::string {sRequestId} +
-                                "\",\"schema\":\"nitropie.profile-switch-request\","
+                                "\",\"schema\":\"nitropie.session-request\","
                                 "\"sessionNonce\":\"" +
                                 std::string {sNonce} + "\",\"sourceProfileId\":\"" +
-                                std::string {sProfileA} + "\",\"targetProfileId\":\"" +
-                                std::string {sProfileB} + "\",\"version\":1}\n"};
+                                std::string {sProfileA} + "\",\"version\":1}\n"};
     EXPECT(readFile(request) == expected);
 
     clearSwitchEnvironment();

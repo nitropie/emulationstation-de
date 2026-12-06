@@ -1,0 +1,19 @@
+{
+  "runs": 2,
+  "profile": {
+    "fixture": "profileempty",
+    "id": "bbb35f7a-a579-4721-8510-2f777c27225a",
+    "metadata": "profile.json",
+    "role": "admin"
+  },
+  "launch": [
+    "security-incomplete-reply.txt"
+  ],
+  "exitStatus": 0,
+  "daemonRequest": {
+    "golden": "session-request-set-passcode-rpc.golden.json"
+  },
+  "switch": {
+    "singleProfile": true
+  }
+}

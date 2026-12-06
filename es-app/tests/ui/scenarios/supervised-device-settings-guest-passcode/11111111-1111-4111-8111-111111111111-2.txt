@@ -1,0 +1,36 @@
+wait-text "First fixture game." 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+wait-text "LOGOUT" 300
+key return down
+key return up
+wait-text "REALLY LOGOUT?" 300
+capture admin-logout
+key return down
+key return up
+expect-exit

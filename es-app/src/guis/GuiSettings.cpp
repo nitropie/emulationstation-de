@@ -9,6 +9,7 @@
 //
 
 #include "guis/GuiSettings.h"
+#include "guis/GuiMsgBox.h"
 
 #include "CollectionSystemsManager.h"
 #include "FileFilterIndex.h"
@@ -18,12 +19,42 @@
 #include "Window.h"
 #include "components/HelpComponent.h"
 #include "guis/GuiTextEditKeyboardPopup.h"
+#include "guis/GuiSettingScopeDialog.h"
 #include "guis/GuiTextEditPopup.h"
+#include "profiles/ProfileMode.h"
+#include "profiles/ProfileRbac.h"
+#include "profiles/ProfileSettingsStore.h"
 #include "views/GamelistView.h"
 
 #include <SDL2/SDL.h>
 
-GuiSettings::GuiSettings(std::string title)
+namespace
+{
+    class InheritedValueLabel : public TextComponent
+    {
+    public:
+        InheritedValueLabel(std::string key, unsigned int color)
+            : TextComponent {_("default") + std::string {"  "}, Font::get(FONT_SIZE_SMALL), color}
+            , mKey {std::move(key)}
+        {
+            setSelectable(false);
+        }
+
+        void render(const glm::mat4& parentTrans) override
+        {
+            const auto* store = ProfileMode::settingsStore();
+            if (!Settings::getInstance()->isPolicyKey(mKey) && store != nullptr &&
+                store->isInherited(mKey)) {
+                TextComponent::render(parentTrans);
+            }
+        }
+
+    private:
+        std::string mKey;
+    };
+}
+
+GuiSettings::GuiSettings(std::string title, const bool addBackButton)
     : mRenderer {Renderer::getInstance()}
     , mMenu {title}
     , mGoToSystem {nullptr}
@@ -42,10 +73,21 @@ GuiSettings::GuiSettings(std::string title)
     , mInvalidateCachedBackground {false}
 {
     addChild(&mMenu);
-    mMenu.addButton(_("BACK"), _("back"), [this] { delete this; });
+    if (addBackButton)
+        mMenu.addButton(_("BACK"), _("back"), [this] { delete this; });
 
     setSize(Renderer::getScreenWidth(), Renderer::getScreenHeight());
     mMenu.setPosition((mSize.x - mMenu.getSize().x) / 2.0f, Renderer::getScreenHeight() * 0.13f);
+}
+
+void GuiSettings::centerMenu(const float referenceWidth)
+{
+    glm::vec2 menuSize {mMenu.getSize()};
+    menuSize.x = Renderer::getScreenWidth() * (referenceWidth / 1280.0f);
+    mMenu.setSize(menuSize);
+    // Center in the content area above the bottom help bar.
+    mMenu.setPosition((Renderer::getScreenWidth() - menuSize.x) / 2.0f,
+                      (Renderer::getScreenHeight() * 0.94f - menuSize.y) / 2.0f);
 }
 
 GuiSettings::~GuiSettings()
@@ -59,8 +101,12 @@ void GuiSettings::save()
     if (!mSaveFuncs.size())
         return;
 
+    // A policy value is read-only for the whole save pass: even a lambda that writes
+    // unconditionally cannot change it or mark the settings dirty.
+    Settings::getInstance()->beginPolicyWriteGuard();
     for (auto it = mSaveFuncs.cbegin(); it != mSaveFuncs.cend(); ++it)
         (*it)();
+    Settings::getInstance()->endPolicyWriteGuard();
 
     if (mNeedsSaving)
         Settings::getInstance()->saveFile();
@@ -203,14 +249,127 @@ void GuiSettings::save()
     }
 }
 
+GuiSettings::PolicyLockState GuiSettings::policyLockState(const std::string& key)
+{
+    PolicyLockState state;
+    state.locked = Settings::getInstance()->isPolicyKey(key);
+    state.enabled = !state.locked;
+    state.opacity = state.locked ? DISABLED_OPACITY : 1.0f;
+    state.editSuppressed = state.locked;
+    return state;
+}
+
+bool GuiSettings::lockPolicyRow(const std::string& key,
+                                GuiComponent* control,
+                                GuiComponent* label,
+                                GuiComponent* bracket)
+{
+    const PolicyLockState state {policyLockState(key)};
+    if (!state.locked)
+        return false;
+
+    if (control != nullptr) {
+        control->setPolicyLocked(state.locked);
+        control->setEnabled(state.enabled);
+        control->setOpacity(state.opacity);
+    }
+    GuiComponent* rowLabel {label};
+    if (rowLabel == nullptr && control != nullptr && control->getParent() != nullptr &&
+        control->getChildIndex() > 0) {
+        rowLabel = control->getParent()->getChild(control->getChildIndex() - 1);
+    }
+    if (rowLabel != nullptr)
+        rowLabel->setOpacity(state.opacity);
+    if (bracket != nullptr)
+        bracket->setOpacity(state.opacity);
+    return true;
+}
+
+void GuiSettings::addManagedRow(const ComponentListRow& row,
+                                const std::string& key,
+                                bool setCursorHere)
+{
+    const int index {getMenu().getList()->size()};
+    mRowKeys[index] = key;
+    if (row.elements.empty()) {
+        addRow(row, setCursorHere);
+        return;
+    }
+
+    mRowControls[index] = row.elements.back().component;
+    mRowLabels[index] = row.elements.front().component;
+    if (auto labelText = std::dynamic_pointer_cast<TextComponent>(row.elements.front().component))
+        mRowBaseLabels[index] = labelText->getValue();
+    ComponentListRow decorated {row};
+    decorated.elements.insert(decorated.elements.end() - 1,
+                              ComponentListElement(
+                                  std::make_shared<InheritedValueLabel>(key, mMenuColorSecondary),
+                                  false, true));
+    addRow(decorated, setCursorHere);
+    refreshManagedPolicy(key);
+}
+
+void GuiSettings::refreshManagedPolicy(const std::string& key)
+{
+    const PolicyLockState state {policyLockState(key)};
+    const auto* store {ProfileMode::settingsStore()};
+    const bool adminPolicy {state.locked && store != nullptr && store->isAdminPolicy(key)};
+    for (const auto& entry : mRowKeys) {
+        if (entry.second != key)
+            continue;
+        if (const auto control = mRowControls.find(entry.first); control != mRowControls.end()) {
+            control->second->setPolicyLocked(state.locked);
+            control->second->setEnabled(state.enabled);
+            control->second->setOpacity(state.opacity);
+        }
+        if (const auto label = mRowLabels.find(entry.first); label != mRowLabels.end()) {
+            label->second->setOpacity(state.opacity);
+            if (auto labelText = std::dynamic_pointer_cast<TextComponent>(label->second)) {
+                if (const auto base = mRowBaseLabels.find(entry.first);
+                    base != mRowBaseLabels.end()) {
+                    std::string decorated {base->second};
+                    if (adminPolicy)
+                        decorated += "  \uf023 \uf132";
+                    else if (state.locked)
+                        decorated += "  \uf023";
+                    if (labelText->getValue() != decorated)
+                        labelText->setText(decorated);
+                }
+            }
+        }
+    }
+}
+
+void GuiSettings::addWithLabel(const std::string& label,
+                               const std::shared_ptr<GuiComponent>& comp,
+                               const std::string& key,
+                               bool setCursorHere)
+{
+    ComponentListRow row;
+    row.addElement(std::make_shared<TextComponent>(label, Font::get(FONT_SIZE_MEDIUM),
+                                                   mMenuColorPrimary, ALIGN_LEFT, ALIGN_CENTER,
+                                                   glm::ivec2 {0, 0}),
+                   true);
+    row.addElement(comp, false);
+    addManagedRow(row, key, setCursorHere);
+}
+
+void GuiSettings::openSettingScope(const std::string& key,
+                                   const std::shared_ptr<GuiComponent>& control)
+{
+    mWindow->pushGui(new GuiSettingScopeDialog(key, control, this));
+}
+
 void GuiSettings::addEditableTextComponent(const std::string label,
                                            std::shared_ptr<GuiComponent> ed,
                                            std::string value,
                                            std::string defaultValue,
-                                           bool isPassword)
+                                           bool isPassword,
+                                           const std::string& policyKey)
 {
     ComponentListRow row;
     row.elements.clear();
+    const PolicyLockState lockState {policyLockState(policyKey)};
 
     auto lbl = std::make_shared<TextComponent>(Utils::String::toUpper(label),
                                                Font::get(FONT_SIZE_MEDIUM), mMenuColorPrimary,
@@ -252,38 +411,92 @@ void GuiSettings::addEditableTextComponent(const std::string label,
         }
     };
 
-    if (Settings::getInstance()->getBool("VirtualKeyboard")) {
-        row.makeAcceptInputHandler([this, label, ed, updateVal, isPassword] {
-            // Never display the value if it's a password, instead set it to blank.
-            if (isPassword)
-                mWindow->pushGui(new GuiTextEditKeyboardPopup(getMenu().getPosition().y, label, "",
-                                                              updateVal, false, _("SAVE"),
-                                                              _("SAVE CHANGES?")));
-            else
-                mWindow->pushGui(new GuiTextEditKeyboardPopup(getMenu().getPosition().y, label,
-                                                              ed->getValue(), updateVal, false,
-                                                              _("SAVE"), _("SAVE CHANGES?")));
-        });
-    }
-    else {
-        row.makeAcceptInputHandler([this, label, ed, updateVal, isPassword] {
-            if (isPassword)
-                mWindow->pushGui(new GuiTextEditPopup(label, "", updateVal, false, _("SAVE"),
-                                                      _("SAVE CHANGES?")));
-            else
-                mWindow->pushGui(new GuiTextEditPopup(label, ed->getValue(), updateVal, false,
-                                                      _("SAVE"), _("SAVE CHANGES?")));
-        });
+    if (!lockState.editSuppressed) {
+        if (Settings::getInstance()->getBool("VirtualKeyboard")) {
+            row.makeAcceptInputHandler([this, label, ed, updateVal, isPassword] {
+                // Never display the value if it's a password, instead set it to blank.
+                if (isPassword)
+                    mWindow->pushGui(new GuiTextEditKeyboardPopup(
+                        getMenu().getPosition().y, label, "", updateVal, false, _("SAVE"),
+                        _("SAVE CHANGES?")));
+                else
+                    mWindow->pushGui(new GuiTextEditKeyboardPopup(
+                        getMenu().getPosition().y, label, ed->getValue(), updateVal, false,
+                        _("SAVE"), _("SAVE CHANGES?")));
+            });
+        }
+        else {
+            row.makeAcceptInputHandler([this, label, ed, updateVal, isPassword] {
+                if (isPassword)
+                    mWindow->pushGui(
+                        new GuiTextEditPopup(label, "", updateVal, false, _("SAVE"),
+                                             _("SAVE CHANGES?")));
+                else
+                    mWindow->pushGui(
+                        new GuiTextEditPopup(label, ed->getValue(), updateVal, false, _("SAVE"),
+                                             _("SAVE CHANGES?")));
+            });
+        }
     }
 
     assert(ed);
-    addRow(row);
+    if (policyKey.empty()) {
+        addRow(row);
+    }
+    else {
+        addManagedRow(row, policyKey);
+        mRowControls[getMenu().getList()->size() - 1] = ed;
+        if (lockState.locked) {
+            lbl->setSize(glm::clamp(lbl->getTextCache()->metrics.size.x, 0.0f, maxLabelWidth),
+                         lbl->getSize().y);
+            mMenu.getList()->onSizeChanged();
+        }
+    }
+
+    if (lockState.locked) {
+        ed->setPolicyLocked(true);
+        ed->setEnabled(false);
+        ed->setOpacity(DISABLED_OPACITY);
+        lbl->setOpacity(DISABLED_OPACITY);
+        bracket->setOpacity(DISABLED_OPACITY);
+    }
 
     ed->setValue(value);
 }
 
 bool GuiSettings::input(InputConfig* config, Input input)
 {
+    const auto selected {mRowKeys.find(getMenu().getList()->getCursorId())};
+    if (input.value != 0 && selected != mRowKeys.end() &&
+        Settings::getInstance()->isPolicyKey(selected->second)) {
+        const auto* store {ProfileMode::settingsStore()};
+        const bool adminPolicy {store != nullptr && store->isAdminPolicy(selected->second)};
+        const bool canManage {ProfileRbac::canManageGlobalPrivileged(ProfileRbac::current())};
+        if (config->isMappedTo("a", input) ||
+            (config->isMappedTo("y", input) && (!adminPolicy || !canManage))) {
+            std::string body {adminPolicy ? _("SETTING ENFORCED") : _("SETTING LOCKED")};
+            body += "\n\n";
+            if (adminPolicy) {
+                body += _("This setting is enforced by administrators and cannot be edited.");
+                if (canManage)
+                    body += std::string {"\n"} + _("Press Y to edit or remove enforcement.");
+            }
+            else {
+                body += _("Managed by system configuration");
+            }
+            mWindow->pushGui(new GuiMsgBox(body));
+            return true;
+        }
+    }
+    if (config->isMappedTo("y", input) && input.value != 0) {
+        const auto found {mRowKeys.find(getMenu().getList()->getCursorId())};
+        if (found != mRowKeys.end()) {
+            const auto control {mRowControls.find(getMenu().getList()->getCursorId())};
+            openSettingScope(found->second, control == mRowControls.end() ? nullptr :
+                                                                           control->second);
+            return true;
+        }
+    }
     if (config->isMappedTo("b", input) && input.value != 0) {
         delete this;
         return true;
@@ -295,6 +508,8 @@ bool GuiSettings::input(InputConfig* config, Input input)
 std::vector<HelpPrompt> GuiSettings::getHelpPrompts()
 {
     std::vector<HelpPrompt> prompts {mMenu.getHelpPrompts()};
+    if (mRowKeys.find(getMenu().getList()->getCursorId()) != mRowKeys.end())
+        prompts.push_back(HelpPrompt("y", _("Default / Policy")));
     prompts.push_back(HelpPrompt("b", _("back")));
     return prompts;
 }

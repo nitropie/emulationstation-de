@@ -20,6 +20,11 @@
 
 namespace ProfileSession
 {
+    // The ephemeral Guest profile. It is never a catalog entry (the chooser
+    // renders it from allowGuestProfile), so the Guest child resolves it from
+    // the launcher environment instead.
+    constexpr const char* GUEST_PROFILE_ID {"00000000-0000-4000-8000-000000000000"};
+
     struct CatalogEntry {
         std::string id;
         std::string metadata;
@@ -30,6 +35,19 @@ namespace ProfileSession
         std::string xdgDataHome;
         std::string xdgStateHome;
         std::string xdgCacheHome;
+        // The authoritative login facts and metadata the supervisor publishes for
+        // the chooser. `passcodeRequired` is require_for_login && !must_set_password;
+        // the stored hash is never part of the catalog. A non-empty displayName is
+        // the authoritative projection: profile_meta is only a standalone-fixture
+        // fallback when the catalog does not carry one.
+        std::string role {"user"};
+        bool passcodeRequired {false};
+        bool mustSetPassword {false};
+        std::string displayName;
+        std::string avatar;
+        bool hasPasscode {false};
+        bool requireForLogin {false};
+        bool requireForKiosk {false};
     };
 
     struct Catalog {
@@ -37,6 +55,10 @@ namespace ProfileSession
         std::string defaultProfile;
         std::string libraryRoot;
         std::string avatarManifest;
+        // Pre-login feature toggles. Absent means disabled, so a stale catalog
+        // can never invent a Guest or signup entry.
+        bool allowGuestProfile {false};
+        bool allowSelfSignup {false};
         std::vector<CatalogEntry> profiles;
     };
 

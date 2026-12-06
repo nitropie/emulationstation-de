@@ -37,20 +37,28 @@ namespace ProfileChooser
             Select
         };
 
+        // The two power buttons below the profile grid. None means the grid has the focus.
+        enum class PowerAction { None, Shutdown, Reboot };
+
         struct Result {
             // True when the action changed the focus or activated an entry.
             bool handled {false};
             // The activated entry index, or -1 when this action activated nothing.
             int activated {-1};
+            // The activated power action, or None.
+            PowerAction activatedPower {PowerAction::None};
         };
 
-        // `initialIndex` is clamped into the list; an empty list has no focus.
-        Controller(int count, int initialIndex);
-        // An unusable model offers no tiles, so the controller is inert.
-        static Controller fromModel(const Model& model);
+        // `initialIndex` is clamped into the list; an empty list has no focus. Power actions
+        // are an extra focus row below the grid when enabled.
+        Controller(int count, int initialIndex, bool powerActionsEnabled = false);
+        // An unusable model offers no tiles; with power actions enabled the power row stays
+        // usable so a broken catalog can still be shut down or rebooted.
+        static Controller fromModel(const Model& model, bool powerActionsEnabled = false);
 
         int count() const { return mCount; }
         int focus() const { return mFocus; }
+        PowerAction powerFocus() const { return mPowerFocus; }
         bool activated() const { return mActivated; }
 
         Result handle(Action action);
@@ -63,10 +71,15 @@ namespace ProfileChooser
         static int rowWidth(int count, int row);
         void moveHorizontally(int step);
         void moveVertically(int step);
+        void enterPowerRow();
 
         int mCount {0};
         int mFocus {-1};
         bool mActivated {false};
+        bool mPowerEnabled {false};
+        PowerAction mPowerFocus {PowerAction::None};
+        // The profile tile to restore when the focus leaves the power row.
+        int mLastProfileFocus {0};
     };
 } // namespace ProfileChooser
 

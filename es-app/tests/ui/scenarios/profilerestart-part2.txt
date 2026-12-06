@@ -1,5 +1,5 @@
 # Second launch over the appdata of profilerestart-part1.txt: the new name and the picked
-# avatar are loaded from the persisted metadata file.
+# avatar are loaded from the persisted metadata.
 wait-text "Super Nintendo Entertainment System" 600
 key escape down
 key escape up
@@ -7,8 +7,9 @@ wait-text "MAIN MENU" 120
 assert-text "PROFILE"
 key return down
 key return up
-wait-text "NAME" 120
-assert-text "David 2"
-assert-text "Cat"
+wait-text "PROFILE INFO" 120
+key return down
+key return up
+wait-text "profile-info name=David 2 avatar=cat changed=false" 300
 capture restarted
 quit

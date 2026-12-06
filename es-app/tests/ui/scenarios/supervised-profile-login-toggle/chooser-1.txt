@@ -1,0 +1,5 @@
+wait-text "chooser focus=0" 300
+capture chooser-login-off
+key return down
+key return up
+expect-exit

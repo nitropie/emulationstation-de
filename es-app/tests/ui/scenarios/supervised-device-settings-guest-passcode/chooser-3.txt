@@ -1,0 +1,2 @@
+wait-text "chooser focus=0" 300
+quit

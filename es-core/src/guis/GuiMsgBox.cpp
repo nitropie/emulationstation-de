@@ -62,7 +62,7 @@ GuiMsgBox::GuiMsgBox(const std::string& text,
     calculateSize();
 
     setPosition((mRenderer->getScreenWidth() - mSize.x) / 2.0f,
-                (mRenderer->getScreenHeight() - mSize.y) / 2.0f);
+                (mRenderer->getScreenHeight() * 0.94f - mSize.y) / 2.0f);
 
     addChild(&mBackground);
     addChild(&mGrid);
@@ -110,6 +110,18 @@ void GuiMsgBox::changeText(const std::string& newText)
     mMsg->setText(newText);
 
     calculateSize();
+}
+
+void GuiMsgBox::setButtonDestructive(const std::size_t index, const bool destructive)
+{
+    if (index < mButtons.size())
+        mButtons[index]->setDestructive(destructive);
+}
+
+void GuiMsgBox::setFocusButton(const std::size_t index)
+{
+    if (index < mButtons.size())
+        mButtonGrid->setCursorTo(mButtons[index]);
 }
 
 bool GuiMsgBox::input(InputConfig* config, Input input)

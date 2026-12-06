@@ -1,7 +1,7 @@
 # An unparseable notice is ignored: no banner, the scene is identical to chooser-boot, and the
 # model logs why it ignored the file.
-wait-text "SELECT PROFILE" 300
-wait-text "chooser focus=1 entries=David|Dolly|Unresolved profile" 300
+wait-text "chooser focus=0" 300
+wait-text "chooser focus=0 entries=David|Dolly|Unresolved profile" 300
 assert-absent "THE PROFILE COULD NOT BE STARTED"
 assert-absent "THE SESSION WAS RESTARTED"
 capture no-banner

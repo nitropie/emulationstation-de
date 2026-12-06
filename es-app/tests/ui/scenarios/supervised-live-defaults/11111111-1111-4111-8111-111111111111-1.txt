@@ -1,0 +1,40 @@
+wait-text "First fixture game." 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+wait-text "THEME FONT SIZE" 200
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+controller y down
+controller y up
+wait-text "DEFAULT VALUE" 200
+wait-frames 5
+key left down
+key left up
+wait-text "DEFAULT" 120
+key down down
+key down up
+key right down
+key right up
+wait-text "LARGE" 120
+wait-frames 5
+capture pattern-b-modal
+key backspace down
+key backspace up
+wait-frames 20
+wait-text "LARGE" 200
+wait-frames 5
+capture settings-in-session-refresh
+key backspace down
+key backspace up
+quit

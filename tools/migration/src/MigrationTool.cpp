@@ -17,6 +17,7 @@
 //  The report it prints is a staging artefact and never an authority.
 //
 
+#include "MigrationProfile.h"
 #include "MigrationSplit.h"
 #include "StagingIo.h"
 
@@ -27,6 +28,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -618,9 +620,60 @@ namespace
 
 int main(int argc, char** argv)
 {
+    // Section 1.9: before any Settings use and for every subcommand, point the application data
+    // directory at a fixed non-existent path, so the Settings constructor can never read a host
+    // profile's es_settings.xml.
+    ::setenv("ESDE_APPDATA_DIR", "/nonexistent/es-de-migration-appdata", 1);
+    struct stat nonexistent {};
+    const bool isolated {::lstat("/nonexistent", &nonexistent) != 0 && errno == ENOENT};
+
     const std::string command {argc > 1 ? argv[1] : ""};
+    if (command == "--help" || command == "-h") {
+        std::fputs(MigrationProfile::helpText(), stdout);
+        return 0;
+    }
+    if (command == "profile-db") {
+        if (!isolated) {
+            std::fprintf(stderr, "es-de-migration: /nonexistent exists; refusing\n");
+            return 2;
+        }
+        if (argc != 6 || std::string {argv[2]} != "--staging-fd" ||
+            std::string {argv[4]} != "--request") {
+            std::fputs(MigrationProfile::helpText(), stderr);
+            return 2;
+        }
+        char* end {nullptr};
+        const long fdValue {std::strtol(argv[3], &end, 10)};
+        if (end == argv[3] || *end != '\0' || fdValue < 0)
+            return 2;
+        return MigrationProfile::runProfileDb(static_cast<int>(fdValue), argv[5]);
+    }
+    if (command == "validate-bundle") {
+        if (!isolated) {
+            std::fprintf(stderr, "es-de-migration: /nonexistent exists; refusing\n");
+            return 2;
+        }
+        if (argc != 4 && argc != 6) {
+            std::fputs(MigrationProfile::helpText(), stderr);
+            return 2;
+        }
+        if (std::string {argv[2]} != "--bundle")
+            return 2;
+        std::string catalog;
+        if (argc == 6) {
+            if (std::string {argv[4]} != "--catalog")
+                return 2;
+            catalog = argv[5];
+        }
+        return MigrationProfile::runValidateBundle(argv[3], catalog);
+    }
+
     const bool splitCommand {command == "split" || command == "verify"};
     const bool mergeCommand {command == "merge" || command == "verify-merge"};
+    if (!isolated) {
+        std::fprintf(stderr, "es-de-migration: /nonexistent exists; refusing\n");
+        return 2;
+    }
     if (argc != 6 || (!splitCommand && !mergeCommand) ||
         std::string {argv[2]} != "--staging-fd" || std::string {argv[4]} != "--request") {
         std::fprintf(stderr,

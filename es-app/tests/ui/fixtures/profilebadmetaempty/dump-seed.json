@@ -1,0 +1,37 @@
+{
+  "game_prefs": [],
+  "play_status": [],
+  "profile_meta": [
+    {
+      "avatar_id": "dog",
+      "display_name": "Tester",
+      "profile_id": "wrong-profile-id"
+    }
+  ],
+  "revisions": [
+    {
+      "created_at": "<TS>",
+      "label": null,
+      "parent_rev_id": null,
+      "payload_json": "{\"avatar_id\":\"dog\",\"display_name\":\"Tester\",\"profile_id\":\"wrong-profile-id\"}",
+      "payload_sha256": "7898e13378d5df32ab65dd666d904aa8753630e3343aa6e1bd62cf62043c04ce",
+      "pinned": 0,
+      "restored_from": null,
+      "rev_id": 1,
+      "scope_key": "",
+      "scope_type": "profile_meta",
+      "source": "seed",
+      "summary": "Seeded UI test fixture"
+    }
+  ],
+  "scope_heads": [
+    {
+      "active_rev_id": 1,
+      "scope_key": "",
+      "scope_type": "profile_meta"
+    }
+  ],
+  "system_prefs": [],
+  "ui_settings": [],
+  "user_version": 1
+}

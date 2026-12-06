@@ -1,0 +1,6 @@
+{
+  "setup_sql": [
+    "CREATE TRIGGER fail_play_status_insert BEFORE INSERT ON play_status BEGIN SELECT RAISE(ABORT, 'injected write failure'); END",
+    "CREATE TRIGGER fail_play_status_update BEFORE UPDATE ON play_status BEGIN SELECT RAISE(ABORT, 'injected write failure'); END"
+  ]
+}

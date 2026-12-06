@@ -610,7 +610,6 @@ std::vector<HelpPrompt> GamelistView::getHelpPrompts()
              (mRoot->getSystem()->getThemeFolder() != "custom-collections" ||
               !mCursorStack.empty()) &&
              !UIModeController::getInstance()->isUIModeKid() &&
-             !UIModeController::getInstance()->isUIModeKiosk() &&
              (Settings::getInstance()->getBool("FavoritesAddButton") ||
               CollectionSystemsManager::getInstance()->isEditing())) {
         std::string prompt {CollectionSystemsManager::getInstance()->getEditingCollection()};

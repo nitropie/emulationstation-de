@@ -1,0 +1,88 @@
+# A user enters the in-memory kiosk override from the main menu. Start then opens
+# the minimal kiosk menu: audio volume and EXIT KIOSK only.
+wait-text "Super Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 60
+
+# A user session may open the gamelist options and the metadata editor.
+controller back down
+controller back up
+wait-text "GAMELIST OPTIONS" 300
+assert-text "EDIT THIS GAME'S METADATA"
+capture user-gamelist-options
+key backspace down
+key backspace up
+wait-frames 30
+
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+assert-absent "ENTER KIOSK MODE"
+wait-frames 30
+capture main-menu-user
+
+# The PROFILE menu owns ENTER KIOSK. PROFILE is the first main-menu entry,
+# and ENTER KIOSK follows NAME AND AVATAR inside it.
+key return down
+key return up
+wait-text "PROFILE INFO" 120
+assert-text "ENTER KIOSK"
+key down down
+key down up
+key return down
+key return up
+wait-frames 30
+
+# The gamelist is back; Start opens the minimal kiosk menu.
+key escape down
+key escape up
+wait-text "EXIT KIOSK" 300
+assert-text "SYSTEM VOLUME"
+assert-absent "UI SETTINGS"
+assert-absent "SOUND SETTINGS"
+assert-absent "INPUT DEVICE SETTINGS"
+assert-absent "WI-FI"
+assert-absent "BLUETOOTH"
+assert-absent "LOGOUT"
+# The menu opens with a short scale-in animation; capture the settled frame.
+wait-frames 30
+capture kiosk-menu
+
+# Select in kiosk must not open the gamelist options.
+key backspace down
+key backspace up
+wait-frames 30
+controller back down
+controller back up
+wait-frames 30
+assert-absent "EDIT THIS GAME'S METADATA"
+assert-absent "GAMELIST OPTIONS"
+capture kiosk-select-denied
+key escape down
+key escape up
+wait-text "EXIT KIOSK" 200
+
+# EXIT KIOSK is the second row; the menu unwinds to the gamelist.
+key down down
+key down up
+key return down
+key return up
+wait-frames 30
+key escape down
+key escape up
+wait-text "MAIN MENU" 200
+assert-text "UI SETTINGS"
+capture rbac-after-exit
+
+# The user's own settings are available again after leaving kiosk.
+key backspace down
+key backspace up
+wait-frames 30
+controller back down
+controller back up
+wait-text "GAMELIST OPTIONS" 300
+assert-text "EDIT THIS GAME'S METADATA"
+capture user-gamelist-options-after-kiosk
+quit

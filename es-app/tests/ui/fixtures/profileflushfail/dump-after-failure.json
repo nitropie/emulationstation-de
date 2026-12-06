@@ -1,0 +1,48 @@
+{
+  "game_prefs": [],
+  "play_status": [
+    {
+      "completed": 0,
+      "favorite": 0,
+      "lastplayed": null,
+      "playcount": 5,
+      "playtime_sec": 0,
+      "record_path": "Third Game (USA).sfc",
+      "record_type": "game",
+      "system": "snes"
+    }
+  ],
+  "profile_meta": [
+    {
+      "avatar_id": "dog",
+      "display_name": "Tester",
+      "profile_id": "c4a1e8d2-7b39-4c05-9f61-8d2a5e0b7c43"
+    }
+  ],
+  "revisions": [
+    {
+      "created_at": "<TS>",
+      "label": null,
+      "parent_rev_id": null,
+      "payload_json": "{\"avatar_id\":\"dog\",\"display_name\":\"Tester\",\"profile_id\":\"c4a1e8d2-7b39-4c05-9f61-8d2a5e0b7c43\"}",
+      "payload_sha256": "add46974fc048f371f428c0568f5f5358ab7c8e6c07e0e02637625a6451b7d5b",
+      "pinned": 0,
+      "restored_from": null,
+      "rev_id": 1,
+      "scope_key": "",
+      "scope_type": "profile_meta",
+      "source": "seed",
+      "summary": "Seeded UI test fixture"
+    }
+  ],
+  "scope_heads": [
+    {
+      "active_rev_id": 1,
+      "scope_key": "",
+      "scope_type": "profile_meta"
+    }
+  ],
+  "system_prefs": [],
+  "ui_settings": [],
+  "user_version": 1
+}

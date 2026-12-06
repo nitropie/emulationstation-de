@@ -1,0 +1,16 @@
+wait-text "First fixture game." 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+key return down
+key return up
+wait-text "ENTER KIOSK" 120
+key down down
+key down up
+key return down
+key return up
+wait-text "CHANGE PASSCODE" 200
+assert-absent "SET PASSCODE"
+wait-text "security passcode=true login=off login-locked=false kiosk=off kiosk-enabled=true gate-required=false gate-available=true" 120
+capture profile-security
+quit

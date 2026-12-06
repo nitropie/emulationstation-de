@@ -11,12 +11,14 @@
   ],
   "files": [
     {
-      "path": "appdata/profile-state/snes.json",
-      "golden": "state-after-hide.json"
-    },
-    {
       "path": "appdata/gamelists/snes/gamelist.xml",
       "golden": "gamelists/snes/gamelist.xml"
+    }
+  ],
+  "database": [
+    {
+      "path": "profile/profile.db",
+      "golden": "dump-after-hide.json"
     }
   ]
 }

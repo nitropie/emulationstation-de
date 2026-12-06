@@ -24,9 +24,9 @@
 #include "MameNames.h"
 #include "Sound.h"
 #include "SystemData.h"
-#include "UIModeController.h"
 #include "guis/GuiGamelistFilter.h"
 #include "profiles/ProfileMode.h"
+#include "profiles/ProfileRbac.h"
 #include "scrapers/Scraper.h"
 #include "utils/LocalizationUtil.h"
 #include "views/ViewController.h"
@@ -45,6 +45,7 @@ GuiGamelistOptions::GuiGamelistOptions(SystemData* system)
 {
     addChild(&mMenu);
 
+    const ProfileRbac::State rbac {ProfileRbac::current()};
     FileData* file {getGamelist()->getCursor()};
     // Check if it's a placeholder, which would limit the menu entries presented.
     file->isPlaceHolder();
@@ -182,7 +183,7 @@ GuiGamelistOptions::GuiGamelistOptions(SystemData* system)
         mMenu.addRow(row);
     }
 
-    if (UIModeController::getInstance()->isUIModeFull() &&
+    if (ProfileRbac::canManageOwnSettings(rbac) &&
         (mIsCustomCollection || mIsCustomCollectionGroup)) {
         if (CollectionSystemsManager::getInstance()->getEditingCollection() !=
             getGamelist()->getCursor()->getSystem()->getName()) {
@@ -196,7 +197,7 @@ GuiGamelistOptions::GuiGamelistOptions(SystemData* system)
         }
     }
 
-    if (UIModeController::getInstance()->isUIModeFull() &&
+    if (ProfileRbac::canManageOwnSettings(rbac) &&
         CollectionSystemsManager::getInstance()->isEditing()) {
         const std::string editingText {Utils::String::format(
             _("FINISH EDITING '%s' COLLECTION"),
@@ -211,7 +212,7 @@ GuiGamelistOptions::GuiGamelistOptions(SystemData* system)
     }
 
     if (file->getType() == FOLDER) {
-        if (UIModeController::getInstance()->isUIModeFull() && !mFromPlaceholder &&
+        if (ProfileRbac::canManageOwnSettings(rbac) && !mFromPlaceholder &&
             !(mSystem->isCollection() && file->getType() == FOLDER)) {
             row.elements.clear();
             row.addElement(std::make_shared<TextComponent>(_("EDIT THIS FOLDER'S METADATA"),
@@ -224,7 +225,7 @@ GuiGamelistOptions::GuiGamelistOptions(SystemData* system)
         }
     }
     else {
-        if (UIModeController::getInstance()->isUIModeFull() && !mFromPlaceholder &&
+        if (ProfileRbac::canManageOwnSettings(rbac) && !mFromPlaceholder &&
             !(mSystem->isCollection() && file->getType() == FOLDER)) {
             row.elements.clear();
             row.addElement(std::make_shared<TextComponent>(_("EDIT THIS GAME'S METADATA"),
@@ -366,6 +367,13 @@ void GuiGamelistOptions::openGamelistFilter()
 
 void GuiGamelistOptions::startEditMode()
 {
+    // Dispatch guard: the row is already hidden for kiosk and Guest, but a
+    // direct or deferred activation must be refused by the authority too.
+    if (!ProfileRbac::canManageOwnSettings(ProfileRbac::current())) {
+        LOG(LogWarning) << "GuiGamelistOptions: collection editing is not available in this "
+                           "session";
+        return;
+    }
     std::string editingSystem = mSystem->getName();
     // Need to check if we're editing the collections bundle,
     // as we will want to edit the selected collection within.
@@ -396,6 +404,11 @@ void GuiGamelistOptions::startEditMode()
 
 void GuiGamelistOptions::exitEditMode()
 {
+    if (!ProfileRbac::canManageOwnSettings(ProfileRbac::current())) {
+        LOG(LogWarning) << "GuiGamelistOptions: collection editing is not available in this "
+                           "session";
+        return;
+    }
     CollectionSystemsManager::getInstance()->exitEditMode();
     if (mSystem->getRootFolder()->getChildren().size() == 0)
         NavigationSounds::getInstance().playThemeNavigationSound(SCROLLSOUND);
@@ -404,6 +417,11 @@ void GuiGamelistOptions::exitEditMode()
 
 void GuiGamelistOptions::openMetaDataEd()
 {
+    if (!ProfileRbac::canManageOwnSettings(ProfileRbac::current())) {
+        LOG(LogWarning) << "GuiGamelistOptions: metadata editing is not available in this "
+                           "session";
+        return;
+    }
     // Open metadata editor.
     // Get the FileData that holds the original metadata.
     FileData* file {getGamelist()->getCursor()->getSourceFileData()};

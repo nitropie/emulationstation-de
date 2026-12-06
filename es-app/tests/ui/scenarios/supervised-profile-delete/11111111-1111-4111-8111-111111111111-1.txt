@@ -1,0 +1,25 @@
+wait-text "First fixture game." 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+key return down
+key return up
+wait-text "PROFILE INFO" 120
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-text "DELETE PROFILE" 120
+key return down
+key return up
+wait-text "DELETE THIS PROFILE?" 300
+key return down
+key return up
+capture delete-confirmed
+expect-exit

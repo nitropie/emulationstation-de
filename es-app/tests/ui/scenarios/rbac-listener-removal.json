@@ -1,0 +1,15 @@
+{
+  "runs": 2,
+  "profile": {
+    "fixture": "profileavatars16",
+    "id": "bbb35f7a-a579-4721-8510-2f777c27225a",
+    "metadata": "profile.json",
+    "role": "user",
+    "settingsSeed": {
+      "UIMode": { "type": "string", "value": "kid" }
+    }
+  },
+  "launch": [
+    "rbac-listener-removal.txt"
+  ]
+}

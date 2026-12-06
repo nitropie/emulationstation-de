@@ -1,0 +1,317 @@
+{
+  "runs": 2,
+  "supervised": {
+    "fixture": "supervisedroundtrip",
+    "default": "david",
+    "seed": [
+      {
+        "name": "ThemeFontSize",
+        "type": "string",
+        "value": "medium"
+      },
+      {
+        "name": "ThemeColorScheme",
+        "type": "string",
+        "value": "dark"
+      }
+    ],
+    "profiles": [
+      {
+        "key": "david",
+        "id": "11111111-1111-4111-8111-111111111111",
+        "metadata": "david.json",
+        "role": "admin",
+        "requireForLogin": true,
+        "requireForKiosk": false,
+        "passcodeHash": "pbkdf2_sha256$100000$MDEyMzQ1Njc4OWFiY2RlZg==$ZvY2g3BT4Rs2j8QIg274jQD+LnFlIp5h6UMZSXGwMCI="
+      },
+      {
+        "key": "second",
+        "id": "22222222-2222-4222-8222-222222222222",
+        "metadata": "second.json",
+        "role": "user"
+      }
+    ],
+    "phases": [
+      {
+        "events": [
+          {
+            "event": "child-started",
+            "mode": "chooser"
+          },
+          {
+            "event": "child-ready",
+            "mode": "chooser"
+          },
+          {
+            "event": "action-accepted",
+            "source": "chooser",
+            "action": "select-profile"
+          },
+          {
+            "event": "child-started",
+            "mode": "profile",
+            "profileId": "david"
+          },
+          {
+            "event": "child-ready",
+            "mode": "profile",
+            "profileId": "david"
+          }
+        ],
+        "starts": [
+          {
+            "mode": "chooser",
+            "profileId": null,
+            "script": "chooser-1.txt"
+          },
+          {
+            "mode": "profile",
+            "profileId": "david",
+            "script": "11111111-1111-4111-8111-111111111111-1.txt"
+          }
+        ],
+        "exit": 0
+      },
+      {
+        "events": [
+          {
+            "event": "child-started",
+            "mode": "chooser"
+          },
+          {
+            "event": "child-ready",
+            "mode": "chooser"
+          },
+          {
+            "event": "action-accepted",
+            "source": "chooser",
+            "action": "select-profile"
+          },
+          {
+            "event": "child-started",
+            "mode": "profile",
+            "profileId": "david"
+          },
+          {
+            "event": "child-ready",
+            "mode": "profile",
+            "profileId": "david"
+          },
+          {
+            "event": "rpc-accepted",
+            "source": "david",
+            "action": "update-device-settings"
+          },
+          {
+            "event": "rpc-accepted",
+            "source": "david",
+            "action": "update-device-settings"
+          }
+        ],
+        "starts": [
+          {
+            "mode": "chooser",
+            "profileId": null,
+            "script": "chooser-2.txt"
+          },
+          {
+            "mode": "profile",
+            "profileId": "david",
+            "script": "11111111-1111-4111-8111-111111111111-2.txt"
+          }
+        ],
+        "exit": 0
+      },
+      {
+        "events": [
+          {
+            "event": "child-started",
+            "mode": "chooser"
+          },
+          {
+            "event": "child-ready",
+            "mode": "chooser"
+          },
+          {
+            "event": "action-accepted",
+            "source": "chooser",
+            "action": "select-profile"
+          },
+          {
+            "event": "child-started",
+            "mode": "profile",
+            "profileId": "david"
+          },
+          {
+            "event": "child-ready",
+            "mode": "profile",
+            "profileId": "david"
+          }
+        ],
+        "starts": [
+          {
+            "mode": "chooser",
+            "profileId": null,
+            "script": "chooser-3.txt"
+          },
+          {
+            "mode": "profile",
+            "profileId": "david",
+            "script": "11111111-1111-4111-8111-111111111111-3.txt"
+          }
+        ],
+        "exit": 0
+      },
+      {
+        "events": [
+          {
+            "event": "child-started",
+            "mode": "chooser"
+          },
+          {
+            "event": "child-ready",
+            "mode": "chooser"
+          },
+          {
+            "event": "action-accepted",
+            "source": "chooser",
+            "action": "select-profile"
+          },
+          {
+            "event": "child-started",
+            "mode": "profile",
+            "profileId": "david"
+          },
+          {
+            "event": "child-ready",
+            "mode": "profile",
+            "profileId": "david"
+          }
+        ],
+        "starts": [
+          {
+            "mode": "chooser",
+            "profileId": null,
+            "script": "chooser-4.txt"
+          },
+          {
+            "mode": "profile",
+            "profileId": "david",
+            "script": "11111111-1111-4111-8111-111111111111-4.txt"
+          }
+        ],
+        "exit": 0
+      },
+      {
+        "events": [
+          {
+            "event": "child-started",
+            "mode": "chooser"
+          },
+          {
+            "event": "child-ready",
+            "mode": "chooser"
+          },
+          {
+            "event": "action-accepted",
+            "source": "chooser",
+            "action": "select-profile"
+          },
+          {
+            "event": "child-started",
+            "mode": "profile",
+            "profileId": "david"
+          },
+          {
+            "event": "child-ready",
+            "mode": "profile",
+            "profileId": "david"
+          },
+          {
+            "event": "rpc-accepted",
+            "source": "david",
+            "action": "update-device-settings"
+          }
+        ],
+        "starts": [
+          {
+            "mode": "chooser",
+            "profileId": null,
+            "script": "chooser-5.txt"
+          },
+          {
+            "mode": "profile",
+            "profileId": "david",
+            "script": "11111111-1111-4111-8111-111111111111-5.txt"
+          }
+        ],
+        "exit": 0
+      },
+      {
+        "events": [
+          {
+            "event": "child-started",
+            "mode": "chooser"
+          },
+          {
+            "event": "child-ready",
+            "mode": "chooser"
+          },
+          {
+            "event": "action-accepted",
+            "source": "chooser",
+            "action": "select-profile"
+          },
+          {
+            "event": "child-started",
+            "mode": "profile",
+            "profileId": "david"
+          },
+          {
+            "event": "child-ready",
+            "mode": "profile",
+            "profileId": "david"
+          }
+        ],
+        "starts": [
+          {
+            "mode": "chooser",
+            "profileId": null,
+            "script": "chooser-6.txt"
+          },
+          {
+            "mode": "profile",
+            "profileId": "david",
+            "script": "11111111-1111-4111-8111-111111111111-6.txt"
+          }
+        ],
+        "exit": 0,
+        "phase": "stopped",
+        "lastProfile": "david",
+        "deviceSettings": {
+          "defaults": {
+            "ThemeFontSize": {
+              "type": "string",
+              "value": "large"
+            },
+            "ThemeColorScheme": {
+              "type": "string",
+              "value": "dark"
+            }
+          }
+        },
+        "deviceRevisions": {
+          "defaults": {
+            "count": 4
+          }
+        },
+        "profileSettingsAbsent": {
+          "david": [
+            "ThemeFontSize"
+          ]
+        }
+      }
+    ]
+  }
+}

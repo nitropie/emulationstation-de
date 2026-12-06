@@ -1,0 +1,12 @@
+wait-text "First fixture game." 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+key return down
+key return up
+wait-text "PROFILE INFO" 120
+key return down
+key return up
+wait-text "profile-info name=David 2 avatar=dynamite changed=false" 200
+capture persisted
+quit

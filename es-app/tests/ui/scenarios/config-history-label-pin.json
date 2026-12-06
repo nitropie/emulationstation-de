@@ -1,0 +1,28 @@
+{
+  "runs": 2,
+  "profile": {
+    "fixture": "profiled",
+    "id": "bbb35f7a-a579-4721-8510-2f777c27225a",
+    "metadata": "profile.json",
+    "preSeedUiSettings": true,
+    "history": [
+      {
+        "scope": "ui_settings",
+        "key": "",
+        "source": "ui",
+        "summary": "Theme color scheme resolved by the theme",
+        "created_at": "2026-02-05T12:00:00Z",
+        "payload": "@head"
+      }
+    ]
+  },
+  "launch": [
+    "config-history-label-pin.txt"
+  ],
+  "database": [
+    {
+      "path": "profile/profile.db",
+      "golden": "dump-config-history-label-pin.json"
+    }
+  ]
+}

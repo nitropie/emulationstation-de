@@ -284,7 +284,23 @@ public:
 
     // These functions are used to enable and disable options in menus, i.e. switches and similar.
     virtual bool getEnabled() { return mEnabled; }
-    virtual void setEnabled(bool state) { mEnabled = state; }
+    virtual void setEnabled(bool state)
+    {
+        // A policy-locked row ignores every later re-enable, including the ones a sibling's
+        // dynamic callback would otherwise apply.
+        if (mPolicyLocked && state)
+            return;
+        mEnabled = state;
+    }
+    // Sticky lock for policy rows: clearing it is not needed inside a session, and locking it
+    // always disables the component.
+    void setPolicyLocked(bool locked)
+    {
+        mPolicyLocked = locked;
+        if (locked)
+            mEnabled = false;
+    }
+    bool getPolicyLocked() const { return mPolicyLocked; }
 
     const std::string& getThemeSystemdata() { return mThemeSystemdata; }
     void setThemeSystemdata(const std::string& text) { mThemeSystemdata = text; }
@@ -433,6 +449,7 @@ protected:
     bool mIsProcessing;
     bool mVisible;
     bool mEnabled;
+    bool mPolicyLocked {false};
 
 private:
     // Don't access this directly, instead use getTransform().

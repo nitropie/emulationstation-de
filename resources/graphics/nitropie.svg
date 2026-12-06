@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 512" width="100%" height="100%">
+  <defs>
+    <!-- Seamless Gradient: Cold Nix Blue ("Ni") to warm gold ("tropie") -->
+    <linearGradient id="grad-nitropie-text" x1="180" y1="0" x2="880" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5277C3" />
+      <stop offset="18%" stop-color="#7EBAE4" />
+      <stop offset="31%" stop-color="#FFB300" />
+      <stop offset="100%" stop-color="#FFCC00" />
+    </linearGradient>
+
+    <!-- Hollow Tilted Square Dot (Nix Blue) -->
+    <g id="tittle-cold">
+      <polygon points="0,-24 24,0 0,24 -24,0" fill="#0B101B" stroke="#0B101B" stroke-width="6" stroke-linejoin="round" />
+      <polygon points="0,-20 20,0 0,20 -20,0" fill="#7EBAE4" />
+      <polygon points="0,-9 9,0 0,9 -9,0" fill="#0B101B" />
+    </g>
+
+    <!-- Hollow Tilted Square Dot (Yellow) -->
+    <g id="tittle-warm">
+      <polygon points="0,-24 24,0 0,24 -24,0" fill="#0B101B" stroke="#0B101B" stroke-width="6" stroke-linejoin="round" />
+      <polygon points="0,-20 20,0 0,20 -20,0" fill="#FFCC00" />
+      <polygon points="0,-9 9,0 0,9 -9,0" fill="#0B101B" />
+    </g>
+
+    <!-- Strictly Unbroken Single-Stroke Maze Path for "Nitropie" -->
+    <!-- Modifies the bottom of N so the diagonal meets the baseline, then sharply goes straight back up -->
+    <path id="nitropie-maze-path" d="
+      M 168,172
+      L 186,192
+      L 220,192
+      L 220,88
+      L 236,88
+      L 272,192
+      L 272,88
+      L 288,88
+      L 288,192
+      L 312,192
+      L 312,116
+      L 328,116
+      L 328,192
+      L 372,192
+      L 372,104
+      L 344,104
+      L 344,88
+      L 420,88
+      L 420,104
+      L 392,104
+      L 392,192
+      L 424,192
+      L 424,116
+      L 496,116
+      L 496,156
+      L 444,156
+      L 476,192
+      L 556,192
+      L 556,176
+      L 532,176
+      L 532,116
+      L 616,116
+      L 616,176
+      L 592,176
+      L 592,192
+      L 636,192
+      L 636,88
+      L 712,88
+      L 712,148
+      L 656,148
+      L 656,192
+      L 732,192
+      L 732,116
+      L 748,116
+      L 748,192
+      L 768,192
+      L 768,116
+      L 836,116
+      L 836,132
+      L 784,132
+      L 784,148
+      L 828,148
+      L 828,164
+      L 784,164
+      L 784,176
+      L 836,176
+      L 836,192
+      L 872,192
+      L 900,228
+    " />
+  </defs>
+
+  <g transform="translate(48, 128)">
+    <!-- Connected Cord -->
+    <path d="M 168,172 L 186,192" stroke="#0B101B" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+    <path d="M 168,172 L 186,192" stroke="#5277C3" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+
+    <!-- Rounded Circular Pie Base (Single Flat Nix Lighter Blue Color) -->
+    <path d="M 52,158 L 168,158 L 154,196 C 148,216 72,216 66,196 Z" fill="#7EBAE4" stroke="#0B101B" stroke-width="4.5" stroke-linejoin="round" />
+
+    <!-- Rounded Circular Top Deck (Single Color) -->
+    <ellipse cx="110" cy="150" rx="64" ry="24" fill="#7EBAE4" stroke="#0B101B" stroke-width="4.5" />
+
+    <!-- Circular Joystick Washer Baseplate (Single Solid Color) -->
+    <ellipse cx="110" cy="148" rx="18" ry="7" fill="#0B101B" />
+    <ellipse cx="110" cy="147" rx="14" ry="5" fill="#5277C3" stroke="#0B101B" stroke-width="2" />
+
+    <!-- Joystick Shaft -->
+    <polygon points="103,88 117,88 115,147 105,147" fill="#FFFFFF" stroke="#0B101B" stroke-width="4" stroke-linejoin="round" />
+
+    <!-- Dark Nix Blue Joystick Ball Top -->
+    <circle cx="110" cy="64" r="26" fill="#5277C3" stroke="#0B101B" stroke-width="4.5" />
+    <ellipse cx="118" cy="52" rx="7" ry="4" transform="rotate(30 118 52)" fill="#FFFFFF" />
+
+    <!-- Yellow & Green Arcade Buttons -->
+    <path d="M 138,148 L 156,148 L 156,155 C 156,159 138,159 138,155 Z" fill="#388E3C" stroke="#0B101B" stroke-width="2.5" stroke-linejoin="round" />
+    <ellipse cx="147" cy="148" rx="9" ry="4.5" fill="#66BB6A" stroke="#0B101B" stroke-width="2.5" />
+    
+    <path d="M 120,156 L 138,156 L 138,163 C 138,167 120,167 120,163 Z" fill="#FBC02D" stroke="#0B101B" stroke-width="2.5" stroke-linejoin="round" />
+    <ellipse cx="129" cy="156" rx="9" ry="4.5" fill="#FFEE58" stroke="#0B101B" stroke-width="2.5" />
+
+    <!-- Unbroken Single-Stroke Wordmark ("Nitropie") -->
+    <use href="#nitropie-maze-path" fill="none" stroke="#0B101B" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" />
+    <use href="#nitropie-maze-path" fill="none" stroke="url(#grad-nitropie-text)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+
+    <!-- Custom Tittles -->
+    <use href="#tittle-cold" x="320" y="76" />
+    <use href="#tittle-warm" x="740" y="76" />
+  </g>
+</svg>

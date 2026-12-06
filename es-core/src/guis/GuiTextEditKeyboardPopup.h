@@ -36,6 +36,7 @@ public:
 
     void onSizeChanged() override;
     bool input(InputConfig* config, Input input) override;
+    void textInput(const std::string& text, const bool pasting = false) override;
     void update(int deltaTime) override;
 
     std::vector<HelpPrompt> getHelpPrompts() override;

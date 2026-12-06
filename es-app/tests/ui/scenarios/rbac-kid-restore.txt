@@ -1,0 +1,63 @@
+# KID -> FULL from the same passkey-free UI settings path.
+wait-text "Super Nintendo Entertainment System" 600
+assert-absent "Fixture game for the native UI scenario."
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+key down down
+key down up
+key return down
+key return up
+wait-frames 20
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-text "UI MODE" 200
+key return down
+key return up
+wait-frames 10
+assert-absent "THIS CHANGES"
+assert-absent "PASSKEY"
+key up down
+key up up
+key return down
+key return up
+wait-frames 10
+key backspace down
+key backspace up
+wait-frames 20
+key backspace down
+key backspace up
+wait-frames 90
+wait-text "Fixture game for the native UI scenario." 600
+capture rbac-full-restored
+quit

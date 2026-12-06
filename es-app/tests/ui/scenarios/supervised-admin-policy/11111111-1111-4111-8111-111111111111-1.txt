@@ -1,0 +1,76 @@
+wait-text "First fixture game." 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+wait-text "THEME FONT SIZE" 120
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+wait-text "Managed by system configuration" 120
+wait-frames 8
+capture setting-system-locked
+key return down
+key return up
+controller y down
+controller y up
+wait-text "Managed by system configuration" 120
+assert-absent "ENFORCE AS POLICY"
+key return down
+key return up
+key down down
+key down up
+key right down
+key right up
+wait-text "LARGE" 120
+key backspace down
+key backspace up
+wait-text "MAIN MENU" 120
+key return down
+key return up
+wait-text "THEME FONT SIZE" 120
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+controller y down
+controller y up
+wait-text "ENFORCE AS POLICY" 120
+wait-frames 8
+capture pattern-b-modal
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+key backspace down
+key backspace up
+wait-text "MEDIUM" 120
+wait-frames 8
+capture settings-list-markers
+key right down
+key right up
+wait-text "MEDIUM" 120
+assert-absent "LARGE"
+key return down
+key return up
+wait-text "SETTING ENFORCED" 120
+wait-text "Press Y" 120
+wait-frames 8
+capture setting-enforced-admin
+key return down
+key return up
+key backspace down
+key backspace up
+quit

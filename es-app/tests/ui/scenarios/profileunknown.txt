@@ -7,14 +7,16 @@ wait-text "MAIN MENU" 120
 assert-text "PROFILE"
 key return down
 key return up
-wait-text "NAME   David" 120
-assert-text "Dog"
+wait-text "PROFILE INFO" 120
+key return down
+key return up
+wait-text "profile-info name=David avatar=future-avatar changed=false" 120
 capture profile-screen
 
 # Rename with the controller-driven keyboard exactly as in profilename.txt.
 key return down
 key return up
-wait-text "PROFILE NAME" 120
+wait-frames 10
 wait-text "David" 120
 controller down down
 controller down up
@@ -56,8 +58,7 @@ controller up up
 wait-frames 2
 controller a down
 controller a up
-wait-text "SAVED" 120
+wait-text "profile-info name=David 2 avatar=future-avatar changed=true" 120
 assert-text "David 2"
-assert-text "Dog"
 capture unknown-avatar
 quit

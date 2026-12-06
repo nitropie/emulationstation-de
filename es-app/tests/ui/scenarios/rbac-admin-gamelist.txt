@@ -1,0 +1,21 @@
+# The admin role keeps the gamelist options and its metadata editor.
+wait-text "Super Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 60
+controller back down
+controller back up
+wait-text "GAMELIST OPTIONS" 300
+assert-text "EDIT THIS GAME'S METADATA"
+capture admin-gamelist-options
+key backspace down
+key backspace up
+wait-frames 30
+key escape down
+key escape up
+wait-text "MAIN MENU" 200
+assert-text "UI SETTINGS"
+assert-text "UTILITIES"
+capture admin-main-menu
+quit

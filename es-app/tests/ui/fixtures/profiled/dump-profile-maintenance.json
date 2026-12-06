@@ -1,0 +1,67 @@
+{
+  "game_prefs": [],
+  "play_status": [],
+  "profile_meta": [
+    {
+      "avatar_id": "dog",
+      "display_name": "David",
+      "profile_id": "bbb35f7a-a579-4721-8510-2f777c27225a"
+    }
+  ],
+  "revisions": [
+    {
+      "created_at": "<TS>",
+      "label": null,
+      "parent_rev_id": null,
+      "payload_json": "{\"avatar_id\":\"dog\",\"display_name\":\"David\",\"profile_id\":\"bbb35f7a-a579-4721-8510-2f777c27225a\"}",
+      "payload_sha256": "ad33b7dd3309afdecc8254fdc93b1f8ca6fa913b53785c26ff368cca36369890",
+      "pinned": 0,
+      "restored_from": null,
+      "rev_id": 1,
+      "scope_key": "",
+      "scope_type": "profile_meta",
+      "source": "seed",
+      "summary": "Seeded UI test fixture"
+    },
+    {
+      "created_at": "<TS>",
+      "label": null,
+      "parent_rev_id": null,
+      "payload_json": "{\"ThemeColorScheme\":{\"type\":\"string\",\"value\":\"dark\"},\"ThemeVariant\":{\"type\":\"string\",\"value\":\"textlistWithVideos\"}}",
+      "payload_sha256": "36b15144ce1fb7e3a09f5678a0ee0ddf327ec1572a5f1c95bc699145e9c2380d",
+      "pinned": 0,
+      "restored_from": null,
+      "rev_id": 2,
+      "scope_key": "",
+      "scope_type": "ui_settings",
+      "source": "ui",
+      "summary": "UI settings: ThemeColorScheme, ThemeVariant"
+    }
+  ],
+  "scope_heads": [
+    {
+      "active_rev_id": 1,
+      "scope_key": "",
+      "scope_type": "profile_meta"
+    },
+    {
+      "active_rev_id": 2,
+      "scope_key": "",
+      "scope_type": "ui_settings"
+    }
+  ],
+  "system_prefs": [],
+  "ui_settings": [
+    {
+      "key": "ThemeColorScheme",
+      "value_text": "dark",
+      "value_type": "string"
+    },
+    {
+      "key": "ThemeVariant",
+      "value_text": "textlistWithVideos",
+      "value_type": "string"
+    }
+  ],
+  "user_version": 1
+}

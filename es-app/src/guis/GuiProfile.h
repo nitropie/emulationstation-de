@@ -3,57 +3,44 @@
 //  ES-DE Frontend
 //  GuiProfile.h
 //
-//  The PROFILE main-menu screen: display name editing with the on-screen keyboard and an avatar
-//  grid. Profile mode only; without the profile environment the entry does not exist.
+//  PROFILE INFO: the display name and avatar of the live profile, committed
+//  together over the session socket when the screen is left.
 //
 
 #ifndef ES_APP_GUIS_GUI_PROFILE_H
 #define ES_APP_GUIS_GUI_PROFILE_H
 
-#include "GuiComponent.h"
-#include "components/ImageComponent.h"
-#include "components/TextComponent.h"
+#include "guis/GuiSettings.h"
+#include "profiles/ProfileInfoDraft.h"
 
 #include <memory>
 #include <string>
-#include <vector>
 
-class GuiProfile : public GuiComponent
+class ImageComponent;
+
+class Window;
+
+class GuiProfile : public GuiSettings
 {
 public:
     GuiProfile();
+    ~GuiProfile() override;
 
-    void render(const glm::mat4& parentTrans) override;
-    bool input(InputConfig* config, Input input) override;
-    std::vector<HelpPrompt> getHelpPrompts() override;
+    std::string sceneState() const;
 
 private:
-    void rebuild();
-    void refresh();
     void openNameEditor();
-    void applyName(const std::string& value);
-    void selectAvatar(const int index);
-    void setMessage(const std::string& text, const bool isError);
-    int avatarCount() const;
-    float scale() const;
-    float tileSize() const;
-    float tileGap() const;
-    float gridTop() const;
-    glm::vec2 nameRowSize() const;
-    glm::vec2 tilePosition(int index) const;
-    glm::vec2 nameRowPosition() const;
+    void openAvatarPicker();
+    void commitOnExit();
+    void buildRows();
+    void refreshValues();
+    void setMessage(const std::string& text, bool isError);
 
-    std::shared_ptr<TextComponent> mTitle;
-    std::shared_ptr<TextComponent> mName;
-    std::shared_ptr<TextComponent> mAvatarLabel;
+    Window* mWindow;
+    std::unique_ptr<ProfileInfoDraft> mDraft;
     std::shared_ptr<TextComponent> mMessage;
-    std::shared_ptr<TextComponent> mHint;
-    std::vector<std::shared_ptr<ImageComponent>> mTiles;
-    std::vector<std::string> mAvatarIds;
-    int mFocus {0};
-    bool mReadOnly {false};
-    float mWidth {1280.0f};
-    float mHeight {720.0f};
+    std::shared_ptr<TextComponent> mDisplayNameValue;
+    std::shared_ptr<ImageComponent> mAvatarValue;
 };
 
 #endif // ES_APP_GUIS_GUI_PROFILE_H

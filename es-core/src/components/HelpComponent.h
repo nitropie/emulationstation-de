@@ -26,6 +26,7 @@ public:
 
     void setOpacity(float opacity) override;
     void setHelpPosition(const glm::vec2 position) { mHelpPosition = position; }
+    void setLetterCase(const std::string& letterCase);
     void setHelpOrigin(const glm::vec2 origin) { mHelpOrigin = origin; }
     void setHelpTextColor(const unsigned int textColor) { mTextColor = textColor; }
     void setHelpIconColor(const unsigned int iconColor) { mIconColor = iconColor; }

@@ -1,0 +1,32 @@
+# Self-signup without a passcode: the wizard skips it in the choice dialog. The supervisor
+# creates the user and launches it straight into the gamelist.
+wait-text "chooser focus=0" 300
+assert-text "chooser focus=0 entries=David|Second|Guest|New Profile"
+key right down
+key right up
+key right down
+key right up
+key right down
+key right up
+wait-text "chooser focus=3" 60
+capture chooser-signup
+key return down
+key return up
+wait-text "step=name" 120
+key return down
+key return up
+wait-frames 5
+text "Robin"
+wait-frames 3
+key return down
+key return up
+wait-text "CHOOSE AN AVATAR" 120
+key return down
+key return up
+wait-text "PROTECT YOUR PROFILE?" 120
+# SKIP FOR NOW is the second button.
+key right down
+key right up
+key return down
+key return up
+expect-exit

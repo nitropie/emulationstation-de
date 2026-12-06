@@ -56,6 +56,29 @@ void ComponentList::addRow(const ComponentListRow& row, bool setCursorHere)
     }
 }
 
+void ComponentList::clearRows()
+{
+    for (auto& entry : mEntries) {
+        for (auto& element : entry.data.elements) {
+            if (element.component)
+                removeChild(element.component.get());
+        }
+    }
+    mEntries.clear();
+    mCursor = 0;
+    mLastCursor = 0;
+    mSelectorBarOffset = 0.0f;
+    mCameraOffset = 0.0f;
+    mScrollVelocity = 0;
+    mScrollTier = 0;
+    onSizeChanged();
+}
+
+void ComponentList::refreshCursor()
+{
+    onCursorChanged(CursorState::CURSOR_STOPPED);
+}
+
 void ComponentList::onSizeChanged()
 {
     for (auto it = mEntries.cbegin(); it != mEntries.cend(); ++it) {
@@ -79,18 +102,25 @@ bool ComponentList::input(InputConfig* config, Input input)
         stopScrolling();
     }
 
-    // Give it to the current row's input handler.
-    if (mEntries.at(mCursor).data.inputHandler) {
-        if (mEntries.at(mCursor).data.inputHandler(config, input))
-            return true;
-    }
-    else {
-        // No input handler assigned, do the default, which is to give it
-        // to the rightmost element in the row.
-        auto& row = mEntries.at(mCursor).data;
-        if (row.elements.size()) {
-            if (row.elements.back().component->input(config, input))
+    // A disabled row is inert: its control and its accept handler must not consume input, while
+    // up/down scrolling still works below. This is what makes a policy-locked settings row
+    // read-only rather than merely faded.
+    auto& cursorRow = mEntries.at(mCursor).data;
+    const bool rowEnabled =
+        cursorRow.elements.empty() || cursorRow.elements.back().component->getEnabled();
+    if (rowEnabled) {
+        // Give it to the current row's input handler.
+        if (cursorRow.inputHandler) {
+            if (cursorRow.inputHandler(config, input))
                 return true;
+        }
+        else {
+            // No input handler assigned, do the default, which is to give it
+            // to the rightmost element in the row.
+            if (cursorRow.elements.size()) {
+                if (cursorRow.elements.back().component->input(config, input))
+                    return true;
+            }
         }
     }
 

@@ -1,0 +1,24 @@
+{
+  "runs": 2,
+  "chooser": {
+    "fixture": "chooser-boot",
+    "onboarding": true,
+    "powerMenu": true,
+    "settings": {
+      "VirtualKeyboard": false
+    },
+    "bakedInAvatars": true
+  },
+  "launch": [
+    "onboarding-baked-in-avatars.txt"
+  ],
+  "exitStatus": 42,
+  "request": {
+    "expect": "bytes",
+    "golden": "session-request-create-admin-baked-in.golden.json"
+  },
+  "unchanged": true,
+  "logAbsent": [
+    "avatar manifest unusable"
+  ]
+}

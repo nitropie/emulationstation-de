@@ -1,13 +1,12 @@
-# The virtual controller is added with ES-DE's default mapping (no es_input.xml), so the D-pad
-# follows the same rules as the keyboard arrows: clamps at the row edges and no wrapping.
-wait-text "SELECT PROFILE" 300
-wait-text "chooser focus=1 entries=David|Dolly|Unresolved profile" 300
+# Controller navigation on the carousel: left/right clamp at the ends, vertical
+# directions are inert (there is no power row; power lives in the START menu).
+wait-text "chooser focus=0" 300
+wait-text "chooser focus=0 entries=David|Dolly|Unresolved profile" 300
 capture start
 
 controller left down
 controller left up
 wait-text "chooser focus=0 entries=David|Dolly|Unresolved profile" 60
-
 controller left down
 controller left up
 wait-frames 3

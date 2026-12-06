@@ -1,7 +1,7 @@
 {
   "runs": 2,
   "chooser": {
-    "lastProfile": "dolly"
+    "lastProfile": "david"
   },
   "launch": [
     "chooser-boot.txt"

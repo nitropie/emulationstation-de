@@ -1,0 +1,6 @@
+# The supervisor routed back to the chooser; the profile is still in its
+# first-login state.
+wait-text "chooser focus=0" 300
+assert-text "chooser focus=0 entries=David|Second|Guest|New Profile"
+capture chooser-after-cancel
+quit

@@ -1,0 +1,40 @@
+wait-text "First fixture game." 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+key down down
+key down up
+key return down
+key return up
+wait-text "ACCOUNTS" 200
+# ALLOW SELF-SIGNUP is the third row; toggle it off.
+key down down
+key down up
+key down down
+key down up
+controller a down
+controller a up
+wait-frames 5
+# Toggle it back on in the same menu: the second request must be the new state.
+controller a down
+controller a up
+wait-frames 5
+# CHANGE GUEST PASSCODE is the fifth row.
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+wait-text "SET PASSCODE" 200
+text "654321"
+wait-frames 3
+key return down
+key return up
+wait-text "CONFIRM PASSCODE" 200
+text "654321"
+wait-frames 3
+key return down
+key return up
+capture action-11111111-1111-4111-8111-111111111111-1
+quit

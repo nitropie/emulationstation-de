@@ -20,6 +20,7 @@ GuiSystemStatusOptions::GuiSystemStatusOptions(const std::string& title)
     auto systemStatusBluetooth = std::make_shared<SwitchComponent>();
     systemStatusBluetooth->setState(Settings::getInstance()->getBool("SystemStatusBluetooth"));
     addWithLabel(_("DISPLAY BLUETOOTH STATUS INDICATOR"), systemStatusBluetooth);
+    lockPolicyRow("SystemStatusBluetooth", systemStatusBluetooth.get());
     addSaveFunc([systemStatusBluetooth, this] {
         if (systemStatusBluetooth->getState() !=
             Settings::getInstance()->getBool("SystemStatusBluetooth")) {
@@ -34,6 +35,7 @@ GuiSystemStatusOptions::GuiSystemStatusOptions(const std::string& title)
     auto systemStatusWifi = std::make_shared<SwitchComponent>();
     systemStatusWifi->setState(Settings::getInstance()->getBool("SystemStatusWifi"));
     addWithLabel(_("DISPLAY WI-FI STATUS INDICATOR"), systemStatusWifi);
+    lockPolicyRow("SystemStatusWifi", systemStatusWifi.get());
     addSaveFunc([systemStatusWifi, this] {
         if (systemStatusWifi->getState() != Settings::getInstance()->getBool("SystemStatusWifi")) {
             Settings::getInstance()->setBool("SystemStatusWifi", systemStatusWifi->getState());
@@ -46,6 +48,7 @@ GuiSystemStatusOptions::GuiSystemStatusOptions(const std::string& title)
     auto systemStatusEthernet = std::make_shared<SwitchComponent>();
     systemStatusEthernet->setState(Settings::getInstance()->getBool("SystemStatusEthernet"));
     addWithLabel(_("DISPLAY ETHERNET STATUS INDICATOR"), systemStatusEthernet);
+    lockPolicyRow("SystemStatusEthernet", systemStatusEthernet.get());
     addSaveFunc([systemStatusEthernet, this] {
         if (systemStatusEthernet->getState() !=
             Settings::getInstance()->getBool("SystemStatusEthernet")) {
@@ -61,6 +64,7 @@ GuiSystemStatusOptions::GuiSystemStatusOptions(const std::string& title)
     auto systemStatusCellular = std::make_shared<SwitchComponent>();
     systemStatusCellular->setState(Settings::getInstance()->getBool("SystemStatusCellular"));
     addWithLabel(_("DISPLAY CELLULAR STATUS INDICATOR"), systemStatusCellular);
+    lockPolicyRow("SystemStatusCellular", systemStatusCellular.get());
     addSaveFunc([systemStatusCellular, this] {
         if (systemStatusCellular->getState() !=
             Settings::getInstance()->getBool("SystemStatusCellular")) {
@@ -76,6 +80,7 @@ GuiSystemStatusOptions::GuiSystemStatusOptions(const std::string& title)
     auto systemStatusBattery = std::make_shared<SwitchComponent>();
     systemStatusBattery->setState(Settings::getInstance()->getBool("SystemStatusBattery"));
     addWithLabel(_("DISPLAY BATTERY STATUS INDICATOR"), systemStatusBattery);
+    lockPolicyRow("SystemStatusBattery", systemStatusBattery.get());
     addSaveFunc([systemStatusBattery, this] {
         if (systemStatusBattery->getState() !=
             Settings::getInstance()->getBool("SystemStatusBattery")) {
@@ -91,6 +96,7 @@ GuiSystemStatusOptions::GuiSystemStatusOptions(const std::string& title)
     systemStatusBatteryPercentage->setState(
         Settings::getInstance()->getBool("SystemStatusBatteryPercentage"));
     addWithLabel(_("DISPLAY BATTERY CHARGE PERCENTAGE"), systemStatusBatteryPercentage);
+    lockPolicyRow("SystemStatusBatteryPercentage", systemStatusBatteryPercentage.get());
     addSaveFunc([systemStatusBatteryPercentage, this] {
         if (systemStatusBatteryPercentage->getState() !=
             Settings::getInstance()->getBool("SystemStatusBatteryPercentage")) {

@@ -18,6 +18,7 @@
 #include "UIModeController.h"
 #include "guis/GuiGamelistOptions.h"
 #include "profiles/ProfileMode.h"
+#include "profiles/ProfileRbac.h"
 #include "utils/LocalizationUtil.h"
 #include "views/ViewController.h"
 
@@ -265,8 +266,7 @@ bool GamelistBase::input(InputConfig* config, Input input)
             return true;
         }
         else if (config->isMappedTo("y", input) &&
-                 !UIModeController::getInstance()->isUIModeKid() &&
-                 !UIModeController::getInstance()->isUIModeKiosk()) {
+                 !UIModeController::getInstance()->isUIModeKid()) {
             // Notify the user if attempting to add a custom collection to a custom collection.
             if (CollectionSystemsManager::getInstance()->isEditing() &&
                 mRoot->getSystem()->isGameSystem() && getCursor()->getType() != PLACEHOLDER &&
@@ -494,9 +494,16 @@ bool GamelistBase::input(InputConfig* config, Input input)
         }
     }
 
-    // Select button opens GuiGamelistOptions.
-    if (!UIModeController::getInstance()->isUIModeKid() && // Line break.
-        config->isMappedTo("back", input) && input.value) {
+    // Select opens the gamelist options, which is a settings surface (sorting,
+    // filters, metadata and collection editing). Kiosk and Guest sessions must not
+    // reach it; kid mode keeps its own upstream rule.
+    if (config->isMappedTo("back", input) && input.value) {
+        if (UIModeController::getInstance()->isUIModeKid() ||
+            !ProfileRbac::canManageOwnSettings(ProfileRbac::current())) {
+            LOG(LogWarning) << "GamelistBase::input(): gamelist options are not available in "
+                               "this session";
+            return true;
+        }
         ViewController::getInstance()->cancelViewTransitions();
         stopListScrolling();
         pauseViewVideos();

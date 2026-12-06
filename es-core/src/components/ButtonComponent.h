@@ -34,6 +34,7 @@ public:
 
     void setPressedFunc(std::function<void()> f) { mPressedFunc = f; }
     void setEnabled(bool state) override;
+    void setDestructive(bool state);
 
     void setOpacity(float opacity) override
     {
@@ -71,6 +72,7 @@ private:
 
     bool mFocused;
     bool mEnabled;
+    bool mDestructive;
     bool mFlatStyle;
 
     float mMinWidth;

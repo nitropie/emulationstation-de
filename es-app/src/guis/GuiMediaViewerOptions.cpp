@@ -30,6 +30,7 @@ GuiMediaViewerOptions::GuiMediaViewerOptions(const std::string& title)
     if (mediaViewerHelpPrompts->getSelectedObjects().size() == 0)
         mediaViewerHelpPrompts->selectEntry(0);
     addWithLabel(_("HELP PROMPTS"), mediaViewerHelpPrompts);
+    lockPolicyRow("MediaViewerHelpPrompts", mediaViewerHelpPrompts.get());
     addSaveFunc([mediaViewerHelpPrompts, this] {
         if (mediaViewerHelpPrompts->getSelected() !=
             Settings::getInstance()->getString("MediaViewerHelpPrompts")) {
@@ -43,6 +44,7 @@ GuiMediaViewerOptions::GuiMediaViewerOptions(const std::string& title)
     auto mediaViewerShowTypes = std::make_shared<SwitchComponent>();
     mediaViewerShowTypes->setState(Settings::getInstance()->getBool("MediaViewerShowTypes"));
     addWithLabel(_("DISPLAY MEDIA TYPES"), mediaViewerShowTypes);
+    lockPolicyRow("MediaViewerShowTypes", mediaViewerShowTypes.get());
     addSaveFunc([mediaViewerShowTypes, this] {
         if (mediaViewerShowTypes->getState() !=
             Settings::getInstance()->getBool("MediaViewerShowTypes")) {
@@ -56,6 +58,7 @@ GuiMediaViewerOptions::GuiMediaViewerOptions(const std::string& title)
     auto keepVideoRunning = std::make_shared<SwitchComponent>();
     keepVideoRunning->setState(Settings::getInstance()->getBool("MediaViewerKeepVideoRunning"));
     addWithLabel(_("KEEP VIDEOS RUNNING WHEN VIEWING IMAGES"), keepVideoRunning);
+    lockPolicyRow("MediaViewerKeepVideoRunning", keepVideoRunning.get());
     addSaveFunc([keepVideoRunning, this] {
         if (keepVideoRunning->getState() !=
             Settings::getInstance()->getBool("MediaViewerKeepVideoRunning")) {
@@ -69,6 +72,7 @@ GuiMediaViewerOptions::GuiMediaViewerOptions(const std::string& title)
     auto stretchVideos = std::make_shared<SwitchComponent>();
     stretchVideos->setState(Settings::getInstance()->getBool("MediaViewerStretchVideos"));
     addWithLabel(_("STRETCH VIDEOS TO SCREEN RESOLUTION"), stretchVideos);
+    lockPolicyRow("MediaViewerStretchVideos", stretchVideos.get());
     addSaveFunc([stretchVideos, this] {
         if (stretchVideos->getState() !=
             Settings::getInstance()->getBool("MediaViewerStretchVideos")) {
@@ -81,6 +85,7 @@ GuiMediaViewerOptions::GuiMediaViewerOptions(const std::string& title)
     auto videoScanlines = std::make_shared<SwitchComponent>();
     videoScanlines->setState(Settings::getInstance()->getBool("MediaViewerVideoScanlines"));
     addWithLabel(_("RENDER SCANLINES FOR VIDEOS"), videoScanlines);
+    lockPolicyRow("MediaViewerVideoScanlines", videoScanlines.get());
     addSaveFunc([videoScanlines, this] {
         if (videoScanlines->getState() !=
             Settings::getInstance()->getBool("MediaViewerVideoScanlines")) {
@@ -94,6 +99,7 @@ GuiMediaViewerOptions::GuiMediaViewerOptions(const std::string& title)
     auto videoBlur = std::make_shared<SwitchComponent>();
     videoBlur->setState(Settings::getInstance()->getBool("MediaViewerVideoBlur"));
     addWithLabel(_("RENDER BLUR FOR VIDEOS"), videoBlur);
+    lockPolicyRow("MediaViewerVideoBlur", videoBlur.get());
     addSaveFunc([videoBlur, this] {
         if (videoBlur->getState() != Settings::getInstance()->getBool("MediaViewerVideoBlur")) {
             Settings::getInstance()->setBool("MediaViewerVideoBlur", videoBlur->getState());
@@ -106,6 +112,7 @@ GuiMediaViewerOptions::GuiMediaViewerOptions(const std::string& title)
     screenshotScanlines->setState(
         Settings::getInstance()->getBool("MediaViewerScreenshotScanlines"));
     addWithLabel(_("RENDER SCANLINES FOR SCREENSHOTS AND TITLES"), screenshotScanlines);
+    lockPolicyRow("MediaViewerScreenshotScanlines", screenshotScanlines.get());
     addSaveFunc([screenshotScanlines, this] {
         if (screenshotScanlines->getState() !=
             Settings::getInstance()->getBool("MediaViewerScreenshotScanlines")) {

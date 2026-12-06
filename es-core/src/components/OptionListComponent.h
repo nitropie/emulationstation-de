@@ -159,6 +159,15 @@ public:
     }
 
     const int getNumEntries() { return static_cast<int>(mEntries.size()); }
+    std::string getEntryName(int index) { return mEntries.at(index).name; }
+    T getEntryObject(int index) { return mEntries.at(index).object; }
+    bool getEntrySelected(int index) { return mEntries.at(index).selected; }
+    void selectEntryByObject(const T& object)
+    {
+        for (auto& entry : mEntries)
+            entry.selected = entry.object == object;
+        onSelectedChanged();
+    }
 
     std::vector<T> getSelectedObjects()
     {

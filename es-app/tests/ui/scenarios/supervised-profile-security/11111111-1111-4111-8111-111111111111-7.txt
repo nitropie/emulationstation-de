@@ -1,0 +1,18 @@
+# The clear is a committed mutation: a fresh start sees no passcode and both
+# requirements off, before anything is set again.
+wait-text "First fixture game." 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+key return down
+key return up
+wait-text "PROFILE INFO" 120
+key down down
+key down up
+key return down
+key return up
+wait-text "SET PASSCODE" 200
+assert-absent "REMOVE PASSCODE"
+wait-text "security passcode=false login=off login-locked=false kiosk=off kiosk-enabled=false gate-required=false gate-available=true" 200
+capture security-cleared-relaunch
+quit

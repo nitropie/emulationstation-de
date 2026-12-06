@@ -1,0 +1,10 @@
+{
+  "runs": 2,
+  "fixture": "noprofile",
+  "passcode": {
+    "hash": "pbkdf2_sha256$100000$bml0cm9waWUtZ3Vlc3QhIQ==$vgeEZrijjImmSsUW8YVJFbBxgKuEfcnHmDejk1s0rpQ="
+  },
+  "launch": [
+    "passcode-verify.txt"
+  ]
+}

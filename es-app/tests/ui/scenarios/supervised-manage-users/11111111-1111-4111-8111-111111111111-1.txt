@@ -1,0 +1,53 @@
+wait-text "First fixture game." 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+key down down
+key down up
+key return down
+key return up
+wait-text "ACCOUNTS" 200
+wait-frames 30
+capture accounts-menu
+key return down
+key return up
+wait-text "MANAGE USERS" 200
+wait-text "David" 200
+key down down
+key down up
+key return down
+key return up
+wait-text "PROMOTE TO ADMIN" 200
+key return down
+key return up
+capture manage-promote
+capture action-11111111-1111-4111-8111-111111111111-1
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+wait-text "ACCOUNTS" 200
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+wait-text "SCOPE" 200
+key left down
+key left up
+wait-frames 10
+wait-text "factory defaults" 200
+wait-frames 5
+capture history-device-list
+key backspace down
+key backspace up
+quit

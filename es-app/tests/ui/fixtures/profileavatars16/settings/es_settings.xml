@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<settings>
+    <string name="SaveGamelistsMode" value="on exit" />
+    <bool name="ShowHiddenGames" value="false" />
+    <bool name="ShowQuitMenu" value="true" />
+</settings>

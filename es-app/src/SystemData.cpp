@@ -22,7 +22,7 @@
 #include "UIModeController.h"
 #include "Window.h"
 #include "profiles/ProfileMode.h"
-#include "profiles/ProfileStateJsonStore.h"
+#include "profiles/ProfileStateStore.h"
 #include "resources/ResourceManager.h"
 #include "utils/FileSystemUtil.h"
 #include "utils/LocalizationUtil.h"

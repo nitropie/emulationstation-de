@@ -1,0 +1,20 @@
+{
+  "runs": 2,
+  "chooser": {
+    "fixture": "chooser-boot",
+    "onboarding": true,
+    "powerMenu": true,
+    "settings": {
+      "VirtualKeyboard": false
+    }
+  },
+  "launch": [
+    "onboarding-keyboard.txt"
+  ],
+  "exitStatus": 42,
+  "request": {
+    "expect": "bytes",
+    "golden": "session-request-create-admin.golden.json"
+  },
+  "unchanged": true
+}

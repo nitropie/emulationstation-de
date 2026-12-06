@@ -1,0 +1,15 @@
+{
+  "runs": 2,
+  "chooser": {
+    "fixture": "chooser-boot"
+  },
+  "launch": [
+    "chooser-power-shutdown.txt"
+  ],
+  "exitStatus": 0,
+  "shutdownCommand": "poweroff",
+  "request": {
+    "expect": "absent"
+  },
+  "unchanged": true
+}

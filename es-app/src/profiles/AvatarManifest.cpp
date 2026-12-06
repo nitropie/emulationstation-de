@@ -10,6 +10,8 @@
 
 #include "profiles/ProfileJson.h"
 
+#include "resources/ResourceManager.h"
+
 #include "rapidjson/document.h"
 
 #include <set>
@@ -22,6 +24,16 @@ namespace
         return separator == std::string::npos ? std::string {"."} : path.substr(0, separator);
     }
 } // namespace
+
+std::string ProfileAvatars::defaultManifestPath()
+{
+    return ResourceManager::getInstance().getResourcePath(":/avatars/avatars.json");
+}
+
+std::string ProfileAvatars::resolveManifestPath(const std::string& explicitPath)
+{
+    return explicitPath.empty() ? defaultManifestPath() : explicitPath;
+}
 
 bool ProfileAvatars::isAvatarId(const std::string& text)
 {

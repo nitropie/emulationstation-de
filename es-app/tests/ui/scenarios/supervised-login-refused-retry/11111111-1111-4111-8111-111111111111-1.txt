@@ -1,0 +1,6 @@
+# The hidden difficulty: the gated profile must start only after the supervisor
+# verified the second, correct passcode. It is not in first-login mode.
+wait-text "First fixture game." 600
+assert-absent "SET PASSCODE"
+capture gated-profile
+quit

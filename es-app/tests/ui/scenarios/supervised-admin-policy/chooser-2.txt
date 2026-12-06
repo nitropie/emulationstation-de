@@ -1,0 +1,7 @@
+wait-text "chooser focus=0 entries=David" 300
+key right down
+key right up
+wait-text "chooser focus=1" 120
+key return down
+key return up
+expect-exit

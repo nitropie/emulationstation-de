@@ -1,6 +1,6 @@
 # Second's first start. David's favourite must not be visible: the personal favourite counter
 # starts at zero and the first game carries no mark. Second marks the second game instead and
-# switches back to David.
+# logs out.
 wait-text "Super Nintendo Entertainment System" 600
 assert-text "First fixture game."
 assert-text " 2   0"
@@ -27,14 +27,38 @@ wait-text "Super Nintendo Entertainment System" 300
 key escape down
 key escape up
 wait-text "MAIN MENU" 120
+assert-absent "SWITCH PROFILE"
+
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
 key down down
 key down up
 key return down
 key return up
-wait-text "David" 300
-assert-text "Second  ACTIVE"
-capture second-switch-dialog
-
+wait-text "LOGOUT" 300
+key return down
+key return up
+wait-text "REALLY LOGOUT?" 300
 key return down
 key return up
 expect-exit

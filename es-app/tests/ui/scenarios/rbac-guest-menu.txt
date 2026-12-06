@@ -1,0 +1,41 @@
+# The Guest Start menu is the dedicated Guest menu: audio volume and LOGOUT
+# only, with no settings, network, kiosk, profile or power surface.
+wait-text "Super Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 60
+key escape down
+key escape up
+wait-text "SYSTEM VOLUME" 200
+assert-text "LOGOUT"
+assert-absent "SOUND SETTINGS"
+assert-absent "PROFILE"
+assert-absent "UI SETTINGS"
+assert-absent "INPUT DEVICE SETTINGS"
+assert-absent "WI-FI"
+assert-absent "BLUETOOTH"
+assert-absent "GAME COLLECTION SETTINGS"
+assert-absent "OTHER SETTINGS"
+assert-absent "UTILITIES"
+assert-absent "ENTER KIOSK MODE"
+assert-absent "QUIT"
+assert-absent "REBOOT SYSTEM"
+assert-absent "POWER OFF SYSTEM"
+assert-absent "SHUTDOWN SYSTEM"
+# The menu opens with a short scale-in animation; capture the settled frame.
+wait-frames 30
+capture guest-menu
+
+# Select in a Guest session must not open the gamelist options: the menu is a
+# settings surface (sorting, filters, metadata and collection editing).
+key backspace down
+key backspace up
+wait-frames 30
+controller back down
+controller back up
+wait-frames 30
+assert-absent "EDIT THIS GAME'S METADATA"
+assert-absent "GAMELIST OPTIONS"
+capture guest-select-denied
+quit

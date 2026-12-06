@@ -1,7 +1,7 @@
 # Native UI test scenarios
 
-Runs the real `es-de` binary headless, drives it with injected SDL input, and asserts the
-rendered scene and the persisted data. It runs in the es-de derivation check as the
+Runs the `es-de-ui-test` build of the frontend headless, drives it with injected SDL input, and
+asserts the rendered scene and the persisted data. It runs in the es-de derivation check as the
 `es-ui-tests` ctest and can be run by hand.
 
 ## How it runs
@@ -21,7 +21,10 @@ file-write or network primitive; it can only inject input, inspect the scene and
 The runner (`run_ui_tests.py`) stages a fresh `HOME` and `ESDE_APPDATA_DIR` from a fixture for
 every run, starts the binary with the SDL `offscreen` video driver on Mesa `llvmpipe`, checks the
 scenario result and the persisted gamelist, and runs each scenario twice to compare the asserted
-scene text and persisted values.
+scene text and persisted values. Independent scenarios run on bounded workers (`--jobs N`,
+default `min(4, cpu_count)`): `chooser-boot` runs first, `wifi-*` scenarios run sequentially on
+the shared session D-Bus, and the rest overlap. Each `PASS` line and `results.json` carries the
+scenario's `elapsedSeconds`.
 
 ## Running
 
@@ -34,6 +37,8 @@ ctest -R es-ui-tests --output-on-failure
 Inside a nix build of the package, this is part of `checkPhase` together with `es-core-tests` and
 `es-app-tests`.
 
+The check phase builds `es-de-ui-test`, the same frontend linked with the real
+`UiTestDriver`; the shipped `es-de` links a no-op stub and carries no test hook.
 To run a single scenario by hand, point the binary at a fixture and a scenario:
 
 ```
@@ -41,7 +46,7 @@ export ES_DE_UI_EGL_VENDOR_DIR=/run/opengl-driver/share/glvnd/egl_vendor.d
 export ES_DE_UI_MESA_DRIVERS=/run/opengl-driver/lib/dri
 export ES_DE_UI_LIBGLVND_DIR=/run/opengl-driver/lib
 python3 es-app/tests/ui/run_ui_tests.py \
-  --binary ./es-de \
+  --binary ./es-de-ui-test \
   --fixtures es-app/tests/ui/fixtures \
   --scenarios es-app/tests/ui/scenarios \
   --work-dir /tmp/es-ui-tests \
@@ -65,14 +70,25 @@ are the only escapes.
 | `assert-cursor "NAME"` | Fail unless the active gamelist cursor is the named entry. |
 | `capture NAME` | Print the frame hashes and the scene text under `NAME`. |
 | `key NAME down\|up` | Push an SDL keyboard event. Names: `escape`, `return`, `backspace`, `insert`, `delete`, `up`, `down`, `left`, `right`, `pageup`, `pagedown`, `home`, `end`, or any SDL key name. |
-| `controller NAME down\|up` | Push an SDL controller event from an attached virtual controller. Names: `a`, `b`, `x`, `y`, `start`, `back`, `up`, `down`, `left`, `right`, `leftshoulder`, `rightshoulder`. |
+| `controller NAME down\|up` | Push an SDL controller event from an attached virtual controller. Names: `a`, `b`, `x`, `y`, `start`, `back`, `up`, `down`, `left`, `right`, `leftshoulder`, `rightshoulder`, `lefttrigger`, `righttrigger` (the triggers are axis events). |
 | `text "TEXT"` | Push an SDL text input event. |
+| `passcode-verify` | Open the real `GuiPasscodePrompt` in verify mode against the scenario's `passcode.hash`. |
+| `passcode-verify-nocancel` | The same, with cancellation disabled. |
+| `passcode-set DIGITS` | Open the real prompt in set+confirm mode; `DIGITS` is the code the scenario types and the runner expects to verify. |
+| `passcode-set-nocancel DIGITS` | The same, with cancellation disabled. |
 | `expect-exit` | Declare that the application is expected to exit on its own, for example through a dialog that quits. The runner then accepts a clean exit instead of a `PASS` line. |
 | `quit` | Quit through an SDL quit event. |
 
 Frame budgets are bounded (1 to 100000). The parser rejects unknown verbs, missing arguments, bad
 frame budgets, an unterminated quote and an empty script; the parser unit tests are in
 `es-app/tests/UiTestScriptTests.cpp`.
+
+The passcode verbs exist because the production flows that open the prompt land in later slices.
+They push the real modal, so every digit, delete, cancel and submit step travels the same input
+path a user's controller or keyboard uses. The prompt's outcome is exposed as scene text
+(`passcode-mode=…`, `passcode-result=verified|cancelled|saved`). A verify scenario supplies the
+stored hash through its `passcode.hash` expectation, which the runner validates as the exact
+`pbkdf2_sha256$100000$<16-byte salt>$<32-byte key>` form.
 
 ## Scene assertions
 
@@ -115,7 +131,8 @@ the nix store are read-only.
   "persisted": {
     "./F-Zero (USA).sfc": {"name": "F-Zero", "favorite": "false"},
     "./Super Mario World (USA).sfc": {"name": "Super Mario World", "favorite": "true"}
-  }
+  },
+  "shutdownCommand": "none"
 }
 ```
 
@@ -158,26 +175,26 @@ comparison.
 ## Profile scenarios
 
 `fixtures/profiled/` is the profile-mode fixture: a three-avatar manifest with its images, a
-catalog whose entries point into the run directory, and metadata files. The runner substitutes
-the run directory for `@RUN@` in `catalog.json.in`, exports `NITROPIE_PROFILE_CATALOG` and
-`NITROPIE_PROFILE_ID`, and declares the persisted metadata file and its backup as `files`.
-Both are compared byte for byte against the goldens, so an unknown key in the input has to
-survive and the atomic publisher has to leave the previous bytes in `profile.json.bak`.
-`fixtures/noprofile/` runs without those variables and asserts that the `PROFILE` entry is
-absent.
+catalog whose entries point into the run directory, and JSON metadata/state files that are the
+seed input. The runner substitutes the run directory for `@RUN@` in `catalog.json.in`, exports
+`NITROPIE_PROFILE_CATALOG` and `NITROPIE_PROFILE_ID`, and transcodes the JSON into the profile's
+`profile.db`; `profile.json` and `profile-state/*.json` are never staged. A `database` expectation
+dumps the database and compares it to its golden, and `unchanged: true` also pins the file bytes
+and forbids a `-wal`/`-shm` side file. `fixtures/noprofile/` runs without those variables and
+asserts that the `PROFILE` entry is absent.
 
-A fixture may also ship `profile-state/<system>.json`; the runner stages it into the profile's
-appdata and the declared `files` goldens prove that loading the library leaves the personal state
-and the shared gamelist byte-identical. Profile-mode scenarios assert what the overlay does: a
-stored favourite sorts first and appears in the counters, a stored hidden game is absent, and a
-shared gamelist whose stale personal tags or preference elements disagree with the state changes
-nothing on screen.
+A fixture may also ship `profile-state/<system>.json`; the runner seeds its rows into the profile
+database, and the declared goldens prove what the overlay does: a stored favourite sorts first and
+appears in the counters, a stored hidden game is absent, and a shared gamelist whose stale
+personal tags or preference elements disagree with the database changes nothing on screen.
 
-When a store cannot be resolved (a corrupt or too-new state file), the frontend shows the reason
-before it offers the library and holds off the start view. `profilerecover` presses the first
-dialog button to recover from `.bak`; `profileunresolved` has no backup, so its only button quits
-and the scenario uses `expect-exit`. `noprofile-state-ignored` plants a state file without the
-profile environment and asserts that legacy mode ignores it.
+When the database cannot be resolved (a corrupt or newer schema), the frontend shows the reason
+before it offers the library and holds off the start view. `profileunresolved` seeds
+`PRAGMA user_version = 2`, so its only button quits and the scenario uses `expect-exit` and pins
+the database bytes. `profileflushfail` seeds write-failure triggers on `play_status` so the flush
+fails deterministically; the message box names the failed group and the stored rows stay
+unchanged. `noprofile-state-ignored` plants a state file without the profile environment and
+asserts that legacy mode ignores it.
 
 A scenario can launch the frontend more than once over the same staged data. The expectations
 JSON is the scenario; its scripts are named in `launch`, so `profilerestart-part1.txt` and
@@ -186,9 +203,8 @@ JSON is the scenario; its scripts are named in `launch`, so `profilerestart-part
 ```json
 {
   "launch": ["profilerestart-part1.txt", "profilerestart-part2.txt"],
-  "files": [
-    { "path": "profile/profile.json", "golden": "profile-restart.json" },
-    { "path": "profile/profile.json.bak", "golden": "profile-renamed.json" }
+  "database": [
+    { "path": "profile/profile.db", "golden": "dump-profile-restart.json" }
   ]
 }
 ```
@@ -215,22 +231,17 @@ check with the scene dump instead of in the persisted file. The captures print t
 field text, which is how the grid path was established: the key that was focused is the one
 whose character appears in the field after A.
 
-## Profile switch scenarios
+## Profile switching and logout
 
-A scenario with a `switch` block runs in profile mode with a second declared profile and the
-session supervisor's switch environment. The active profile is the normal `profile` block entry;
-`switch.second` names the second profile's canonical id and a metadata fixture file. The runner
-appends it to the generated catalog under `profiles/second/`, sets
-`NITROPIE_SESSION_MODE=profile`, a fresh nonce, `NITROPIE_SESSION_ROOT` and
-`NITROPIE_SWITCH_REQUEST`, and passes a fresh readiness pipe; the expected line is
-`READY <nonce> <active id>`.
-
-`profile-switch-happy` opens the main menu, asserts the `SWITCH PROFILE` entry, opens the dialog
-(both names, the active one tagged, focus on the other), accepts the other profile and expects
-exit 42 plus the whole request file with source = active and target = the second profile (only
-requestId and nonce masked). `files` goldens prove both metadata files and the shared gamelist
-stay byte-identical. `profile-switch-same` moves back to the active row and accepts it: both
-menus close, no request is written, the start view remains and the driver quits with 0.
+The in-app SWITCH PROFILE menu was removed, together with its reduced kid menu. A profile change
+is made from the boot chooser: the chooser writes the supervisor's switch request and the
+supervisor restarts the target profile. The QUIT menu carries LOGOUT in a multi-profile session:
+it writes the same request with `targetProfileId: "chooser"` and the supervisor returns to the
+chooser. The runner's `switch` block still stages the two-profile session environment and checks
+the request bytes, so the `profile-logout-*` scenarios use it. They cover the happy path (with
+the full QUIT menu), a failed settings flush and the collection-edit blocker.
+`supervised-switch-roundtrip` drives the real supervisor through two logouts and proves
+profile-state isolation; `supervised-start-failure` logs out before the injected failed start.
 
 ## Chooser scenarios
 
@@ -317,6 +328,11 @@ and capped at 160 characters plus `...`. The notice scenarios are
 `chooser-notice-invalid` (no banner, `session notice ignored` in the log) and
 `chooser-notice-long-message`.
 
+The chooser always offers the SHUTDOWN SYSTEM and REBOOT SYSTEM buttons below the grid.
+`chooser-power-shutdown` and `chooser-power-reboot` cover both actions. A scenario declares the expected
+platform command as `shutdownCommand` (`poweroff`, `reboot` or `none`); the UI test driver
+records the command instead of running it, so a scenario never shuts the build host down.
+
 `sceneBaseline` compares a capture with a capture of an earlier scenario: every baseline line
 must still be present, the extra lines are counted (`addedLines`) and the frame hash must stay
 the same or change as declared. The notice scenarios use `chooser-boot` as the baseline, proving
@@ -328,7 +344,7 @@ frame. `sceneControlFree` fails when a captured scene line contains a control ch
 A scenario with a `supervised` block runs the compiled `nitropie-session` supervisor, which
 starts the real frontend as its children. The supervisor is passed with `--supervisor`; when it
 is absent the runner fails the scenario instead of skipping it. The packaged check supplies the
-path through `NITROPIE_SESSION_BIN`, because ctest owns the runner's command line.
+path through `NITROPIE_DAEMON_BIN`, because ctest owns the runner's command line.
 
 The runner stages the production shape: four disjoint roots (`L` library, `P` profiles, `R`
 session, `B` backups) with the canonical per-profile layout, the catalog and the
@@ -337,8 +353,8 @@ startup. A generated wrapper is the supervisor's `--exec` and `--chooser-exec`: 
 driver script from `NITROPIE_SESSION_MODE` and `NITROPIE_PROFILE_ID` plus a per-id start counter
 (`chooser.txt`, `<id>-1.txt`, `<id>-2.txt`, ...), records one JSON ledger line per start (mode,
 profile, nonce, pid, HOME, XDG_RUNTIME_DIR, script) and execs the real frontend. The scripts live
-in a directory named after the scenario, so `supervised-switch-roundtrip/chooser.txt` belongs to
-`supervised-switch-roundtrip.json`.
+in a directory named after the scenario, so `supervised-chooser-second/chooser.txt` belongs to
+`supervised-chooser-second.json`.
 
 The `supervised.expect` block declares the supervisor exit status, the exact child lifecycle
 event order (`child-started`, `child-ready`, `switch-accepted`), the expected starts and their

@@ -30,6 +30,10 @@
 #include "SystemStatus.h"
 #include "guis/GuiDetectDevice.h"
 #include "guis/GuiLaunchScreen.h"
+#include "guis/GuiMsgBox.h"
+#include "guis/GuiOnboarding.h"
+#include "guis/GuiWelcome.h"
+#include "guis/GuiPasscodePrompt.h"
 #include "guis/GuiProfileChooser.h"
 #include "utils/FileSystemUtil.h"
 #include "utils/LocalizationUtil.h"
@@ -38,8 +42,12 @@
 #include "views/ViewController.h"
 
 #include "profiles/ProfileChooserModel.h"
+#include "profiles/DeviceSettingsStore.h"
+#include "profiles/GuestExit.h"
+#include "profiles/KioskExit.h"
 #include "profiles/ProfileMode.h"
 #include "profiles/ProfileSwitch.h"
+#include "profiles/SessionAction.h"
 
 #include "UiTestDriver.h"
 
@@ -244,6 +252,7 @@ bool parseArguments(const std::vector<std::string>& arguments)
             }
             const int displayIndex {stoi(arguments[i + 1])};
             Settings::getInstance()->setInt("DisplayIndex", displayIndex);
+            Settings::getInstance()->markEphemeral("DisplayIndex");
             settingsNeedSaving = true;
             ++i;
         }
@@ -268,7 +277,9 @@ bool parseArguments(const std::vector<std::string>& arguments)
                 return false;
             }
             Settings::getInstance()->setInt("ScreenWidth", width);
+            Settings::getInstance()->markEphemeral("ScreenWidth");
             Settings::getInstance()->setInt("ScreenHeight", height);
+            Settings::getInstance()->markEphemeral("ScreenHeight");
             i += 2;
         }
         else if (arguments[i] == "--screenoffset") {
@@ -279,7 +290,9 @@ bool parseArguments(const std::vector<std::string>& arguments)
             const int x {stoi(arguments[i + 1])};
             const int y {stoi(arguments[i + 2])};
             Settings::getInstance()->setInt("ScreenOffsetX", x);
+            Settings::getInstance()->markEphemeral("ScreenOffsetX");
             Settings::getInstance()->setInt("ScreenOffsetY", y);
+            Settings::getInstance()->markEphemeral("ScreenOffsetY");
             i += 2;
         }
         else if (arguments[i] == "--screenrotate") {
@@ -294,6 +307,7 @@ bool parseArguments(const std::vector<std::string>& arguments)
                 return false;
             }
             Settings::getInstance()->setInt("ScreenRotate", stoi(arguments[i + 1]));
+            Settings::getInstance()->markEphemeral("ScreenRotate");
             settingsNeedSaving = true;
             ++i;
         }
@@ -311,6 +325,7 @@ bool parseArguments(const std::vector<std::string>& arguments)
             const bool fullscreenPadding {
                 (fullscreenPaddingValue == "on" || fullscreenPaddingValue == "1") ? true : false};
             Settings::getInstance()->setBool("FullscreenPadding", fullscreenPadding);
+            Settings::getInstance()->markEphemeral("FullscreenPadding");
             ++i;
         }
         else if (arguments[i] == "--vsync") {
@@ -326,6 +341,7 @@ bool parseArguments(const std::vector<std::string>& arguments)
             }
             const bool vSync {(vSyncValue == "on" || vSyncValue == "1") ? true : false};
             Settings::getInstance()->setBool("VSync", vSync);
+            Settings::getInstance()->markEphemeral("VSync");
             ++i;
         }
         else if (arguments[i] == "--max-vram") {
@@ -335,6 +351,7 @@ bool parseArguments(const std::vector<std::string>& arguments)
             }
             const int maxVRAM {stoi(arguments[i + 1])};
             Settings::getInstance()->setInt("MaxVRAM", maxVRAM);
+            Settings::getInstance()->markEphemeral("MaxVRAM");
             settingsNeedSaving = true;
             ++i;
         }
@@ -355,12 +372,14 @@ bool parseArguments(const std::vector<std::string>& arguments)
                 return false;
             }
             Settings::getInstance()->setInt("AntiAliasing", antiAlias);
+            Settings::getInstance()->markEphemeral("AntiAliasing");
             settingsNeedSaving = true;
             ++i;
         }
 #endif
         else if (arguments[i] == "--no-splash") {
             Settings::getInstance()->setBool("SplashScreen", false);
+            Settings::getInstance()->markEphemeral("SplashScreen");
         }
 #if defined(APPLICATION_UPDATER)
         else if (arguments[i] == "--no-update-check") {
@@ -369,28 +388,32 @@ bool parseArguments(const std::vector<std::string>& arguments)
 #endif
         else if (arguments[i] == "--gamelist-only") {
             Settings::getInstance()->setBool("ParseGamelistOnly", true);
+            Settings::getInstance()->markEphemeral("ParseGamelistOnly");
             settingsNeedSaving = true;
         }
         else if (arguments[i] == "--ignore-gamelist") {
             Settings::getInstance()->setBool("IgnoreGamelist", true);
+            Settings::getInstance()->markEphemeral("IgnoreGamelist");
         }
         else if (arguments[i] == "--show-hidden-files") {
             Settings::getInstance()->setBool("ShowHiddenFiles", true);
+            Settings::getInstance()->markEphemeral("ShowHiddenFiles");
             settingsNeedSaving = true;
         }
         else if (arguments[i] == "--show-hidden-games") {
             Settings::getInstance()->setBool("ShowHiddenGames", true);
+            Settings::getInstance()->markEphemeral("ShowHiddenGames");
             settingsNeedSaving = true;
         }
         else if (arguments[i] == "--force-full") {
             Settings::getInstance()->setString("UIMode", "full");
+            Settings::getInstance()->markEphemeral("UIMode");
             Settings::getInstance()->setBool("ForceFull", true);
-        }
-        else if (arguments[i] == "--force-kiosk") {
-            Settings::getInstance()->setBool("ForceKiosk", true);
+            Settings::getInstance()->markEphemeral("ForceFull");
         }
         else if (arguments[i] == "--force-kid") {
             Settings::getInstance()->setBool("ForceKid", true);
+            Settings::getInstance()->markEphemeral("ForceKid");
         }
         else if (arguments[i] == "--force-input-config") {
             forceInputConfig = true;
@@ -400,7 +423,9 @@ bool parseArguments(const std::vector<std::string>& arguments)
         }
         else if (arguments[i] == "--debug") {
             Settings::getInstance()->setBool("Debug", true);
+            Settings::getInstance()->markEphemeral("Debug");
             Settings::getInstance()->setBool("DebugFlag", true);
+            Settings::getInstance()->markEphemeral("DebugFlag");
             Log::setReportingLevel(LogDebug);
         }
         else if (arguments[i] == "--version" || arguments[i] == "-v") {
@@ -433,7 +458,7 @@ bool parseArguments(const std::vector<std::string>& arguments)
 "  --show-hidden-files                   Show hidden files and folders\n"
 "  --show-hidden-games                   Show hidden games\n"
 "  --force-full                          Force the UI mode to Full\n"
-"  --force-kiosk                         Force the UI mode to Kiosk\n"
+
 "  --force-kid                           Force the UI mode to Kid\n"
 "  --force-input-config                  Force configuration of input devices\n"
 "  --create-system-dirs                  Create game system directories\n"
@@ -454,6 +479,7 @@ bool parseArguments(const std::vector<std::string>& arguments)
 
     if (Settings::getInstance()->getBool("IgnoreGamelist")) {
         Settings::getInstance()->setBool("ParseGamelistOnly", false);
+        Settings::getInstance()->markEphemeral("ParseGamelistOnly");
         settingsNeedSaving = true;
     }
 
@@ -611,6 +637,18 @@ int main(int argc, char* argv[])
     // Read the switch environment and set FD_CLOEXEC on the readiness pipe before anything can
     // spawn a process, so an emulator never inherits it.
     ProfileSwitch::initialize();
+    // Read the Guest exit gate once and drop the hash before any child process
+    // can inherit it.
+    GuestExit::initialize();
+    KioskExit::initialize();
+    DeviceSettings::initialize();
+
+    // zp2.4c: a profile-mode child is fed by the runtime settings bundle and profile store, so
+    // the startup read of <appdata>/settings/es_settings.xml is skipped. The chooser has no
+    // NITROPIE_PROFILE_ID (the supervisor removes it), and legacy mode has none either, so both
+    // keep the constructor load.
+    if (std::getenv("NITROPIE_PROFILE_ID") != nullptr)
+        Settings::skipInitialLoad();
 
     const auto applicationStartTime {std::chrono::system_clock::now()};
 
@@ -701,10 +739,17 @@ int main(int argc, char* argv[])
     Utils::Platform::Android::setROMDirectory();
 #endif
 
-    if (!Settings::getInstance()->getBool("DebugFlag") &&
-        Settings::getInstance()->getBool("DebugMode")) {
-        Settings::getInstance()->setBool("Debug", true);
-        Log::setReportingLevel(LogDebug);
+    // Profile mode evaluates the debug switch after ProfileMode::initialize(), because the profile
+    // reset discards a DebugMode that only came from es_settings.xml. Legacy and chooser mode keep
+    // the upstream ordering.
+    const bool profileModeEnvironment {!ProfileSwitch::isChooserMode() &&
+                                       ProfileMode::environmentPresent()};
+    if (!profileModeEnvironment) {
+        if (!Settings::getInstance()->getBool("DebugFlag") &&
+            Settings::getInstance()->getBool("DebugMode")) {
+            Settings::getInstance()->setBool("Debug", true);
+            Log::setReportingLevel(LogDebug);
+        }
     }
 
 #if defined(FREEIMAGE_LIB)
@@ -798,9 +843,12 @@ int main(int argc, char* argv[])
 #if defined(__EMSCRIPTEN__)
     // TODO: Remove when application window resizing has been implemented.
     Settings::getInstance()->setBool("Debug", true);
+    Settings::getInstance()->markEphemeral("Debug");
     Log::setReportingLevel(LogDebug);
     Settings::getInstance()->setInt("ScreenWidth", 1280);
+    Settings::getInstance()->markEphemeral("ScreenWidth");
     Settings::getInstance()->setInt("ScreenHeight", 720);
+    Settings::getInstance()->markEphemeral("ScreenHeight");
 #endif
 
     bool migratedSettings {false};
@@ -822,13 +870,17 @@ int main(int argc, char* argv[])
         }
         std::string settingsPathOld;
         std::string settingsPathNew;
-        settingsPathOld = Utils::FileSystem::getAppDataDirectory() + "/es_settings.xml";
-        settingsPathNew = Utils::FileSystem::getAppDataDirectory() + "/settings/es_settings.xml";
-        if (!Utils::FileSystem::exists(settingsPathNew) &&
-            Utils::FileSystem::exists(settingsPathOld)) {
-            Utils::FileSystem::renameFile(settingsPathOld, settingsPathNew, false);
-            Settings::getInstance()->loadFile();
-            migratedSettings = true;
+        // Profile mode never touches es_settings.xml: the profile database owns the settings.
+        if (!ProfileMode::isMode()) {
+            settingsPathOld = Utils::FileSystem::getAppDataDirectory() + "/es_settings.xml";
+            settingsPathNew =
+                Utils::FileSystem::getAppDataDirectory() + "/settings/es_settings.xml";
+            if (!Utils::FileSystem::exists(settingsPathNew) &&
+                Utils::FileSystem::exists(settingsPathOld)) {
+                Utils::FileSystem::renameFile(settingsPathOld, settingsPathNew, false);
+                Settings::getInstance()->loadFile();
+                migratedSettings = true;
+            }
         }
         settingsPathOld = Utils::FileSystem::getAppDataDirectory() + "/es_input.xml";
         settingsPathNew = Utils::FileSystem::getAppDataDirectory() + "/settings/es_input.xml";
@@ -840,17 +892,22 @@ int main(int argc, char* argv[])
     }
 
     {
-        // Check if the es_settings.xml file exists, and if not, create it.
+        // Check if the es_settings.xml file exists, and if not, create it. Profile mode owns no
+        // settings file; command-line settings are ephemeral there and are never persisted.
+        // Every profile start still reaches saveFile() through the ApplicationRelease block
+        // below, so a dropped stored row is committed at startup with source 'ui'.
         std::string settingsPath {Utils::FileSystem::getAppDataDirectory() +
                                   "/settings/es_settings.xml"};
 
-        if (!Utils::FileSystem::exists(settingsPath)) {
-            LOG(LogInfo) << "Settings file es_settings.xml does not exist, creating it...";
-            Settings::getInstance()->saveFile();
-        }
-        else if (settingsNeedSaving) {
-            LOG(LogInfo) << "Saving settings that were modified by command line options...";
-            Settings::getInstance()->saveFile();
+        if (!ProfileMode::isMode()) {
+            if (!Utils::FileSystem::exists(settingsPath)) {
+                LOG(LogInfo) << "Settings file es_settings.xml does not exist, creating it...";
+                Settings::getInstance()->saveFile();
+            }
+            else if (settingsNeedSaving) {
+                LOG(LogInfo) << "Saving settings that were modified by command line options...";
+                Settings::getInstance()->saveFile();
+            }
         }
     }
 
@@ -1097,6 +1154,10 @@ int main(int argc, char* argv[])
 
     renderer = Renderer::getInstance();
     window = Window::getInstance();
+    // Declared before the chooser branch: the chooser and the onboarding wizard idle behind the
+    // same timer, and a gamelist-free screensaver must exist there too.
+    Screensaver screensaver;
+    ViewController::getInstance()->setMenuColors();
 
     // Chooser mode: a neutral screen before any library state exists. Branch before
     // ViewController, CollectionSystemsManager, the theme list, SystemData and every gamelist or
@@ -1108,11 +1169,19 @@ int main(int argc, char* argv[])
             return 1;
         }
 
-        ProfileChooser::Model chooser {ProfileChooser::Model::fromEnvironment()};
-        if (!chooser.isUsable()) {
-            LOG(LogError) << "The profile chooser is not usable: " << chooser.error();
+        const char* onboarding {std::getenv("NITROPIE_ONBOARDING")};
+        if (onboarding != nullptr && std::string {onboarding} == "1") {
+            // A device with no profile: the wizard has no catalog and gets the
+            // avatar manifest directly from the supervisor.
+            window->pushGui(new GuiWelcome());
         }
-        window->pushGui(new GuiProfileChooser(std::move(chooser)));
+        else {
+            ProfileChooser::Model chooser {ProfileChooser::Model::fromEnvironment()};
+            if (!chooser.isUsable()) {
+                LOG(LogError) << "The profile chooser is not usable: " << chooser.error();
+            }
+            window->pushGui(new GuiProfileChooser(std::move(chooser)));
+        }
 
         // The normal application loop also sends the readiness acknowledgement after the first
         // completed frame, which is exactly the chooser contract.
@@ -1138,7 +1207,6 @@ int main(int argc, char* argv[])
 
     ViewController::getInstance()->setMenuColors();
     CollectionSystemsManager::getInstance();
-    Screensaver screensaver;
     MediaViewer mediaViewer;
     PDFViewer pdfViewer;
     GuiLaunchScreen guiLaunchScreen;
@@ -1192,6 +1260,32 @@ int main(int argc, char* argv[])
 #endif
 
     window->pushGui(ViewController::getInstance());
+
+    // A profile that must set its passcode at first login gets the mandatory
+    // modal as soon as the profile starts, before the library is usable. The
+    // commit is the supervisor's self-only `set-passcode` action; cancel is a
+    // plain logout back to the chooser. Neither is decided locally.
+    const char* mustSetPassword {std::getenv("NITROPIE_MUST_SET_PASSWORD")};
+    if (mustSetPassword != nullptr && std::string {mustSetPassword} == "1") {
+        window->pushGui(new GuiPasscodePrompt(
+            GuiPasscodePrompt::Mode::CollectNew,
+            [](const std::string& passcode) {
+                SessionAction::Request request;
+                request.kind = SessionAction::Kind::SetPasscode;
+                request.passcode = passcode;
+                std::string error;
+                if (!SessionAction::publish(request, error))
+                    Window::getInstance()->pushGui(new GuiMsgBox(error));
+            },
+            [] {
+                SessionAction::Request request;
+                request.kind = SessionAction::Kind::Logout;
+                std::string error;
+                if (!SessionAction::publish(request, error))
+                    Window::getInstance()->pushGui(new GuiMsgBox(error));
+            },
+            true));
+    }
 
     if (Settings::getInstance()->getBool("SplashScreen"))
         window->renderSplashScreen(Window::SplashScreenState::SCANNING, 0.0f);

@@ -1,0 +1,40 @@
+# The virtual-keyboard name editor is centered, and a physical keyboard types into it at once.
+# Backspace edits the field instead of opening SAVE CHANGES?, and Enter accepts. The accepted
+# name is staged in PROFILE INFO; leaving the screen commits it.
+wait-text "Super Nintendo Entertainment System" 600
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+key return down
+key return up
+wait-text "PROFILE INFO" 300
+key return down
+key return up
+wait-text "profile-info name=David avatar=dog changed=false" 300
+
+# The DISPLAY NAME row is focused, so Accept opens the editor. The capture is the reference for
+# the centered 4C screen.
+key return down
+key return up
+wait-frames 10
+capture text-entry-centered
+
+# Typing works without moving the focus to the field first.
+text "z"
+wait-text "Davidz" 120
+# Backspace deletes the character, and must not close the popup with the save prompt.
+key backspace down
+key backspace up
+wait-frames 10
+assert-absent "Davidz"
+assert-absent "SAVE CHANGES?"
+wait-text "David" 120
+
+# Enter accepts the edited value into the staged draft.
+text "y"
+wait-text "Davidy" 120
+key return down
+key return up
+wait-text "profile-info name=Davidy avatar=dog changed=true" 300
+capture text-entry-saved
+quit

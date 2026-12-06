@@ -1,0 +1,17 @@
+# START on the chooser opens the always-available system menu.
+wait-text "chooser focus=0" 300
+key escape down
+key escape up
+wait-text "SYSTEM MENU" 120
+wait-frames 30
+assert-text "WI-FI"
+assert-text "BLUETOOTH"
+assert-text "SOUND SETTINGS"
+assert-text "REBOOT SYSTEM"
+assert-text "POWER OFF"
+assert-text "SUSPEND"
+capture chooser-system-menu
+key backspace down
+key backspace up
+wait-text "chooser focus=0" 120
+quit

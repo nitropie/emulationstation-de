@@ -54,7 +54,7 @@ namespace ProfileMode
     // System loading runs on the main thread (startup and ROM rescans), so no locking is needed.
     ProfileState::Store* storeForSystem(const std::string& system, const bool collectionSystem);
 
-    // zp2.5b history screens. The settings store, the revision store and the concrete SQLite store
+    // configuration history screens. The settings store, the revision store and the concrete SQLite store
     // of one system are needed for listing, restoring, labelling and pinning. They are the same
     // objects the runtime uses; no new persistence logic lives here.
     ProfileSettings::Store* settingsStore();

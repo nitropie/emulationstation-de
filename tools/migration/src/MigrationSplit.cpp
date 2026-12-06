@@ -1,6 +1,6 @@
 //  SPDX-License-Identifier: MIT
 //
-//  bad-penguin 6B: existing-fork gamelist split and reconstruction.
+//  Offline gamelist split and reconstruction helper.
 //
 //  See MigrationSplit.h. This translation unit never opens a file: it works on
 //  bytes supplied by the caller, so the command can keep every source open
@@ -386,7 +386,7 @@ namespace
     }
 
     // ------------------------------------------------------------------
-    // 6E: merge the shared document and the selected profile state back
+    // Merge the shared document and the selected profile state back
     // into the legacy single-file gamelist.
     // ------------------------------------------------------------------
 

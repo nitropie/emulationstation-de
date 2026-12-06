@@ -19,6 +19,7 @@
 #include "SystemStatus.h"
 #include "wifi/WifiMessageParser.h"
 #include "wifi/WifiState.h"
+#include "wifi/WifiTestHooks.h"
 
 #include <systemd/sd-bus.h>
 #include <systemd/sd-event.h>
@@ -106,10 +107,7 @@ namespace
         if (interfaceName.empty())
             return std::string {};
 
-        // The backend and native UI tests have no real interface to read a lease from, so the
-        // address can be provided from the environment for them. It is only read when set.
-        const char* testAddress {std::getenv("ES_DE_WIFI_IPV4_ADDRESS")};
-        if (testAddress != nullptr && testAddress[0] != '\0')
+        if (const char* testAddress {WifiTestHooks::ipv4AddressOverride()}; testAddress != nullptr)
             return std::string {testAddress};
 
         struct ifaddrs* addresses {nullptr};
@@ -523,8 +521,7 @@ namespace
 
         void openBus()
         {
-            const char* busKind {std::getenv("ES_DE_WIFI_DBUS_BUS")};
-            const bool useSession {busKind != nullptr && std::strcmp(busKind, "session") == 0};
+            const bool useSession {WifiTestHooks::useSessionBus()};
 
             const int result {useSession ? sd_bus_open_user(&mBus) : sd_bus_open_system(&mBus)};
             if (result < 0) {
@@ -541,7 +538,7 @@ namespace
 
         void openRfkill()
         {
-            const char* path {std::getenv("ES_DE_WIFI_RFKILL_PATH")};
+            const char* path {WifiTestHooks::rfkillPathOverride()};
             const char* rfkillPath {path == nullptr ? sRfkillPath : path};
 
             mRfkillFd = open(rfkillPath, O_RDWR | O_NONBLOCK | O_CLOEXEC);

@@ -643,7 +643,7 @@ int main(int argc, char* argv[])
     KioskExit::initialize();
     DeviceSettings::initialize();
 
-    // zp2.4c: a profile-mode child is fed by the runtime settings bundle and profile store, so
+    // A profile-mode child is fed by the runtime settings bundle and profile store, so
     // the startup read of <appdata>/settings/es_settings.xml is skipped. The chooser has no
     // NITROPIE_PROFILE_ID (the supervisor removes it), and legacy mode has none either, so both
     // keep the constructor load.

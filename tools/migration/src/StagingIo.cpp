@@ -1,6 +1,6 @@
 //  SPDX-License-Identifier: MIT
 //
-//  Descriptor-relative staging I/O for the 6B helper. See StagingIo.h.
+//  Descriptor-relative staging I/O for the migration helper. See StagingIo.h.
 //
 
 #include "StagingIo.h"

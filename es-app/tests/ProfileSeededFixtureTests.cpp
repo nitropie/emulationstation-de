@@ -210,7 +210,7 @@ namespace
 
 TEST_CASE(seededUiFixtureMatchesTheCppProfileDatabase)
 {
-    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-zp2-seed")};
+    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-profile-seed")};
     const fs::path databasePath {directory / "profile.db"};
     const fs::path metadataPath {directory / "profile.json"};
     const fs::path specPath {directory / "seed-spec.json"};
@@ -412,7 +412,7 @@ TEST_CASE(seededUiPayloadMatchesTheCppCanonicalPayload)
     EXPECT(ProfileSettings::parseValueText(Settings::Type::Int, "8", value, error));
     EXPECT(Settings::getInstance()->setValue("MaxPlayTimeTracking", value));
 
-    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-zp2-emit")};
+    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-profile-emit")};
     ProfileDatabase database {(directory / "profile.db").string()};
     EXPECT(database.isResolved());
     RevisionStore revisions {database};

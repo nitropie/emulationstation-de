@@ -848,4 +848,4 @@ TEST_CASE(createdAtIsConvertedToTheSchemaTimestamp)
 }
 
 // The v1 schema and the revision chains are unit-tested here; the per-profile stores that use
-// them are covered by their own ticket's tests.
+// them are covered by their own unit test suites.

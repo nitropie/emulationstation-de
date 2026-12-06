@@ -3,7 +3,7 @@
 //  ES-DE Frontend
 //  HistoryRefresh.h
 //
-//  The live-refresh contract for configuration history (zp2.5a). One authoritative table maps
+//  The live-refresh contract for configuration history. One authoritative table maps
 //  every ui_settings key the menus write to the effects its menu callback performs. The table is
 //  derived from the menu callbacks in es-app/src/guis/*.cpp; es-app/tests/menu_effects_check.py
 //  re-checks the setter tables against GuiSettings.h. Each group's source line is in the comments
@@ -366,7 +366,7 @@ namespace ProfileHistory
     }
 
     struct UiSettingsRefresh {
-        // Caller obligations for zp2.5b, per class: locale -> Utils::Localization::setLocale();
+        // Caller obligations per class: locale -> Utils::Localization::setLocale();
         // uiMode -> UIModeController::setCurrentUIMode(); themeTransitions ->
         // ThemeData::setThemeTransitions(); menuColors -> ViewController::setMenuColors();
         // reloadAll -> ViewController::reloadAll(); invalidateBackground ->

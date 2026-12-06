@@ -31,7 +31,7 @@ namespace Utils
         };
 
         // The dedicated switch outcome. The supervisor's SWITCH_EXIT is 42 and the two
-        // constants must match (see docs/profiles.md, "Session supervisor (phase 2)").
+        // constants must match the session supervisor exit-code contract.
         constexpr int SWITCH_PROFILE_EXIT_CODE = 42;
 
         int runRebootCommand();

@@ -5,7 +5,7 @@
 //
 //  PBKDF2-HMAC-SHA256 passcode storage shared with nitropie-session.
 //
-//  The stored form is locked by the epic and verified byte-for-byte against the
+//  The stored format is shared with nitropied and verified byte-for-byte against the
 //  same golden vectors the Rust supervisor uses:
 //
 //      pbkdf2_sha256$100000$<base64_salt>$<base64_derived_key>

@@ -39,6 +39,7 @@ set(CORE_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiManager.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiMessageParser.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiState.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiTestHooks.h
 
     # Animations
     ${CMAKE_CURRENT_SOURCE_DIR}/src/animations/Animation.h
@@ -263,6 +264,18 @@ include_directories(${COMMON_INCLUDE_DIRS})
 add_library(es-core STATIC ${CORE_SOURCES} ${CORE_HEADERS})
 target_link_libraries(es-core ${COMMON_LIBRARIES})
 
+# Wi-Fi test environment hooks are target-specific: shipped binaries link the
+# no-op stub while es-core-tests and es-de-ui-test link the environment hooks.
+add_library(es-core-wifi-test-stub OBJECT
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiTestHooksStub.cpp)
+set_target_properties(es-core-wifi-test-stub PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(es-core-wifi-test-stub PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
+add_library(es-core-wifi-test-hooks OBJECT
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiTestHooks.cpp)
+set_target_properties(es-core-wifi-test-hooks PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(es-core-wifi-test-hooks PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
 if(ANDROID)
     set_target_properties(es-core PROPERTIES ARCHIVE_OUTPUT_DIRECTORY
                           ${PROJECT_SOURCE_DIR}/../android_${ANDROID_ABI})
@@ -299,7 +312,8 @@ if(BUILD_TESTS)
     target_compile_definitions(es-core-tests PRIVATE
                                ES_CORE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     # Same link line as es-app, as linking es-core pulls in the static LunaSVG library.
-    target_link_libraries(es-core-tests ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS} es-core lunasvg::lunasvg)
+    target_link_libraries(es-core-tests ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS} es-core
+                          es-core-wifi-test-hooks lunasvg::lunasvg)
     add_test(NAME es-core-tests COMMAND es-core-tests)
     # The Bluetooth manager test starts the backend worker, which must shut down again.
     set_tests_properties(es-core-tests PROPERTIES TIMEOUT 120)

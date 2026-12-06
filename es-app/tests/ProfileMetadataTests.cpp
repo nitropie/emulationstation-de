@@ -5,7 +5,7 @@
 //
 //  Test cases for the SQLite-backed profile metadata: id matching, name validation, unknown
 //  avatars, the read-only chooser connection and unusable databases. The SQLite profile has no
-//  backup files; the removed JSON recovery cases are covered by ProfileStateJsonStoreTests.cpp.
+//  backup files; legacy JSON recovery is handled offline by es-de-migration.
 //
 
 #include "TestHarness.h"

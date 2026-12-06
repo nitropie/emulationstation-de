@@ -1,6 +1,6 @@
 //  SPDX-License-Identifier: MIT
 //
-//  Descriptor-relative staging I/O for the 6B helper.
+//  Descriptor-relative staging I/O for the migration helper.
 //
 //  Every name is relative to one inherited staging descriptor, every component
 //  is opened with O_NOFOLLOW, reads are O_NONBLOCK and checked with S_ISREG,

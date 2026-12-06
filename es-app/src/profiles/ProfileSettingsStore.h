@@ -30,7 +30,7 @@ namespace ProfileSettings
         std::string value;
     };
 
-    // The zp2.3 canonical non-default payload. The runtime store and the migration converter call
+    // Canonical non-default payload. The runtime store and the migration converter call
     // this one function; no serializer is duplicated.
     std::string buildCanonicalPayload(const Settings& settings,
                                       const std::map<std::string, CarriedRow>& carried);

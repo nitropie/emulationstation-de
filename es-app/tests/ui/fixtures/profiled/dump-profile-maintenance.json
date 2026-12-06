@@ -27,15 +27,15 @@
       "created_at": "<TS>",
       "label": null,
       "parent_rev_id": null,
-      "payload_json": "{\"ThemeColorScheme\":{\"type\":\"string\",\"value\":\"dark\"},\"ThemeFontSize\":{\"type\":\"string\",\"value\":\"medium\"},\"ThemeVariant\":{\"type\":\"string\",\"value\":\"textlistWithVideos\"}}",
-      "payload_sha256": "42a078fd5c22fd6f2406e0d0228731ce9c8f7d28afef278fb0ceb04faa0af1e6",
+      "payload_json": "{\"ThemeColorScheme\":{\"type\":\"string\",\"value\":\"dark\"},\"ThemeVariant\":{\"type\":\"string\",\"value\":\"textlistWithVideos\"}}",
+      "payload_sha256": "36b15144ce1fb7e3a09f5678a0ee0ddf327ec1572a5f1c95bc699145e9c2380d",
       "pinned": 0,
       "restored_from": null,
       "rev_id": 2,
       "scope_key": "",
       "scope_type": "ui_settings",
       "source": "ui",
-      "summary": "UI settings: ThemeColorScheme, ThemeFontSize, ThemeVariant"
+      "summary": "UI settings: ThemeColorScheme, ThemeVariant"
     }
   ],
   "scope_heads": [
@@ -55,11 +55,6 @@
     {
       "key": "ThemeColorScheme",
       "value_text": "dark",
-      "value_type": "string"
-    },
-    {
-      "key": "ThemeFontSize",
-      "value_text": "medium",
       "value_type": "string"
     },
     {

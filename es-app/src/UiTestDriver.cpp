@@ -170,10 +170,6 @@ namespace
         return false;
     }
 
-#if defined(ES_DE_CODEC_UI_TESTS)
-    void pushQuit();
-#endif
-
     bool printScene(const std::string& name)
     {
         const int width {static_cast<int>(Renderer::getScreenWidth())};
@@ -183,11 +179,8 @@ namespace
         glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
 
 #if defined(ES_DE_CODEC_UI_TESTS)
-        if (!UiTest::saveCodecFrame(name, width, height, pixels)) {
-            sFailed = true;
-            pushQuit();
-            return;
-        }
+        if (!UiTest::saveCodecFrame(name, width, height, pixels))
+            return false;
 #endif
 
         const std::uint64_t full {fnv1a(pixels.data(), pixels.size())};

@@ -4645,8 +4645,10 @@ def main():
                 check_control_free(captures, frame_expectations.get("sceneControlFree", []), name)
             if pixel_checker:
                 checker = os.path.join(os.path.dirname(__file__), pixel_checkers[pixel_checker])
-                result = subprocess.run([sys.executable, checker, run_dir], capture_output=True,
-                                        text=True)
+                checker_args = [sys.executable, checker, run_dir]
+                if pixel_checker == "gif":
+                    checker_args.append(name)
+                result = subprocess.run(checker_args, capture_output=True, text=True)
                 if result.returncode:
                     fail(f"{name}: pixel checks failed: {result.stderr}")
                 print(result.stdout, end="")
@@ -4833,7 +4835,7 @@ def main():
               "persisted files)")
         if args.discard_passed_frames and pixel_checker:
             for index in range(runs):
-                run_dir = os.path.join(args.work_dir, f"{name}-run-{index}")
+                run_dir = os.path.join(short_work, str(index))
                 with os.scandir(run_dir) as entries:
                     for entry in entries:
                         if entry.name.endswith(".ppm") and entry.is_file(follow_symlinks=False):

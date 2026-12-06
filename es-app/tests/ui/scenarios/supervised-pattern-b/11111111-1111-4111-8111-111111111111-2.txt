@@ -18,7 +18,7 @@ key down up
 wait-text "LARGE" 120
 controller y down
 controller y up
-wait-text "DEVICE DEFAULT" 200
+wait-text "DEFAULT VALUE" 200
 wait-frames 5
 key down down
 key down up
@@ -34,7 +34,7 @@ wait-text "LARGE" 200
 # A second, differing default edit: the explicit profile override must not follow it.
 controller y down
 controller y up
-wait-text "DEVICE DEFAULT" 200
+wait-text "DEFAULT VALUE" 200
 key down down
 key down up
 key right down

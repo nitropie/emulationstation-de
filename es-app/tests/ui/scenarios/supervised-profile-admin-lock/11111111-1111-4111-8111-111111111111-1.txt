@@ -37,7 +37,7 @@ key up up
 controller y down
 controller y up
 wait-frames 10
-wait-text "DEVICE DEFAULT" 200
+wait-text "DEFAULT VALUE" 200
 capture setting-scope-dialog
 key backspace down
 key backspace up

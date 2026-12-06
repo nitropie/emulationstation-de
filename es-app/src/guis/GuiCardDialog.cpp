@@ -23,12 +23,6 @@ namespace
     constexpr float sLineHeight {25.0f};
     constexpr float sButtonHeight {44.0f};
     constexpr float sButtonGap {12.0f};
-    constexpr unsigned int sCardFill {0x1C1C22FF};
-    constexpr unsigned int sCardBorder {0x4A4A54FF};
-    constexpr unsigned int sTitleColor {0xFAFAFAFF};
-    constexpr unsigned int sBodyColor {0xB0B0B8FF};
-    constexpr unsigned int sButtonFill {0xFAFAFAFF};
-    constexpr unsigned int sButtonText {0x18181AFF};
 } // namespace
 
 GuiCardDialog::GuiCardDialog(std::string title,
@@ -52,6 +46,7 @@ GuiCardDialog::GuiCardDialog(std::string title,
         height += 10.0f * s + static_cast<float>(mBody.size()) * sLineHeight * s;
     height += 18.0f * s + sButtonHeight * s + sPadding * s;
     setSize(std::round(width), std::round(height));
+    mBackground.fitTo(mSize);
     setPosition((mRenderer->getScreenWidth() - mSize.x) / 2.0f,
                 (mRenderer->getScreenHeight() * 0.94f - mSize.y) / 2.0f);
 
@@ -60,7 +55,7 @@ GuiCardDialog::GuiCardDialog(std::string title,
     const float innerWidth {mSize.x - sPadding * 2.0f * s};
     float y {sPadding * s};
     mTitleText = std::make_shared<TextComponent>(
-        mTitle, Font::get(25.0f * s), sTitleColor, ALIGN_CENTER, ALIGN_CENTER,
+        mTitle, Font::get(25.0f * s), mMenuColorTitle, ALIGN_CENTER, ALIGN_CENTER,
         glm::ivec2 {0, 0}, glm::vec3 {sPadding * s, y, 0.0f},
         glm::vec2 {innerWidth, sTitleHeight * s});
     addChild(mTitleText.get());
@@ -68,7 +63,7 @@ GuiCardDialog::GuiCardDialog(std::string title,
 
     for (const std::string& line : mBody) {
         mBodyText.push_back(std::make_shared<TextComponent>(
-            line, Font::get(16.0f * s), sBodyColor, ALIGN_CENTER, ALIGN_CENTER,
+            line, Font::get(16.0f * s), mMenuColorPrimary, ALIGN_CENTER, ALIGN_CENTER,
             glm::ivec2 {0, 0}, glm::vec3 {sPadding * s, y, 0.0f},
             glm::vec2 {innerWidth, sLineHeight * s}));
         addChild(mBodyText.back().get());
@@ -85,8 +80,8 @@ GuiCardDialog::GuiCardDialog(std::string title,
              2.0f};
     for (const Button& button : mButtons) {
         mButtonText.push_back(std::make_shared<TextComponent>(
-            button.label, Font::get(18.0f * s), sButtonText, ALIGN_CENTER, ALIGN_CENTER,
-            glm::ivec2 {0, 0}, glm::vec3 {x, y, 0.0f},
+            button.label, Font::get(18.0f * s), mMenuColorButtonTextUnfocused, ALIGN_CENTER,
+            ALIGN_CENTER, glm::ivec2 {0, 0}, glm::vec3 {x, y, 0.0f},
             glm::vec2 {buttonWidth, sButtonHeight * s}));
         addChild(mButtonText.back().get());
         mButtonRects.emplace_back(x, y, buttonWidth, sButtonHeight * s);
@@ -146,29 +141,34 @@ void GuiCardDialog::render(const glm::mat4& parentTrans)
     Renderer* renderer {Renderer::getInstance()};
     const glm::mat4 trans {parentTrans * getTransform()};
     const float s {renderer->getScreenWidth() / sReferenceWidth};
+    const float border {std::max(1.0f, 1.0f * renderer->getScreenResolutionModifier())};
+    mBackground.render(trans);
     renderer->setMatrix(trans);
-    CardDraw::rounded(renderer, 0.0f, 0.0f, mSize.x, mSize.y, 6.0f * s,
-                      std::max(1.0f, 1.0f * s), sCardFill, sCardBorder);
 
     for (std::size_t index {0}; index < mButtonRects.size(); ++index) {
         const glm::vec4& rect {mButtonRects[index]};
+        const bool focused {static_cast<int>(index) == mFocus};
         if (mButtons[index].destructive) {
-            CardDraw::roundedFill(renderer, rect.x, rect.y, rect.z, rect.w, 6.0f * s,
-                                  0xD94B43FF);
-            if (static_cast<int>(index) == mFocus)
-                CardDraw::roundedOutline(renderer, rect.x, rect.y, rect.z, rect.w, 6.0f * s,
-                                         std::max(1.0f, s), sTitleColor);
+            if (focused) {
+                CardDraw::rounded(renderer, rect.x, rect.y, rect.z, rect.w, 6.0f * s, border,
+                                  mMenuColorRed, mMenuColorButtonTextFocused);
+            }
+            else {
+                CardDraw::roundedFill(renderer, rect.x, rect.y, rect.z, rect.w, 6.0f * s,
+                                      mMenuColorRed);
+            }
+            mButtonText[index]->setColor(mMenuColorButtonTextFocused);
         }
-        else if (static_cast<int>(index) == mFocus)
-            CardDraw::roundedFill(renderer, rect.x, rect.y, rect.z, rect.w, 6.0f * s,
-                                  sButtonFill);
-        else
-            CardDraw::roundedOutline(renderer, rect.x, rect.y, rect.z, rect.w, 6.0f * s,
-                                     std::max(1.0f, 1.0f * s), sCardBorder);
-        mButtonText[index]->setColor(static_cast<int>(index) == mFocus &&
-                                             !mButtons[index].destructive ?
-                                         sButtonText :
-                                         sTitleColor);
+        else if (focused) {
+            CardDraw::rounded(renderer, rect.x, rect.y, rect.z, rect.w, 6.0f * s, border,
+                              mMenuColorButtonFocused, mMenuColorScrollIndicators);
+            mButtonText[index]->setColor(mMenuColorButtonTextFocused);
+        }
+        else {
+            CardDraw::rounded(renderer, rect.x, rect.y, rect.z, rect.w, 6.0f * s, border,
+                              mMenuColorButtonFlatUnfocused, mMenuColorSeparators);
+            mButtonText[index]->setColor(mMenuColorButtonTextUnfocused);
+        }
     }
 
     renderChildren(trans);

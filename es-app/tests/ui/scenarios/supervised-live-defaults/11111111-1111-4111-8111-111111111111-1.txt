@@ -17,14 +17,11 @@ key down down
 key down up
 controller y down
 controller y up
-wait-text "USE DEVICE DEFAULT" 200
-key return down
-key return up
-wait-frames 10
-controller y down
-controller y up
-wait-text "DEVICE DEFAULT" 200
+wait-text "DEFAULT VALUE" 200
 wait-frames 5
+key left down
+key left up
+wait-text "DEFAULT" 120
 key down down
 key down up
 key right down

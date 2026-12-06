@@ -38,8 +38,6 @@ key return down
 key return up
 key down down
 key down up
-key down down
-key down up
 key return down
 key return up
 key backspace down

@@ -23,6 +23,7 @@
 #include "profiles/ProfileMode.h"
 #include "profiles/ProfileRbac.h"
 #include "profiles/ProfileSettingsBundle.h"
+#include "profiles/ProfileSettingsStore.h"
 #include "profiles/SessionAction.h"
 #include "renderers/Renderer.h"
 #include "resources/Font.h"
@@ -37,33 +38,20 @@ namespace
 {
     constexpr float sReferenceWidth {1280.0f};
     constexpr float sCardWidth {610.0f};
-    constexpr float sCardRadius {8.0f};
-    constexpr float sRowRadius {6.0f};
-    constexpr float sSidePadding {24.0f};
-    constexpr float sRowTextInset {16.0f};
-    constexpr float sTitleBarHeight {68.0f};
-    constexpr float sSectionTopPadding {16.0f};
-    constexpr float sSectionHeaderHeight {18.0f};
-    constexpr float sHeaderToRowGap {10.0f};
-    constexpr float sRowHeight {46.0f};
+    constexpr float sRowRadius {5.0f};
+    constexpr float sSidePadding {22.0f};
+    constexpr float sRowTextInset {14.0f};
+    constexpr float sSectionTopPadding {14.0f};
+    constexpr float sHeaderToRowGap {6.0f};
     constexpr float sRowGap {8.0f};
-    constexpr float sSectionBottomPadding {18.0f};
-    constexpr float sCardBottomPadding {24.0f};
+    constexpr float sSectionBottomPadding {16.0f};
+    constexpr float sCardBottomPadding {22.0f};
+    constexpr const char* sProfileDefaultToken {"__nitropie_profile_default__"};
 
-    constexpr unsigned int sCardFill {0x1C1C22FF};
-    constexpr unsigned int sCardBorder {0x4A4A54FF};
-    constexpr unsigned int sDividerColor {0x383842FF};
-    constexpr unsigned int sTitleColor {0xFAFAFAFF};
-    constexpr unsigned int sSectionHeaderColor {0x9A9AA4FF};
-    constexpr unsigned int sRowFill {0x26262EFF};
-    constexpr unsigned int sRowBorder {0x34343EFF};
-    constexpr unsigned int sRowTextColor {0xE4E4EAFF};
-    constexpr unsigned int sRowValueColor {0xA8A8B4FF};
-    constexpr unsigned int sRowDisabledColor {0x787884FF};
-    constexpr unsigned int sFocusLightFill {0xFAFAFAFF};
-    constexpr unsigned int sFocusLightText {0x18181AFF};
-    constexpr unsigned int sFocusLightValue {0x3A3A44FF};
-    constexpr unsigned int sFocusDarkFill {0x2E2E3CFF};
+    bool isLightMenuScheme()
+    {
+        return Settings::getInstance()->getString("MenuColorScheme") == "light";
+    }
 
     std::string labelForKey(const std::string& key)
     {
@@ -116,6 +104,39 @@ namespace
             if (options->getNumEntries() > 0)
                 options->selectEntryByObject(options->getEntryObject(0));
         }
+    }
+
+    std::shared_ptr<OptionListComponent<std::string>> cloneProfileControl(
+        const std::shared_ptr<GuiComponent>& source,
+        const std::string& currentValue,
+        const bool inherited,
+        const bool enforced)
+    {
+        const bool selectDefault {!enforced && inherited};
+        if (auto options =
+                std::dynamic_pointer_cast<OptionListComponent<std::string>>(source)) {
+            auto clone = std::make_shared<OptionListComponent<std::string>>("", false);
+            clone->add(_("DEFAULT"), sProfileDefaultToken, selectDefault);
+            for (int index {0}; index < options->getNumEntries(); ++index) {
+                const std::string object {options->getEntryObject(index)};
+                clone->add(options->getEntryName(index), object,
+                           !selectDefault && object == currentValue);
+            }
+            if (clone->getSelectedObjects().empty() && clone->getNumEntries() > 0)
+                clone->selectEntry(enforced && clone->getNumEntries() > 1 ? 1 : 0);
+            return clone;
+        }
+        if (auto toggle = std::dynamic_pointer_cast<SwitchComponent>(source)) {
+            (void)toggle;
+            auto clone = std::make_shared<OptionListComponent<std::string>>("", false);
+            clone->add(_("DEFAULT"), sProfileDefaultToken, selectDefault);
+            clone->add(_("ON"), "true", !selectDefault && currentValue == "true");
+            clone->add(_("OFF"), "false", !selectDefault && currentValue != "true");
+            if (clone->getSelectedObjects().empty())
+                clone->selectEntry(0);
+            return clone;
+        }
+        return nullptr;
     }
 
     std::shared_ptr<GuiComponent> cloneControl(const std::shared_ptr<GuiComponent>& source,
@@ -179,12 +200,16 @@ GuiSettingScopeDialog::GuiSettingScopeDialog(std::string key,
     const float width {std::round(sCardWidth * s)};
     const float rowX {sSidePadding * s};
     const float rowWidth {width - sSidePadding * 2.0f * s};
-    const float rowHeight {sRowHeight * s};
+    const auto titleFont {Font::get(FONT_SIZE_LARGE)};
+    const auto headerFont {Font::get(FONT_SIZE_MINI)};
+    const auto rowFont {Font::get(FONT_SIZE_MEDIUM)};
+    const float rowHeight {std::round(rowFont->getHeight())};
+    const float headerHeight {std::round(headerFont->getHeight())};
     const float textInset {sRowTextInset * s};
 
-    mTitleDividerY = std::round(sTitleBarHeight * s);
+    mTitleDividerY = std::round(titleFont->getLetterHeight() + mRenderer->getScreenHeight() * 0.055f);
     mTitleText = std::make_shared<TextComponent>(
-        labelForKey(mKey), Font::get(25.0f * s), sTitleColor, ALIGN_CENTER, ALIGN_CENTER,
+        labelForKey(mKey), titleFont, mMenuColorTitle, ALIGN_CENTER, ALIGN_CENTER,
         glm::ivec2 {0, 0}, glm::vec3 {rowX, 0.0f, 0.0f}, glm::vec2 {rowWidth, mTitleDividerY});
     addChild(mTitleText.get());
 
@@ -198,18 +223,19 @@ GuiSettingScopeDialog::GuiSettingScopeDialog(std::string key,
         Row row;
         row.rect = glm::vec4 {rowX, y, rowWidth, rowHeight};
         row.label = std::make_shared<TextComponent>(
-            _("THIS SETTING IS NOT MANAGED"), Font::get(18.0f * s), sRowTextColor, ALIGN_LEFT,
-            ALIGN_CENTER, glm::ivec2 {0, 0}, glm::vec3 {rowX + textInset, y, 0.0f},
+            _("THIS SETTING IS NOT MANAGED"), rowFont, mMenuColorPrimary, ALIGN_LEFT, ALIGN_CENTER,
+            glm::ivec2 {0, 0}, glm::vec3 {rowX + textInset, y, 0.0f},
             glm::vec2 {rowWidth * 0.65f, rowHeight});
         row.value = std::make_shared<TextComponent>(
-            _("NOT AVAILABLE"), Font::get(16.0f * s), sRowValueColor, ALIGN_RIGHT, ALIGN_CENTER,
-            glm::ivec2 {0, 0}, glm::vec3 {rowX + rowWidth * 0.65f, y, 0.0f},
+            _("NOT AVAILABLE"), Font::get(FONT_SIZE_SMALL), mMenuColorSecondary, ALIGN_RIGHT,
+            ALIGN_CENTER, glm::ivec2 {0, 0}, glm::vec3 {rowX + rowWidth * 0.65f, y, 0.0f},
             glm::vec2 {rowWidth * 0.35f - textInset, rowHeight});
         addChild(row.label.get());
         addChild(row.value.get());
         mRows.push_back(std::move(row));
 
         setSize(width, std::round(y + rowHeight + sCardBottomPadding * s));
+        mBackground.fitTo(mSize);
         setPosition((mRenderer->getScreenWidth() - mSize.x) / 2.0f,
                     (mRenderer->getScreenHeight() * 0.94f - mSize.y) / 2.0f);
         updateRowVisuals();
@@ -227,53 +253,65 @@ GuiSettingScopeDialog::GuiSettingScopeDialog(std::string key,
     mDeviceInitial = committed ? committed->value : mFactoryValue;
     mEnforced = committed && committed->enforced;
     std::string defaultText {mDeviceInitial};
+    const auto* store {ProfileMode::settingsStore()};
     if (!haveDefaults) {
-        const auto* store {ProfileMode::settingsStore()};
         Settings::Value seeded;
         if (store != nullptr && store->seedValue(mKey, seeded))
             defaultText = ProfileSettings::formatValueText(seeded);
     }
+    const bool inherited {store != nullptr && store->isInherited(mKey)};
 
     auto addHeader = [&](const std::string& text, const float y) {
         auto header = std::make_shared<TextComponent>(
-            text, Font::get(13.0f * s), sSectionHeaderColor, ALIGN_LEFT, ALIGN_CENTER,
-            glm::ivec2 {0, 0}, glm::vec3 {rowX, y, 0.0f},
-            glm::vec2 {rowWidth, sSectionHeaderHeight * s});
+            text, headerFont, mMenuColorSecondary, ALIGN_LEFT, ALIGN_CENTER, glm::ivec2 {0, 0},
+            glm::vec3 {rowX, y, 0.0f}, glm::vec2 {rowWidth, headerHeight});
         addChild(header.get());
         mSectionHeaders.push_back(std::move(header));
     };
 
     float y {mTitleDividerY + sSectionTopPadding * s};
     addHeader(_("MY PROFILE"), y);
-    y += sSectionHeaderHeight * s + sHeaderToRowGap * s;
+    y += headerHeight + sHeaderToRowGap * s;
 
     {
+        mProfileControl = cloneProfileControl(control, currentText, inherited, mEnforced);
         Row row;
         row.rect = glm::vec4 {rowX, y, rowWidth, rowHeight};
-        row.label = std::make_shared<TextComponent>(
-            _("USE DEVICE DEFAULT"), Font::get(18.0f * s), sRowTextColor, ALIGN_LEFT, ALIGN_CENTER,
-            glm::ivec2 {0, 0}, glm::vec3 {rowX + textInset, y, 0.0f},
-            glm::vec2 {rowWidth * 0.62f, rowHeight});
-        row.value = std::make_shared<TextComponent>(
-            mEnforced ? currentText : defaultText, Font::get(18.0f * s), sRowValueColor,
-            ALIGN_RIGHT, ALIGN_CENTER, glm::ivec2 {0, 0},
-            glm::vec3 {rowX + rowWidth * 0.62f, y, 0.0f},
-            glm::vec2 {rowWidth * 0.38f - textInset, rowHeight});
-        row.onAccept = [this, control, type] {
-            if (Settings::getInstance()->isPolicyKey(mKey))
-                return;
-            mApplyDevice = false;
-            if (ProfileSettings::Store* store = ProfileMode::settingsStore())
-                store->inheritKey(mKey);
-            // The parent menu holds the same control; without this refresh its
-            // save-on-close would stage the removed override again.
-            Settings::Value value;
-            if (Settings::getInstance()->currentValue(mKey, value))
-                setControlValue(control, ProfileSettings::formatValueText(value), type);
-            delete this;
-        };
-        addChild(row.label.get());
-        addChild(row.value.get());
+        if (mProfileControl != nullptr) {
+            row.label = std::make_shared<TextComponent>(
+                _("VALUE"), rowFont, mMenuColorPrimary, ALIGN_LEFT, ALIGN_CENTER,
+                glm::ivec2 {0, 0}, glm::vec3 {rowX + textInset, y, 0.0f},
+                glm::vec2 {rowWidth * 0.48f, rowHeight});
+            row.control = mProfileControl;
+            addChild(row.label.get());
+            addChild(mProfileControl.get());
+            mProfileInitial = mProfileControl->getSelected();
+        }
+        else {
+            row.label = std::make_shared<TextComponent>(
+                _("USE DEVICE DEFAULT"), rowFont, mMenuColorPrimary, ALIGN_LEFT, ALIGN_CENTER,
+                glm::ivec2 {0, 0}, glm::vec3 {rowX + textInset, y, 0.0f},
+                glm::vec2 {rowWidth * 0.62f, rowHeight});
+            row.value = std::make_shared<TextComponent>(
+                mEnforced ? currentText : defaultText, rowFont, mMenuColorSecondary, ALIGN_RIGHT,
+                ALIGN_CENTER, glm::ivec2 {0, 0}, glm::vec3 {rowX + rowWidth * 0.62f, y, 0.0f},
+                glm::vec2 {rowWidth * 0.38f - textInset, rowHeight});
+            row.onAccept = [this, control, type] {
+                if (Settings::getInstance()->isPolicyKey(mKey))
+                    return;
+                mApplyDevice = false;
+                if (ProfileSettings::Store* profileStore = ProfileMode::settingsStore())
+                    profileStore->inheritKey(mKey);
+                // The parent menu holds the same control; without this refresh its
+                // save-on-close would stage the removed override again.
+                Settings::Value value;
+                if (Settings::getInstance()->currentValue(mKey, value))
+                    setControlValue(control, ProfileSettings::formatValueText(value), type);
+                delete this;
+            };
+            addChild(row.label.get());
+            addChild(row.value.get());
+        }
         mRows.push_back(std::move(row));
     }
 
@@ -283,14 +321,14 @@ GuiSettingScopeDialog::GuiSettingScopeDialog(std::string key,
         mSectionDividerY = std::round(y);
         y = mSectionDividerY + sSectionTopPadding * s;
         addHeader(std::string {_("DEVICE")} + "  \uf132", y);
-        y += sSectionHeaderHeight * s + sHeaderToRowGap * s;
+        y += headerHeight + sHeaderToRowGap * s;
 
         {
             std::shared_ptr<GuiComponent> deviceControl {cloneControl(control, defaultText)};
             Row row;
             row.rect = glm::vec4 {rowX, y, rowWidth, rowHeight};
             row.label = std::make_shared<TextComponent>(
-                _("DEFAULT VALUE"), Font::get(18.0f * s), sRowTextColor, ALIGN_LEFT, ALIGN_CENTER,
+                _("DEFAULT VALUE"), rowFont, mMenuColorPrimary, ALIGN_LEFT, ALIGN_CENTER,
                 glm::ivec2 {0, 0}, glm::vec3 {rowX + textInset, y, 0.0f},
                 glm::vec2 {rowWidth * 0.48f, rowHeight});
             addChild(row.label.get());
@@ -298,7 +336,6 @@ GuiSettingScopeDialog::GuiSettingScopeDialog(std::string key,
                 if (auto slider = std::dynamic_pointer_cast<SliderComponent>(deviceControl))
                     slider->setSize(180.0f * s, rowHeight * 0.6f);
                 row.control = deviceControl;
-                row.darkFocusPill = true;
                 addChild(deviceControl.get());
                 mApplyDevice = true;
                 mDeviceControl = deviceControl;
@@ -306,7 +343,7 @@ GuiSettingScopeDialog::GuiSettingScopeDialog(std::string key,
             }
             else {
                 row.value = std::make_shared<TextComponent>(
-                    defaultText, Font::get(18.0f * s), sRowValueColor, ALIGN_RIGHT, ALIGN_CENTER,
+                    defaultText, rowFont, mMenuColorSecondary, ALIGN_RIGHT, ALIGN_CENTER,
                     glm::ivec2 {0, 0}, glm::vec3 {rowX + rowWidth * 0.48f, y, 0.0f},
                     glm::vec2 {rowWidth * 0.52f - textInset, rowHeight});
                 addChild(row.value.get());
@@ -338,8 +375,8 @@ GuiSettingScopeDialog::GuiSettingScopeDialog(std::string key,
             Row row;
             row.rect = glm::vec4 {rowX, y, rowWidth, rowHeight};
             row.label = std::make_shared<TextComponent>(
-                _("ENFORCE AS POLICY"), Font::get(18.0f * s), sRowTextColor, ALIGN_LEFT,
-                ALIGN_CENTER, glm::ivec2 {0, 0}, glm::vec3 {rowX + textInset, y, 0.0f},
+                _("ENFORCE AS POLICY"), rowFont, mMenuColorPrimary, ALIGN_LEFT, ALIGN_CENTER,
+                glm::ivec2 {0, 0}, glm::vec3 {rowX + textInset, y, 0.0f},
                 glm::vec2 {rowWidth * 0.72f, rowHeight});
             const glm::vec2 switchSize {mEnforcement->getSize()};
             mEnforcement->setPosition(rowX + rowWidth - textInset - switchSize.x,
@@ -352,30 +389,11 @@ GuiSettingScopeDialog::GuiSettingScopeDialog(std::string key,
         }
 
         {
-            const std::string copyText {currentText.empty() ?
-                                            _("COPY MY CURRENT VALUE") :
-                                            _("COPY MY CURRENT VALUE") + std::string {" ("} +
-                                                currentText + ")"};
             Row row;
             row.rect = glm::vec4 {rowX, y, rowWidth, rowHeight};
             row.label = std::make_shared<TextComponent>(
-                copyText, Font::get(18.0f * s), sRowTextColor, ALIGN_LEFT, ALIGN_CENTER,
+                _("RESET TO FACTORY DEFAULT"), rowFont, mMenuColorPrimary, ALIGN_LEFT, ALIGN_CENTER,
                 glm::ivec2 {0, 0}, glm::vec3 {rowX + textInset, y, 0.0f},
-                glm::vec2 {rowWidth - textInset * 2.0f, rowHeight});
-            row.onAccept = [this, currentText] {
-                publishDefault(currentText, "Copy profile value");
-            };
-            addChild(row.label.get());
-            mRows.push_back(std::move(row));
-            y += rowHeight + sRowGap * s;
-        }
-
-        {
-            Row row;
-            row.rect = glm::vec4 {rowX, y, rowWidth, rowHeight};
-            row.label = std::make_shared<TextComponent>(
-                _("RESET TO FACTORY DEFAULT"), Font::get(18.0f * s), sRowTextColor, ALIGN_LEFT,
-                ALIGN_CENTER, glm::ivec2 {0, 0}, glm::vec3 {rowX + textInset, y, 0.0f},
                 glm::vec2 {rowWidth - textInset * 2.0f, rowHeight});
             row.onAccept = [this] { publishDefault(std::nullopt, "Reset to factory default"); };
             addChild(row.label.get());
@@ -388,14 +406,17 @@ GuiSettingScopeDialog::GuiSettingScopeDialog(std::string key,
     }
 
     setSize(width, std::round(y));
+    mBackground.fitTo(mSize);
     setPosition((mRenderer->getScreenWidth() - mSize.x) / 2.0f,
                 (mRenderer->getScreenHeight() * 0.94f - mSize.y) / 2.0f);
-    positionDeviceControl();
+    positionRowControl(0, mProfileControl);
+    positionRowControl(1, mDeviceControl);
     updateRowVisuals();
 }
 
 GuiSettingScopeDialog::~GuiSettingScopeDialog()
 {
+    applyPendingProfileChange();
     if (mApplyDevice && mDeviceControl != nullptr) {
         const std::string value {controlValue(mDeviceControl, mType)};
         // Opening and closing the dialog must not publish an unchanged default.
@@ -404,18 +425,79 @@ GuiSettingScopeDialog::~GuiSettingScopeDialog()
     }
 }
 
-void GuiSettingScopeDialog::positionDeviceControl()
+void GuiSettingScopeDialog::applyPendingProfileChange()
 {
-    if (mDeviceControl == nullptr || mRows.size() <= 1)
+    if (mProfileControl == nullptr || Settings::getInstance()->isPolicyKey(mKey))
         return;
-    const glm::vec4& rect {mRows[1].rect};
+    const std::string selected {mProfileControl->getSelected()};
+    if (selected == mProfileInitial)
+        return;
+    mProfileInitial = selected;
+    if (selected == sProfileDefaultToken) {
+        if (ProfileSettings::Store* store = ProfileMode::settingsStore())
+            store->inheritKey(mKey);
+        Settings::Value effective;
+        if (mParentControl != nullptr && Settings::getInstance()->currentValue(mKey, effective))
+            setControlValue(mParentControl, ProfileSettings::formatValueText(effective), mType);
+        if (mParent != nullptr)
+            ProfileHistory::applyScreenFlags(*mParent, ProfileHistory::effectsFor({mKey}));
+        return;
+    }
+    Settings::Value parsed;
+    std::string parseError;
+    if (!ProfileSettings::parseValueText(mType, selected, parsed, parseError))
+        return;
+    if (Settings::getInstance()->setValue(mKey, parsed)) {
+        Settings::getInstance()->saveFile();
+        if (mParentControl != nullptr)
+            setControlValue(mParentControl, selected, mType);
+        if (mParent != nullptr)
+            ProfileHistory::applyScreenFlags(*mParent, ProfileHistory::effectsFor({mKey}));
+    }
+}
+
+void GuiSettingScopeDialog::refreshProfileControl()
+{
+    if (mProfileControl == nullptr)
+        return;
+    const auto* store {ProfileMode::settingsStore()};
+    const bool inherited {!mEnforced && store != nullptr && store->isInherited(mKey)};
+    if (inherited) {
+        mProfileControl->selectEntryByObject(sProfileDefaultToken);
+    }
+    else {
+        Settings::Value effective;
+        if (Settings::getInstance()->currentValue(mKey, effective)) {
+            const std::string effectiveText {ProfileSettings::formatValueText(effective)};
+            bool matched {false};
+            for (int index {0}; index < mProfileControl->getNumEntries(); ++index) {
+                if (mProfileControl->getEntryObject(index) == effectiveText) {
+                    mProfileControl->selectEntryByObject(effectiveText);
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched && mProfileControl->getNumEntries() > 0)
+                mProfileControl->selectEntry(mEnforced && mProfileControl->getNumEntries() > 1 ? 1 :
+                                                                                                 0);
+        }
+    }
+    mProfileInitial = mProfileControl->getSelected();
+    positionRowControl(0, mProfileControl);
+}
+
+void GuiSettingScopeDialog::positionRowControl(const std::size_t rowIndex,
+                                               const std::shared_ptr<GuiComponent>& control)
+{
+    if (control == nullptr || mRows.size() <= rowIndex)
+        return;
+    const glm::vec4& rect {mRows[rowIndex].rect};
     const float inset {sRowTextInset * mScale};
     const float maxControlWidth {rect.z * 0.50f};
-    if (mDeviceControl->getSize().x > maxControlWidth)
-        mDeviceControl->setSize(maxControlWidth, mDeviceControl->getSize().y);
-    const glm::vec2 size {mDeviceControl->getSize()};
-    mDeviceControl->setPosition(rect.x + rect.z - inset - size.x,
-                                rect.y + (rect.w - size.y) / 2.0f);
+    if (control->getSize().x > maxControlWidth)
+        control->setSize(maxControlWidth, control->getSize().y);
+    const glm::vec2 size {control->getSize()};
+    control->setPosition(rect.x + rect.z - inset - size.x, rect.y + (rect.w - size.y) / 2.0f);
 }
 
 void GuiSettingScopeDialog::updateRowVisuals()
@@ -423,25 +505,23 @@ void GuiSettingScopeDialog::updateRowVisuals()
     for (std::size_t index {0}; index < mRows.size(); ++index) {
         const bool focused {static_cast<int>(index) == mFocus};
         const bool enforcedRow0 {index == 0 && mEnforced};
+        const float opacity {enforcedRow0 ? DISABLED_OPACITY : 1.0f};
         const Row& row {mRows[index]};
         if (row.label != nullptr) {
-            if (focused && !row.darkFocusPill)
-                row.label->setColor(enforcedRow0 ? sFocusLightValue : sFocusLightText);
-            else if (focused)
-                row.label->setColor(sTitleColor);
-            else
-                row.label->setColor(enforcedRow0 ? sRowDisabledColor : sRowTextColor);
+            row.label->setColor(focused ? mMenuColorButtonTextFocused : mMenuColorPrimary);
+            row.label->setOpacity(opacity);
         }
         if (row.value != nullptr) {
-            if (focused && !row.darkFocusPill)
-                row.value->setColor(sFocusLightValue);
-            else if (focused)
-                row.value->setColor(sTitleColor);
-            else
-                row.value->setColor(enforcedRow0 ? sRowDisabledColor : sRowValueColor);
+            row.value->setColor(focused ? mMenuColorButtonTextFocused : mMenuColorSecondary);
+            row.value->setOpacity(opacity);
+        }
+        if (row.control == mProfileControl && mProfileControl != nullptr) {
+            mProfileControl->setEnabled(!mEnforced);
+            mProfileControl->setOpacity(opacity);
         }
         if (row.control == mEnforcement && mEnforcement != nullptr) {
-            const unsigned int switchColor {focused ? sFocusLightText : sRowTextColor};
+            const unsigned int switchColor {focused ? mMenuColorButtonTextFocused :
+                                                      mMenuColorPrimary};
             mEnforcement->setOriginalColor(switchColor);
             mEnforcement->setChangedColor(switchColor);
             mEnforcement->setColorShift(switchColor);
@@ -453,11 +533,14 @@ bool GuiSettingScopeDialog::input(InputConfig* config, Input input)
 {
     if (mFocus >= 0 && static_cast<std::size_t>(mFocus) < mRows.size()) {
         Row& active {mRows[static_cast<std::size_t>(mFocus)]};
-        if (active.control != nullptr && !config->isMappedLike("up", input) &&
-            !config->isMappedLike("down", input) && !config->isMappedTo("b", input)) {
+        if (active.control != nullptr && active.control->getEnabled() &&
+            !config->isMappedLike("up", input) && !config->isMappedLike("down", input) &&
+            !config->isMappedTo("b", input)) {
             if (active.control->input(config, input)) {
-                if (active.control == mDeviceControl)
-                    positionDeviceControl();
+                if (active.control == mProfileControl)
+                    positionRowControl(0, mProfileControl);
+                else if (active.control == mDeviceControl)
+                    positionRowControl(1, mDeviceControl);
                 updateRowVisuals();
                 return true;
             }
@@ -502,9 +585,13 @@ bool GuiSettingScopeDialog::input(InputConfig* config, Input input)
 
 void GuiSettingScopeDialog::update(int deltaTime)
 {
+    if (mProfileControl != nullptr) {
+        mProfileControl->update(deltaTime);
+        positionRowControl(0, mProfileControl);
+    }
     if (mDeviceControl != nullptr) {
         mDeviceControl->update(deltaTime);
-        positionDeviceControl();
+        positionRowControl(1, mDeviceControl);
     }
     GuiComponent::update(deltaTime);
 }
@@ -513,33 +600,29 @@ void GuiSettingScopeDialog::render(const glm::mat4& parentTrans)
 {
     const glm::mat4 trans {parentTrans * getTransform()};
     const float s {mScale};
-    const float border {std::max(1.0f, 1.0f * s)};
-    const float focusBorder {std::max(2.0f, 2.0f * s)};
-    mRenderer->setMatrix(trans);
+    const float border {std::max(1.0f, 1.0f * mRenderer->getScreenResolutionModifier())};
+    const unsigned int focusedFill {isLightMenuScheme() ? mMenuColorButtonFocused :
+                                                          mMenuColorSelector};
+    mBackground.render(trans);
 
-    CardDraw::rounded(mRenderer, 0.0f, 0.0f, mSize.x, mSize.y, sCardRadius * s, border, sCardFill,
-                      sCardBorder);
-    mRenderer->drawRect(border, mTitleDividerY, mSize.x - border * 2.0f, border, sDividerColor,
-                        sDividerColor);
+    mRenderer->setMatrix(trans);
+    mRenderer->drawRect(0.0f, mTitleDividerY, mSize.x, border, mMenuColorSeparators,
+                        mMenuColorSeparators);
     if (mSectionDividerY > 0.0f) {
-        mRenderer->drawRect(border, mSectionDividerY, mSize.x - border * 2.0f, border,
-                            sDividerColor, sDividerColor);
+        mRenderer->drawRect(0.0f, mSectionDividerY, mSize.x, border, mMenuColorSeparators,
+                            mMenuColorSeparators);
     }
 
     for (std::size_t index {0}; index < mRows.size(); ++index) {
         const glm::vec4& rect {mRows[index].rect};
         const bool focused {static_cast<int>(index) == mFocus};
-        if (focused && mRows[index].darkFocusPill) {
-            CardDraw::rounded(mRenderer, rect.x, rect.y, rect.z, rect.w, sRowRadius * s,
-                              focusBorder, sFocusDarkFill, sFocusLightFill);
-        }
-        else if (focused) {
-            CardDraw::roundedFill(mRenderer, rect.x, rect.y, rect.z, rect.w, sRowRadius * s,
-                                  sFocusLightFill);
+        if (focused) {
+            CardDraw::rounded(mRenderer, rect.x, rect.y, rect.z, rect.w, sRowRadius * s, border,
+                              focusedFill, mMenuColorScrollIndicators);
         }
         else {
             CardDraw::rounded(mRenderer, rect.x, rect.y, rect.z, rect.w, sRowRadius * s, border,
-                              sRowFill, sRowBorder);
+                              mMenuColorButtonFlatUnfocused, mMenuColorSeparators);
         }
     }
 
@@ -551,10 +634,10 @@ std::vector<HelpPrompt> GuiSettingScopeDialog::getHelpPrompts()
     std::vector<HelpPrompt> prompts;
     if (mFocus >= 0 && static_cast<std::size_t>(mFocus) < mRows.size()) {
         const Row& active {mRows[static_cast<std::size_t>(mFocus)]};
-        if (active.control != nullptr) {
+        if (active.control != nullptr && active.control->getEnabled()) {
             prompts = active.control->getHelpPrompts();
         }
-        else {
+        else if (active.onAccept) {
             prompts.emplace_back("a", _("Select"));
         }
     }
@@ -573,6 +656,7 @@ std::string GuiSettingScopeDialog::sceneState() const
 bool GuiSettingScopeDialog::publishDefault(const std::optional<std::string>& value,
                                            const std::string& summary)
 {
+    applyPendingProfileChange();
     Settings::Type type;
     if (!Settings::getInstance()->settingType(mKey, type))
         return false;
@@ -601,11 +685,12 @@ bool GuiSettingScopeDialog::publishDefault(const std::optional<std::string>& val
     setControlValue(mDeviceControl, mDeviceInitial, type);
     if (mDeviceControl != nullptr) {
         mDeviceInitial = controlValue(mDeviceControl, type);
-        positionDeviceControl();
+        positionRowControl(1, mDeviceControl);
     }
     if (!accepted || !readError.empty()) {
         if (error.empty())
             error = readError;
+        refreshProfileControl();
         updateRowVisuals();
         mWindow->pushGui(new GuiMsgBox(error.empty() ? _("THE DEVICE DEFAULT WAS NOT CHANGED")
                                                      : error));
@@ -630,7 +715,10 @@ bool GuiSettingScopeDialog::publishDefault(const std::optional<std::string>& val
                             currentType);
         }
     }
-    if (!mRows.empty() && mRows[0].value != nullptr) {
+    if (mProfileControl != nullptr) {
+        refreshProfileControl();
+    }
+    else if (!mRows.empty() && mRows[0].value != nullptr) {
         Settings::Value effective;
         if (mEnforced && Settings::getInstance()->currentValue(mKey, effective))
             mRows[0].value->setText(ProfileSettings::formatValueText(effective));

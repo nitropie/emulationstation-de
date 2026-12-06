@@ -12,6 +12,7 @@
 #define ES_APP_GUIS_GUI_CARD_DIALOG_H
 
 #include "GuiComponent.h"
+#include "components/BackgroundComponent.h"
 
 #include <functional>
 #include <memory>
@@ -43,6 +44,7 @@ private:
     void activate(int index);
 
     Renderer* mRenderer;
+    BackgroundComponent mBackground;
     std::string mTitle;
     std::vector<std::string> mBody;
     std::vector<Button> mButtons;

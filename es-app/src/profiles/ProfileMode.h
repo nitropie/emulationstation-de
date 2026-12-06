@@ -62,6 +62,9 @@ namespace ProfileMode
     // Re-reads the authorization bundle after an accepted device-defaults RPC and re-applies the
     // changed defaults to every inherited key in the live Settings object.
     bool refreshDeviceDefaults(std::set<std::string>& changed);
+    // Re-reads the session catalog from NITROPIE_PROFILE_CATALOG after an accepted live RPC
+    // that mutates the user list or roles (update-user-role, delete-user).
+    bool refreshCatalog();
     ProfileState::SqliteStore* sqliteStoreForSystem(const std::string& system,
                                                     const bool collectionSystem);
 

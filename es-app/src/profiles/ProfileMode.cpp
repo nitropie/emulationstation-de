@@ -306,6 +306,19 @@ bool ProfileMode::refreshDeviceDefaults(std::set<std::string>& changed)
     return true;
 }
 
+bool ProfileMode::refreshCatalog()
+{
+    if (!sMode || !sResolved)
+        return false;
+    ProfileSession::Context refreshed {ProfileSession::fromEnvironment()};
+    if (!refreshed.active()) {
+        LOG(LogError) << "Profile mode: cannot refresh the live catalog: " << refreshed.error();
+        return false;
+    }
+    sSession = std::move(refreshed);
+    return true;
+}
+
 RevisionStore* ProfileMode::revisions()
 {
     return sRevisions.get();

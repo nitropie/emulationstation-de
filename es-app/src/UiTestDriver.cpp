@@ -7,6 +7,9 @@
 //
 
 #include "UiTestDriver.h"
+#if defined(ES_DE_CODEC_UI_TESTS)
+#include "CodecUiTest.h"
+#endif
 
 #include "FileData.h"
 #include "GuiComponent.h"
@@ -25,7 +28,6 @@
 #include "renderers/Renderer.h"
 #include "utils/PlatformUtil.h"
 #include "views/GamelistView.h"
-#include "views/SystemView.h"
 #include "views/ViewController.h"
 
 #if defined(USE_OPENGLES)
@@ -39,7 +41,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -169,6 +170,10 @@ namespace
         return false;
     }
 
+#if defined(ES_DE_CODEC_UI_TESTS)
+    void pushQuit();
+#endif
+
     bool printScene(const std::string& name)
     {
         const int width {static_cast<int>(Renderer::getScreenWidth())};
@@ -177,18 +182,13 @@ namespace
         glPixelStorei(GL_PACK_ALIGNMENT, 1);
         glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
 
-        if (std::getenv("ES_DE_UI_SAVE_FRAMES")) {
-            std::ofstream out {name + ".ppm", std::ios::binary};
-            const bool gifCrop {std::getenv("CRA3_FIXED_TICK") && width == 1280 && height == 720};
-            const int left {gifCrop ? 320 : 0}, right {gifCrop ? 704 : width};
-            const int top {gifCrop ? 180 : 0}, bottom {gifCrop ? 396 : height};
-            out << "P6\n" << right - left << " " << bottom - top << "\n255\n";
-            for (int y {top}; y < bottom; ++y)
-                for (int x {left}; x < right; ++x)
-                    out.write(reinterpret_cast<const char*>(
-                                  pixels.data() + ((height - 1 - y) * width + x) * 4),
-                              3);
+#if defined(ES_DE_CODEC_UI_TESTS)
+        if (!UiTest::saveCodecFrame(name, width, height, pixels)) {
+            sFailed = true;
+            pushQuit();
+            return;
         }
+#endif
 
         const std::uint64_t full {fnv1a(pixels.data(), pixels.size())};
         const std::uint64_t top {
@@ -501,33 +501,20 @@ void UiTest::initialize()
     }
 }
 
-bool UiTest::isEnabled() { return sEnabled; }
-
+#if defined(ES_DE_CODEC_UI_TESTS)
 int UiTest::adjustDeltaTime(int deltaTime)
 {
-    if (!sEnabled || !std::getenv("CRA3_FIXED_TICK"))
+    if (!sEnabled || sFailed)
         return deltaTime;
-    static int tick {0};
-    ++tick;
-    if (const char* replacement {std::getenv("CRA3_REPLACEMENT_GIF")};
-        replacement && tick == 45) {
-        const auto view {ViewController::getInstance()->getSystemListView()};
-        if (!view || !view->replaceGifForUiTest(replacement)) {
-            std::printf("[ui-test] FAIL cannot replace GIF animation\n");
-            sFailed = true;
-            pushQuit();
-        }
-    }
-    if (std::getenv("CRA3_WARMUP_PAUSE") || std::getenv("CRA3_PAUSE_TICKS")) {
-        const bool warmup {std::getenv("CRA3_WARMUP_PAUSE") && tick <= 20};
-        const bool paused {std::getenv("CRA3_PAUSE_TICKS") && tick >= 25 && tick <= 35};
-        Window::getInstance()->setAllowFileAnimation(!warmup && !paused);
-    }
-    const char* late {std::getenv("CRA3_LATE_TICK")};
-    const int value {(late && tick == 30) ? std::max(1, std::atoi(late)) : 20};
-    std::printf("[cra3-clock] tick=%d delta=%d\n", tick, value);
-    return value;
+    const auto step {codecFrameStep(deltaTime)};
+    if (step)
+        return *step;
+
+    sFailed = true;
+    pushQuit();
+    return deltaTime;
 }
+#endif
 
 void UiTest::frame()
 {

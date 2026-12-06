@@ -1,5 +1,0 @@
-{
-  "fixture": "cra2-baseline",
-  "runs": 2,
-  "pixelChecker": "imageio"
-}

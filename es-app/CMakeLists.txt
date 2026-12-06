@@ -580,6 +580,15 @@ if(BUILD_TESTS)
                             "build")
     endif()
 
+    # Give the codec suite its own frontend. The normal executable and the legacy UI suite
+    # continue using the existing driver without codec test instrumentation.
+    add_library(es-app-codec-test-objects OBJECT ${ES_APP_OBJECT_SOURCES} ${ES_HEADERS}
+                src/UiTestDriver.cpp tests/ui/CodecUiTest.cpp)
+    target_include_directories(es-app-codec-test-objects PUBLIC ${COMMON_INCLUDE_DIRS}
+                               ${CMAKE_CURRENT_SOURCE_DIR}/src
+                               ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui)
+    target_compile_definitions(es-app-codec-test-objects PUBLIC ES_DE_CODEC_UI_TESTS)
+
     add_executable(es-app-tests
                    ${CMAKE_CURRENT_SOURCE_DIR}/../es-core/tests/TestHarness.h
                    ${CMAKE_CURRENT_SOURCE_DIR}/../es-core/tests/TestMain.cpp
@@ -630,8 +639,9 @@ if(BUILD_TESTS)
                                ES_APP_RESOURCES_DIR="${CMAKE_SOURCE_DIR}/resources")
     # Same link line as es-app, as linking es-core pulls in the static LunaSVG library. The
     # application objects come first so the linker resolves their es-core references.
-    target_link_libraries(es-app-tests ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS} es-app-objects
-                          es-app-ui-test-stub es-core es-core-wifi-test-stub lunasvg::lunasvg)
+    target_link_libraries(es-app-tests ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS}
+                          es-app-codec-test-objects es-core es-core-wifi-test-stub
+                          lunasvg::lunasvg)
     add_test(NAME es-app-tests COMMAND es-app-tests)
     set_tests_properties(es-app-tests PROPERTIES TIMEOUT 120)
 
@@ -653,6 +663,10 @@ if(BUILD_TESTS)
                                    ${CMAKE_CURRENT_SOURCE_DIR}/../es-core/tests)
         target_link_libraries(es-wifi-test-server ${COMMON_LIBRARIES} es-core)
     endif()
+
+    add_executable(es-de-codec-ui-test src/main.cpp src/UiTestCapture.cpp src/UiTestScript.cpp)
+    target_link_libraries(es-de-codec-ui-test ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS}
+                          es-app-codec-test-objects es-core es-core-wifi-test-hooks lunasvg::lunasvg)
 
     # Runs the real frontend headless and drives it with injected SDL input.
     # REQUIRED: a missing interpreter must fail the configure, never skip the UI test.
@@ -686,7 +700,7 @@ if(BUILD_TESTS)
         add_test(NAME es-codec-ui-tests
                  COMMAND ${PYTHON3_EXECUTABLE}
                          ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/run_ui_tests.py
-                         --binary $<TARGET_FILE:es-de>
+                         --binary $<TARGET_FILE:es-de-codec-ui-test>
                          --fixtures ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/fixtures
                          --scenarios ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/scenarios
                          --work-dir ${CMAKE_CURRENT_BINARY_DIR}/codec-ui-tests

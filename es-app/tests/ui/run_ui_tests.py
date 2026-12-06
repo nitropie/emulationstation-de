@@ -4245,11 +4245,18 @@ def run_parallel(args, scenarios):
 def select_scenarios(scenarios_dir, group):
     names = sorted(os.path.splitext(name)[0]
                    for name in os.listdir(scenarios_dir) if name.endswith(".json"))
-    if group == "legacy":
-        return [name for name in names if not name.startswith(("cra2-", "cra3-"))]
-    if group == "codec":
-        return [name for name in names if name.startswith(("cra2-", "cra3-"))]
-    return names
+    if group is None:
+        return names
+
+    selected = []
+    for name in names:
+        with open(os.path.join(scenarios_dir, f"{name}.json"), encoding="utf-8") as handle:
+            scenario_group = json.load(handle).get("group", "legacy")
+        if scenario_group not in ("legacy", "codec"):
+            fail(f"{name}: unknown scenario group {scenario_group!r}")
+        if scenario_group == group:
+            selected.append(name)
+    return selected
 
 
 def main():
@@ -4438,12 +4445,12 @@ def main():
                                 dirs_exist_ok=True)
                 shutil.copyfile(os.path.join(source_root, "es-core", "tests", "data", "imageio",
                                              gif_test["fixture"]),
-                                os.path.join(theme, "assets", "cra3-gif.gif"))
+                                os.path.join(theme, "assets", "test-animation.gif"))
                 theme_file = os.path.join(theme, "theme.xml")
                 with open(theme_file, encoding="utf-8") as source:
                     xml = source.read()
-                animation = ('<animation name="cra3-gif"><pos>0.25 0.25</pos>'
-                             '<size>0.3 0.3</size><path>./assets/cra3-gif.gif</path>'
+                animation = ('<animation name="test-animation"><pos>0.25 0.25</pos>'
+                             '<size>0.3 0.3</size><path>./assets/test-animation.gif</path>'
                              '<zIndex>99</zIndex><speed>1</speed>'
                              f'<direction>{gif_test["direction"]}</direction>'
                              f'<iterationCount>{gif_test.get("iterations", 0)}</iterationCount>'
@@ -4453,17 +4460,21 @@ def main():
                     fail(f"{name}: bundled theme has no system view")
                 with open(theme_file, "w", encoding="utf-8") as target:
                     target.write(xml.replace(marker, marker + animation, 1))
-                env["CRA3_FIXED_TICK"] = "1"
-                env["CRA3_WARMUP_PAUSE"] = "1"
+                env["ES_DE_UI_FIXED_STEP_MS"] = "20"
+                env["ES_DE_UI_CAPTURE_RECT"] = "320 180 384 216"
+                env["ES_DE_UI_ANIMATION_WARMUP_TICKS"] = "20"
                 if gif_test.get("replacement"):
-                    replacement = os.path.join(theme, "assets", "cra3-replacement.gif")
+                    replacement = os.path.join(theme, "assets", "test-animation-replacement.gif")
                     shutil.copyfile(os.path.join(source_root, "es-core", "tests", "data", "imageio",
                                                  gif_test["replacement"]), replacement)
-                    env["CRA3_REPLACEMENT_GIF"] = replacement
+                    env["ES_DE_UI_GIF_REPLACEMENT"] = replacement
+                    env["ES_DE_UI_GIF_REPLACEMENT_TICK"] = "45"
                 if gif_test.get("pause"):
-                    env["CRA3_PAUSE_TICKS"] = "1"
+                    env["ES_DE_UI_ANIMATION_PAUSE_START"] = "25"
+                    env["ES_DE_UI_ANIMATION_PAUSE_END"] = "35"
                 if gif_test.get("late"):
-                    env["CRA3_LATE_TICK"] = str(gif_test["late"])
+                    env["ES_DE_UI_LATE_STEP_TICK"] = "30"
+                    env["ES_DE_UI_LATE_STEP_MS"] = str(gif_test["late"])
             pixel_checker = expectations.get("pixelChecker")
             pixel_checkers = {
                 "imageio": "check_imageio_frames.py",

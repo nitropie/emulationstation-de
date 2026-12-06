@@ -1,0 +1,6 @@
+{
+  "group": "codec",
+  "fixture": "scraper-backcover",
+  "runs": 2,
+  "pixelChecker": "backcover"
+}

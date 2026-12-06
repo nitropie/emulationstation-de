@@ -1,9 +1,10 @@
 {
-  "fixture": "cra2-baseline",
+  "group": "codec",
+  "fixture": "image-artwork",
   "runs": 2,
   "gifTest": {
     "fixture": "gif-timed-partial.gif",
-    "direction": "alternate"
+    "direction": "reverse"
   },
   "pixelChecker": "gif"
 }

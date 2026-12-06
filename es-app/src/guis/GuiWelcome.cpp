@@ -6,6 +6,8 @@
 
 #include "guis/GuiWelcome.h"
 
+#include "UiTestDriver.h"
+
 #include "SystemStatus.h"
 #include "Window.h"
 #include "guis/CardDraw.h"
@@ -77,7 +79,7 @@ GuiWelcome::GuiWelcome()
     addChild(mCtaArrow.get());
 
     mClock = std::make_shared<TextComponent>(
-        std::getenv("ES_DE_UI_TEST_SCRIPT") != nullptr ?
+        UiTest::isActive() ?
             std::string {"00:00"} :
             Utils::Time::timeToString(Utils::Time::now(), "%H:%M"),
         Font::get(FONT_SIZE_SMALL),
@@ -138,7 +140,7 @@ bool GuiWelcome::input(InputConfig* config, Input input)
 
 void GuiWelcome::update(const int deltaTime)
 {
-    mTestClock = std::getenv("ES_DE_UI_TEST_SCRIPT") != nullptr;
+    mTestClock = UiTest::isActive();
     mClockAccumulator += deltaTime;
     if (mClockAccumulator >= 500) {
         mClockAccumulator = 0;

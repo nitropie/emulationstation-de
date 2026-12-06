@@ -445,6 +445,12 @@ namespace
 
 } // namespace
 
+bool UiTest::isActive()
+{
+    const char* scriptPath {getenv("ES_DE_UI_TEST_SCRIPT")};
+    return scriptPath != nullptr && *scriptPath != '\0';
+}
+
 void UiTest::initialize()
 {
     const char* scriptPath {getenv("ES_DE_UI_TEST_SCRIPT")};

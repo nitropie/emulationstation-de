@@ -130,7 +130,6 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Screensaver.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/SystemData.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/UIModeController.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/UiTestDriver.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/UiTestCapture.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/UiTestScript.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/VolumeControl.cpp
@@ -244,6 +243,18 @@ if(NOT IOS)
     set_target_properties(es-app-objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
     target_include_directories(es-app-objects PUBLIC ${COMMON_INCLUDE_DIRS}
                                                      ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
+    # The UI test driver is target-specific. The shipped frontend links the no-op
+    # stub; only es-de-ui-test links the real driver and its environment strings.
+    add_library(es-app-ui-test-stub OBJECT ${CMAKE_CURRENT_SOURCE_DIR}/src/UiTestDriverStub.cpp)
+    set_target_properties(es-app-ui-test-stub PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_include_directories(es-app-ui-test-stub PUBLIC ${COMMON_INCLUDE_DIRS}
+                                                          ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
+    add_library(es-app-ui-test-driver OBJECT ${CMAKE_CURRENT_SOURCE_DIR}/src/UiTestDriver.cpp)
+    set_target_properties(es-app-ui-test-driver PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_include_directories(es-app-ui-test-driver PUBLIC ${COMMON_INCLUDE_DIRS}
+                                                            ${CMAKE_CURRENT_SOURCE_DIR}/src)
 endif()
 
 #---------------------------------------------------------------------------------------------------
@@ -258,7 +269,7 @@ elseif(APPLE)
     target_link_libraries(ES-DE ${COMMON_LIBRARIES} "-framework CoreFoundation -framework IOKit"
                                                     "-framework SystemConfiguration"
                                                     "-framework IOBluetooth" es-app-objects
-                                                    es-core lunasvg::lunasvg)
+                                                    es-app-ui-test-stub es-core lunasvg::lunasvg)
     set_target_properties(ES-DE PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
     if(CMAKE_CXX_COMPILER_VERSION GREATER_EQUAL 15.0.0)
         target_link_options(ES-DE PRIVATE LINKER:-no_warn_duplicate_libraries)
@@ -267,18 +278,20 @@ elseif(WIN32)
     include_directories(${COMMON_INCLUDE_DIRS} ${CMAKE_CURRENT_SOURCE_DIR}/src)
     add_executable(ES-DE WIN32 ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/assets/ES-DE.rc ${ES_HEADERS})
-    target_link_libraries(ES-DE ${COMMON_LIBRARIES} es-app-objects es-core lunasvg::lunasvg)
+    target_link_libraries(ES-DE ${COMMON_LIBRARIES} es-app-objects es-app-ui-test-stub es-core
+                          lunasvg::lunasvg)
     set_target_properties(ES-DE PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
 elseif(ANDROID)
     include_directories(${COMMON_INCLUDE_DIRS} ${CMAKE_CURRENT_SOURCE_DIR}/src)
     add_library(main MODULE ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp ${ES_HEADERS})
     target_link_libraries(main PRIVATE ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS}
-                          es-app-objects es-core es-pdf-convert lunasvg::lunasvg)
+                          es-app-objects es-app-ui-test-stub es-core es-pdf-convert
+                          lunasvg::lunasvg)
 else()
     include_directories(${COMMON_INCLUDE_DIRS} ${CMAKE_CURRENT_SOURCE_DIR}/src)
     add_executable(es-de ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp ${ES_HEADERS})
-    target_link_libraries(es-de ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS} es-app-objects es-core
-                          lunasvg::lunasvg)
+    target_link_libraries(es-de ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS} es-app-objects
+                          es-app-ui-test-stub es-core lunasvg::lunasvg)
     set_target_properties(es-de PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
 endif()
 
@@ -613,10 +626,17 @@ if(BUILD_TESTS)
                                ES_APP_RESOURCES_DIR="${CMAKE_SOURCE_DIR}/resources")
     # Same link line as es-app, as linking es-core pulls in the static LunaSVG library. The
     # application objects come first so the linker resolves their es-core references.
-    target_link_libraries(es-app-tests ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS} es-app-objects es-core
-                          lunasvg::lunasvg)
+    target_link_libraries(es-app-tests ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS} es-app-objects
+                          es-app-ui-test-stub es-core lunasvg::lunasvg)
     add_test(NAME es-app-tests COMMAND es-app-tests)
     set_tests_properties(es-app-tests PROPERTIES TIMEOUT 120)
+
+    # The real UI test driver, built only for the check-phase scenarios and capture
+    # helper. This target is never installed; the shipped es-de links the stub.
+    add_executable(es-de-ui-test ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp ${ES_HEADERS})
+    target_link_libraries(es-de-ui-test ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS} es-app-objects
+                          es-app-ui-test-driver es-core lunasvg::lunasvg)
+    set_target_properties(es-de-ui-test PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
 
     # A wpa_supplicant D-Bus service for the native Wi-Fi UI scenarios. The frontend talks to it
     # exactly as it talks to the real daemon, so the scenarios drive the real manager code.
@@ -641,7 +661,7 @@ if(BUILD_TESTS)
         add_test(NAME es-ui-tests
                  COMMAND ${PYTHON3_EXECUTABLE}
                          ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/run_ui_tests.py
-                         --binary $<TARGET_FILE:es-de>
+                         --binary $<TARGET_FILE:es-de-ui-test>
                          --fixtures ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/fixtures
                          --scenarios ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/scenarios
                          --work-dir ${CMAKE_CURRENT_BINARY_DIR}/ui-tests

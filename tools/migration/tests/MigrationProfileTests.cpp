@@ -561,8 +561,9 @@ TEST_CASE(profileDbMetadataOnlyFirstStartInheritsTheLiveDefaults)
         Settings::getInstance()->resetPersistableToDefaults();
         ProfileSettings::Store settings {database, revisions};
         EXPECT(settings.initialize(current, error));
-        // The approved .23 contract: a metadata-only first start has no ui_settings rows and no
-        // ui_settings head, so every seeded value is inherited rather than written as an override.
+        // The approved first-start contract: a metadata-only start has no ui_settings rows and
+        // no ui_settings head, so every seeded value is inherited rather than written as an
+        // override.
         EXPECT(integer(database.handle(), "SELECT count(*) FROM ui_settings") == 0);
         EXPECT(integer(database.handle(),
                        "SELECT count(*) FROM scope_heads WHERE scope_type = 'ui_settings' "

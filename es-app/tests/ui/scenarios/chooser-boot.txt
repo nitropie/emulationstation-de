@@ -3,6 +3,8 @@
 # production label; the names after it are the exact entry names in catalog order.
 wait-text "chooser focus=0" 300
 assert-text "chooser focus=0 entries=David|Dolly|Unresolved profile"
+# The real UI test driver is active, so the chrome clock is fixed for a stable capture.
+assert-text "00:00"
 capture chooser-boot
 
 # The driver's own quit ends the run. The chooser itself has no escape path.

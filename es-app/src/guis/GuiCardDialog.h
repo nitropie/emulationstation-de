@@ -5,7 +5,7 @@
 //
 //  A reusable dark card dialog: uppercase title, up to two centred body lines,
 //  one or two buttons (first focused). Used by the profile dialogs here and by
-//  the settings/factory-reset dialogs in .23/.24.
+//  the settings and factory-reset dialogs.
 //
 
 #ifndef ES_APP_GUIS_GUI_CARD_DIALOG_H

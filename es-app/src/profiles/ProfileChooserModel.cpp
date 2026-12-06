@@ -23,11 +23,6 @@ namespace
         "start-failed", "switch-aborted", "switch-interrupted", "session-recovered",
         "last-profile-unknown", "action-refused"};
 
-    std::function<void(const std::string&)>& logSink(std::function<void(const std::string&)>& sink)
-    {
-        return sink;
-    }
-
     bool readObject(ProfileState::FileOperations& files,
                     const std::string& path,
                     rapidjson::Document& document,
@@ -71,16 +66,6 @@ namespace
             return false;
         value = member->value.GetString();
         return true;
-    }
-
-    // Index of a declared profile, or -1 when the id is not in the catalog.
-    int catalogIndex(const ProfileSession::Catalog& catalog, const std::string& id)
-    {
-        for (std::size_t index {0}; index < catalog.profiles.size(); ++index) {
-            if (catalog.profiles[index].id == id)
-                return static_cast<int>(index);
-        }
-        return -1;
     }
 
     // The strict shape of R/last-profile.json. A malformed file is ignored, never fatal.

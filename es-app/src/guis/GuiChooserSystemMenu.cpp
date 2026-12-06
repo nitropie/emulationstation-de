@@ -65,18 +65,21 @@ GuiChooserSystemMenu::GuiChooserSystemMenu()
     // between them only wastes space.
 
     addPowerRow(*this, _("REBOOT SYSTEM"), _("REALLY REBOOT?"), [] {
-        if (Utils::Platform::quitES(Utils::Platform::QuitMode::REBOOT) != 0)
+        if (Utils::Platform::quitES(Utils::Platform::QuitMode::REBOOT) != 0) {
             LOG(LogWarning) << "Couldn't reboot system";
+        }
     });
     addPowerRow(*this, _("POWER OFF"), _("REALLY POWER OFF?"), [] {
-        if (Utils::Platform::quitES(Utils::Platform::QuitMode::POWEROFF) != 0)
+        if (Utils::Platform::quitES(Utils::Platform::QuitMode::POWEROFF) != 0) {
             LOG(LogWarning) << "Couldn't power off system";
+        }
     });
 #if !defined(__HAIKU__)
     addPowerRow(*this, _("SUSPEND"), _("REALLY SUSPEND?"), [] {
         Scripting::fireEvent("suspend");
-        if (Utils::Platform::runSuspendCommand() != 0)
+        if (Utils::Platform::runSuspendCommand() != 0) {
             LOG(LogWarning) << "Couldn't suspend system";
+        }
     });
 #endif
 }

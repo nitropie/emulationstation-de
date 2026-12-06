@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Checks the UI runner's temp-root cleanup and failure-preservation helpers.
 
-These run without a frontend or a display. They pin the two behaviours the .18 carry-over
-required: a successful process deletes its short temp root, and a failure moves that root into the
+These run without a frontend or a display. They pin the two temp-root behaviours:
+a successful process deletes its short temp root, and a failure moves that root into the
 work directory's preserved failure tree so the run directories survive.
 
 Run from the repository root:

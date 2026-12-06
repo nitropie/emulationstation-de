@@ -5,7 +5,7 @@
 //
 //  The shared 4x4 avatar picker. It reads a loaded manifest and reports the
 //  chosen id; the caller owns the flow around it. Reused by the New Profile
-//  flow and, from .22, by PROFILE INFO.
+//  flow and by PROFILE INFO.
 //
 
 #ifndef ES_APP_GUIS_GUI_AVATAR_PICKER_H

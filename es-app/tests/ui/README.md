@@ -1,7 +1,7 @@
 # Native UI test scenarios
 
-Runs the real `es-de` binary headless, drives it with injected SDL input, and asserts the
-rendered scene and the persisted data. It runs in the es-de derivation check as the
+Runs the `es-de-ui-test` build of the frontend headless, drives it with injected SDL input, and
+asserts the rendered scene and the persisted data. It runs in the es-de derivation check as the
 `es-ui-tests` ctest and can be run by hand.
 
 ## How it runs
@@ -37,6 +37,8 @@ ctest -R es-ui-tests --output-on-failure
 Inside a nix build of the package, this is part of `checkPhase` together with `es-core-tests` and
 `es-app-tests`.
 
+The check phase builds `es-de-ui-test`, the same frontend linked with the real
+`UiTestDriver`; the shipped `es-de` links a no-op stub and carries no test hook.
 To run a single scenario by hand, point the binary at a fixture and a scenario:
 
 ```
@@ -44,7 +46,7 @@ export ES_DE_UI_EGL_VENDOR_DIR=/run/opengl-driver/share/glvnd/egl_vendor.d
 export ES_DE_UI_MESA_DRIVERS=/run/opengl-driver/lib/dri
 export ES_DE_UI_LIBGLVND_DIR=/run/opengl-driver/lib
 python3 es-app/tests/ui/run_ui_tests.py \
-  --binary ./es-de \
+  --binary ./es-de-ui-test \
   --fixtures es-app/tests/ui/fixtures \
   --scenarios es-app/tests/ui/scenarios \
   --work-dir /tmp/es-ui-tests \

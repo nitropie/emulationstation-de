@@ -33,13 +33,6 @@ namespace
 {
     constexpr std::size_t kPageSize {50};
 
-    std::string padded(int value)
-    {
-        char buffer[8];
-        std::snprintf(buffer, sizeof(buffer), "%02d", value);
-        return buffer;
-    }
-
     // The history stores the record path relative to the system's root; FileData paths are
     // absolute. The store normalizes the same way when it captures a record.
     FileData* findGame(SystemData* system, const std::string& path)

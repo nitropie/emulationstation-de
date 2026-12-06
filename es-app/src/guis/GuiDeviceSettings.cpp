@@ -1026,8 +1026,9 @@ void GuiUnifiedHistory::publishRestore(const std::string& scope, long long revis
 
 void GuiUnifiedHistory::applyEffects(const ProfileHistory::Effects& effects)
 {
-    if (!effects.known)
+    if (!effects.known) {
         LOG(LogWarning) << "GuiUnifiedHistory: unknown carried settings keys were ignored";
+    }
     applyScreenFlags(*this, effects);
     ProfileHistory::UiSettingsRefresh refresh;
     refresh.locale = []() { Utils::Localization::setLocale(); };

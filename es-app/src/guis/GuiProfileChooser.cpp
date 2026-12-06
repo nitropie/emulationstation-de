@@ -8,6 +8,8 @@
 
 #include "guis/GuiProfileChooser.h"
 
+#include "UiTestDriver.h"
+
 #include "Settings.h"
 #include "SystemStatus.h"
 #include "Window.h"
@@ -103,7 +105,7 @@ GuiProfileChooser::GuiProfileChooser(ProfileChooser::Model model)
     // Chrome: clock top-left, connectivity top-right, using the same status flags and
     // resources as SystemStatusComponent (which needs a loaded theme).
     mClock = std::make_shared<TextComponent>(
-        std::getenv("ES_DE_UI_TEST_SCRIPT") != nullptr ?
+        UiTest::isActive() ?
             std::string {"00:00"} :
             Utils::Time::timeToString(Utils::Time::now(), "%H:%M"),
         Font::get(FONT_SIZE_SMALL),
@@ -144,7 +146,6 @@ void GuiProfileChooser::buildTiles()
 {
     for (std::size_t index {0}; index < mModel.entries().size(); ++index) {
         const ProfileChooser::Entry& entry {mModel.entries()[index]};
-        const int position {static_cast<int>(index)};
 
         std::shared_ptr<ImageComponent> tile {std::make_shared<ImageComponent>()};
         if (entry.kind == ProfileChooser::Kind::Profile ||
@@ -364,7 +365,7 @@ bool GuiProfileChooser::input(InputConfig* config, Input input)
 
 void GuiProfileChooser::update(const int deltaTime)
 {
-    mTestClock = std::getenv("ES_DE_UI_TEST_SCRIPT") != nullptr;
+    mTestClock = UiTest::isActive();
     mClockAccumulator += deltaTime;
     if (mClockAccumulator >= 500) {
         mClockAccumulator = 0;

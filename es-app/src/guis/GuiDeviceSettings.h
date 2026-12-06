@@ -54,6 +54,9 @@ public:
     GuiDeviceUsers();
 
 private:
+    void buildRows();
+    void rebuild();
+
     Window* mWindow;
 };
 

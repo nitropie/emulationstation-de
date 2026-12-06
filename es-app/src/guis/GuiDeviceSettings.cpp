@@ -273,11 +273,25 @@ namespace
     class GuiDeviceUserActions : public GuiSettings
     {
     public:
-        GuiDeviceUserActions(ProfileSession::CatalogEntry entry, int admins)
-            : GuiSettings(userName(entry) + (entry.role == "admin" ? "  \uf132" : ""))
+        GuiDeviceUserActions(ProfileSession::CatalogEntry entry,
+                             int admins,
+                             std::function<void()> onChanged)
+            : GuiSettings(titleFor(entry))
             , mWindow {Window::getInstance()}
             , mEntry {std::move(entry)}
             , mAdmins {admins}
+            , mOnChanged {std::move(onChanged)}
+        {
+            buildRows();
+        }
+
+    private:
+        static std::string titleFor(const ProfileSession::CatalogEntry& entry)
+        {
+            return userName(entry) + (entry.role == "admin" ? "  \uf132" : "");
+        }
+
+        void buildRows()
         {
             const bool lastAdmin {mEntry.role == "admin" && mAdmins <= 1};
             if (mEntry.role == "user") {
@@ -303,7 +317,14 @@ namespace
             centerMenu(lastAdmin ? 530.0f : 460.0f);
         }
 
-    private:
+        void rebuild()
+        {
+            getMenu().setTitle(titleFor(mEntry), Font::get(FONT_SIZE_LARGE));
+            getMenu().getList()->clearRows();
+            buildRows();
+            getMenu().getList()->refreshCursor();
+        }
+
         void submitRole(const std::string& role)
         {
             SessionAction::Request request;
@@ -311,9 +332,29 @@ namespace
             request.targetUserId = mEntry.id;
             request.role = role;
             std::string error;
-            if (!SessionAction::publish(request, error))
+            if (!SessionAction::publish(request, error)) {
                 mWindow->pushGui(new GuiMsgBox(
                     error.empty() ? _("THE ROLE WAS NOT CHANGED") : error));
+                return;
+            }
+            if (ProfileMode::refreshCatalog()) {
+                const ProfileSession::Catalog& catalog {ProfileMode::session().catalog()};
+                mAdmins = adminCount(catalog);
+                for (const ProfileSession::CatalogEntry& entry : catalog.profiles) {
+                    if (entry.id == mEntry.id) {
+                        mEntry = entry;
+                        break;
+                    }
+                }
+            }
+            else {
+                if (mEntry.role != role)
+                    mAdmins += (role == "admin" ? 1 : -1);
+                mEntry.role = role;
+            }
+            if (mOnChanged)
+                mOnChanged();
+            rebuild();
         }
 
         void confirmDelete()
@@ -339,14 +380,23 @@ namespace
             request.targetUserId = mEntry.id;
             request.passcode = passcode;
             std::string error;
-            if (!SessionAction::publish(request, error))
+            if (!SessionAction::publish(request, error)) {
                 mWindow->pushGui(new GuiMsgBox(
                     error.empty() ? _("THE USER WAS NOT DELETED") : error));
+                return;
+            }
+            if (mEntry.id != ProfileMode::session().profileId()) {
+                ProfileMode::refreshCatalog();
+                if (mOnChanged)
+                    mOnChanged();
+                delete this;
+            }
         }
 
         Window* mWindow;
         ProfileSession::CatalogEntry mEntry;
         int mAdmins;
+        std::function<void()> mOnChanged;
     };
 } // namespace
 
@@ -354,21 +404,28 @@ GuiDeviceUsers::GuiDeviceUsers()
     : GuiSettings(std::string {_("MANAGE USERS")} + "  " + sShield)
     , mWindow {Window::getInstance()}
 {
+    buildRows();
+}
+
+void GuiDeviceUsers::buildRows()
+{
     const ProfileRbac::State rbac {ProfileRbac::current()};
     if (!ProfileRbac::canManageGlobalPrivileged(rbac)) {
         addStatusRow(*this, _("ONLY AN ADMIN CAN MANAGE USERS"));
+        centerMenu(520.0f);
         return;
     }
     const ProfileSession::Catalog catalog {ProfileMode::session().catalog()};
     if (catalog.profiles.empty()) {
         addStatusRow(*this, _("NO USERS YET"));
+        centerMenu(520.0f);
         return;
     }
     const int admins {adminCount(catalog)};
     for (const ProfileSession::CatalogEntry& entry : catalog.profiles) {
         ComponentListRow row;
         row.makeAcceptInputHandler([this, entry, admins] {
-            mWindow->pushGui(new GuiDeviceUserActions(entry, admins));
+            mWindow->pushGui(new GuiDeviceUserActions(entry, admins, [this] { rebuild(); }));
         });
         if (const auto* manifest = ProfileMode::manifest()) {
             auto avatar = std::make_shared<ImageComponent>();
@@ -387,6 +444,13 @@ GuiDeviceUsers::GuiDeviceUsers()
         addRow(row);
     }
     centerMenu(520.0f);
+}
+
+void GuiDeviceUsers::rebuild()
+{
+    getMenu().getList()->clearRows();
+    buildRows();
+    getMenu().getList()->refreshCursor();
 }
 
 GuiFactoryReset::GuiFactoryReset()

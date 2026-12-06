@@ -11,11 +11,12 @@
 
 #include "UiTestCapture.h"
 
-#include <FreeImage.h>
+#include "ImageIO.h"
 
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -32,16 +33,12 @@ namespace
         return root;
     }
 
-    RGBQUAD readPixel(FIBITMAP* bitmap, const int x, const int y)
+    bool isColor(const ImageBuffer& image, const size_t x, const size_t y,
+                 const int red, const int green, const int blue)
     {
-        RGBQUAD color {};
-        FreeImage_GetPixelColor(bitmap, x, y, &color);
-        return color;
-    }
-
-    bool isColor(const RGBQUAD& color, const int red, const int green, const int blue)
-    {
-        return color.rgbRed == red && color.rgbGreen == green && color.rgbBlue == blue;
+        const size_t offset {(y * image.width + x) * 4};
+        return image.pixels[offset] == blue && image.pixels[offset + 1] == green &&
+               image.pixels[offset + 2] == red && image.pixels[offset + 3] == 255;
     }
 } // namespace
 
@@ -53,10 +50,10 @@ TEST_CASE(uiTestCaptureWritesOpaquePngInTheRightOrientation)
     // glReadPixels row 0 is the bottom row. Distinct corners make a vertical or
     // horizontal flip, and a red/blue swap, visible in the readback.
     const std::vector<unsigned char> rgba {
-        255, 0,   0,   255, // bottom-left red
-        0,   255, 0,   255, // bottom-right green
-        0,   0,   255, 255, // top-left blue
-        255, 255, 255, 255, // top-right white
+        255, 0,   0,   0,   // bottom-left red
+        0,   255, 0,   32,  // bottom-right green
+        0,   0,   255, 128, // top-left blue
+        255, 255, 255, 254, // top-right white
     };
 
     std::string error;
@@ -65,19 +62,30 @@ TEST_CASE(uiTestCaptureWritesOpaquePngInTheRightOrientation)
         std::printf("    writePng failed: %s\n", error.c_str());
     EXPECT(written);
 
-    FIBITMAP* bitmap {FreeImage_Load(FIF_PNG, path.string().c_str(), PNG_DEFAULT)};
-    EXPECT(bitmap != nullptr);
-    if (bitmap == nullptr)
+    // IHDR independently verifies 8-bit truecolour, with no alpha channel.
+    std::ifstream png {path, std::ios::binary};
+    unsigned char header[26] {};
+    png.read(reinterpret_cast<char*>(header), sizeof(header));
+    EXPECT(png.gcount() == sizeof(header));
+    EXPECT(header[0] == 0x89 && header[1] == 'P' && header[2] == 'N' && header[3] == 'G');
+    EXPECT(header[12] == 'I' && header[13] == 'H' && header[14] == 'D' && header[15] == 'R');
+    EXPECT(header[24] == 8);
+    EXPECT(header[25] == 2);
+
+    ImageBuffer image;
+    const bool loaded {ImageIO::loadFromFile(path.string(), image, error)};
+    EXPECT(loaded);
+    if (!loaded)
         return;
-    EXPECT(FreeImage_GetWidth(bitmap) == 2);
-    EXPECT(FreeImage_GetHeight(bitmap) == 2);
-    // Opaque: a 24-bit PNG carries no alpha channel at all.
-    EXPECT(FreeImage_GetBPP(bitmap) == 24);
-    EXPECT(isColor(readPixel(bitmap, 0, 0), 255, 0, 0));
-    EXPECT(isColor(readPixel(bitmap, 1, 0), 0, 255, 0));
-    EXPECT(isColor(readPixel(bitmap, 0, 1), 0, 0, 255));
-    EXPECT(isColor(readPixel(bitmap, 1, 1), 255, 255, 255));
-    FreeImage_Unload(bitmap);
+    EXPECT(image.width == 2);
+    EXPECT(image.height == 2);
+    EXPECT(image.pixels.size() == 16);
+    if (image.width != 2 || image.height != 2 || image.pixels.size() != 16)
+        return;
+    EXPECT(isColor(image, 0, 1, 255, 0, 0));
+    EXPECT(isColor(image, 1, 1, 0, 255, 0));
+    EXPECT(isColor(image, 0, 0, 0, 0, 255));
+    EXPECT(isColor(image, 1, 0, 255, 255, 255));
 
     fs::remove_all(root);
 }
@@ -111,4 +119,14 @@ TEST_CASE(uiTestCaptureFailsOnAnUnwritableDirectory)
     EXPECT(!error.empty());
 
     fs::remove_all(root);
+}
+
+TEST_CASE(uiTestCaptureRejectsOversizeBeforeReadingPixels)
+{
+    const unsigned char tiny[] {0};
+    std::string error;
+    EXPECT(!UiTestCapture::writePng("unused.png", tiny, 8193, 1, error));
+    EXPECT(!error.empty());
+    EXPECT(!UiTestCapture::writePng("unused.png", tiny, 8192, 2049, error));
+    EXPECT(!error.empty());
 }

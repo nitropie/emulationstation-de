@@ -30,9 +30,13 @@ struct ImageBuffer {
     bool animated {false};
 };
 
+// Opaque PNG drops alpha while retaining the straight RGB values.
+enum class PngAlpha { Preserve, Opaque };
+
 class ImageIO
 {
 public:
+    static bool validDimensions(size_t width, size_t height);
     static ImageFormat detectFormat(const unsigned char* data, size_t size);
     static bool loadFromMemory(const unsigned char* data,
                                size_t size,
@@ -46,7 +50,8 @@ public:
                            const ImageBuffer& image,
                            ImageFormat format,
                            int quality,
-                           std::string& error);
+                           std::string& error,
+                           PngAlpha pngAlpha = PngAlpha::Preserve);
     static bool rescale(const ImageBuffer& image,
                         size_t width,
                         size_t height,

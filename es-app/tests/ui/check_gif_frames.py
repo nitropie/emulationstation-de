@@ -52,12 +52,12 @@ def check_replacement(directory):
     print(f"PASS {directory.name}: replacement pixels and transitions {transitions}")
 
 
-def check(directory):
-    name = directory.name
-    if "-replacement-" in name:
+def check(directory, name):
+    parts = name.split("-")
+    if name == "gif-replacement":
         check_replacement(directory)
         return
-    if "-corrupt-control-" in name:
+    if name == "gif-corrupt-control":
         files = sorted(directory.glob("gif-*.ppm"))
         assert len(files) == 180
         for path in files[20:]:
@@ -67,7 +67,7 @@ def check(directory):
             assert values == NO_ANIMATION, (path.name, values, NO_ANIMATION)
         print(f"PASS {name}: no-animation control captured")
         return
-    if "-corrupt-frame-" in name:
+    if name == "gif-corrupt-frame":
         files = sorted(directory.glob("gif-*.ppm"))
         assert len(files) == 180
         for i, path in enumerate(files):
@@ -82,11 +82,11 @@ def check(directory):
                 assert values == NO_ANIMATION, (i, values, NO_ANIMATION)
         print(f"PASS {name}: corrupt second frame removed the animation without stale pixels")
         return
-    alternate = "-alternate-" in name
-    starts_reverse = "-reverse-" in name
-    delays = [200] * 5 if "-uniform-" in name else [200, 400, 600, 800, 1000]
+    alternate = "alternate" in parts
+    starts_reverse = "reverse" in parts
+    delays = [200] * 5 if "uniform" in parts else [200, 400, 600, 800, 1000]
     files = sorted(directory.glob("gif-*.ppm"))
-    expected_count = 300 if "-finite-alternate-" in name else 180
+    expected_count = 300 if "finite" in parts and "alternate" in parts else 180
     assert len(files) == expected_count, f"{name}: expected {expected_count} captures, got {len(files)}"
     transitions = []
     started = False
@@ -103,9 +103,9 @@ def check(directory):
             assert not started, f"{name}: unrecognized or blank frame at {i * 20} ms: {values}"
             continue
         frame = FRAMES.index(values)
-        if "-single-" in name:
+        if "single" in parts:
             assert frame == 0, (name, i, frame)
-        if "-late-finite-" in name:
+        if "late" in parts and "finite" in parts:
             expected = 0 if i < 29 else 4
             assert frame == expected, (name, i, frame, expected)
         if not started:
@@ -114,17 +114,17 @@ def check(directory):
         if frame != last:
             transitions.append((i * 20, frame))
             last = frame
-    if "-single-" in name:
+    if "single" in parts:
         assert transitions == [(400, 0)], (name, transitions)
         print(f"PASS {name}: single frame held across all captures")
         return
-    if "-late-finite-" in name:
+    if "late" in parts and "finite" in parts:
         assert transitions == [(400, 0), (580, 4)], (name, transitions)
         print(f"PASS {name}: late tick materialized terminal frame; {transitions}")
         return
-    minimum = 9 if alternate and "-finite-" in name else (10 if "-uniform-" in name else 5)
+    minimum = 9 if alternate and "finite" in parts else (10 if "uniform" in parts else 5)
     assert len(transitions) >= minimum, (name, transitions)
-    if "-pause-" in name:
+    if "pause" in parts:
         assert abs(transitions[1][0] - 800) <= 20, (name, transitions)
     reverse = starts_reverse
     for i in range(1, len(transitions)):
@@ -139,14 +139,14 @@ def check(directory):
         if i >= 2:
             observed = transitions[i][0] - transitions[i - 1][0]
             assert abs(observed - delays[previous]) <= 20, (name, transitions, previous, observed)
-    if "-finite-" in name:
+    if "finite" in parts:
         expected_end = (4 if starts_reverse else 0) if alternate else (0 if starts_reverse else 4)
         assert transitions[-1][1] == expected_end, (name, transitions)
         if alternate:
-            assert len(transitions) == (17 if "-count2-" in name else 9), (name, transitions)
+            assert len(transitions) == (17 if "count2" in parts else 9), (name, transitions)
             assert (len(files) - 1) * 20 - transitions[-1][0] >= 200, (name, transitions)
     print(f"PASS {name}: transitions {transitions}; tick 20 ms")
 
 
 if __name__ == "__main__":
-    check(pathlib.Path(sys.argv[1]))
+    check(pathlib.Path(sys.argv[1]), sys.argv[2])

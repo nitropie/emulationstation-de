@@ -648,11 +648,17 @@ bool ImageIO::rescale(
     return true;
 }
 
+bool ImageIO::validDimensions(size_t width, size_t height)
+{
+    return ::validDimensions(width, height);
+}
+
 bool ImageIO::saveToFile(const std::string& path,
                          const ImageBuffer& image,
                          ImageFormat format,
                          int quality,
-                         std::string& error)
+                         std::string& error,
+                         PngAlpha pngAlpha)
 {
     error.clear();
     if (path.empty() || path.find('\0') != std::string::npos) {
@@ -671,15 +677,27 @@ bool ImageIO::saveToFile(const std::string& path,
             png.version = PNG_IMAGE_VERSION;
             png.width = static_cast<png_uint_32>(image.width);
             png.height = static_cast<png_uint_32>(image.height);
+            std::vector<unsigned char> opaque;
+            const unsigned char* pixels {image.pixels.data()};
             png.format = PNG_FORMAT_BGRA;
+            if (pngAlpha == PngAlpha::Opaque) {
+                opaque.resize(image.width * image.height * 3);
+                for (size_t i {0}; i < image.width * image.height; ++i) {
+                    opaque[i * 3] = image.pixels[i * 4];
+                    opaque[i * 3 + 1] = image.pixels[i * 4 + 1];
+                    opaque[i * 3 + 2] = image.pixels[i * 4 + 2];
+                }
+                png.format = PNG_FORMAT_BGR;
+                pixels = opaque.data();
+            }
             png_alloc_size_t size {0};
-            if (!png_image_write_to_memory(&png, nullptr, &size, 0, image.pixels.data(), 0,
+            if (!png_image_write_to_memory(&png, nullptr, &size, 0, pixels, 0,
                                            nullptr)) {
                 error = "Cannot size PNG output";
                 return false;
             }
             encoded.resize(size);
-            if (!png_image_write_to_memory(&png, encoded.data(), &size, 0, image.pixels.data(), 0,
+            if (!png_image_write_to_memory(&png, encoded.data(), &size, 0, pixels, 0,
                                            nullptr)) {
                 error = "Cannot encode PNG";
                 return false;

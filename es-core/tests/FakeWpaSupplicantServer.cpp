@@ -295,6 +295,8 @@ void FakeWpaSupplicantServer::setStaleCompletedOnDisconnect(const bool value)
 
 void FakeWpaSupplicantServer::setHoldAddNetwork(const bool value) { mHoldAddNetwork = value; }
 
+void FakeWpaSupplicantServer::setHoldSaveConfig(const bool value) { mHoldSaveConfig = value; }
+
 void FakeWpaSupplicantServer::setAssociationDelayMs(const int milliseconds)
 {
     mAssociationDelayMs = milliseconds;
@@ -437,6 +439,29 @@ void FakeWpaSupplicantServer::releaseHeldAddNetwork()
             held.message = nullptr;
         }
         mHeldAddNetwork.clear();
+    });
+}
+
+void FakeWpaSupplicantServer::releaseHeldSaveConfig()
+{
+    post([this] {
+        std::vector<sd_bus_message*> held {std::move(mHeldSaveConfig)};
+        mHeldSaveConfig.clear();
+
+        for (sd_bus_message* message : held) {
+            if (message == nullptr)
+                continue;
+
+            writeConfig();
+            {
+                std::lock_guard<std::mutex> lock {mCallsMutex};
+                ++mCalls.saveConfig;
+                mCalls.removeCountAtSave = mCalls.removeNetwork;
+                mCalls.enableCountAtSave = static_cast<int>(mCalls.enabledPaths.size());
+            }
+            sd_bus_reply_method_return(message, nullptr);
+            sd_bus_message_unref(message);
+        }
     });
 }
 
@@ -1472,6 +1497,13 @@ int FakeWpaSupplicantServer::onReconnect(sd_bus_message* message, void* userdata
 int FakeWpaSupplicantServer::onSaveConfig(sd_bus_message* message, void* userdata, sd_bus_error*)
 {
     auto* server {static_cast<FakeWpaSupplicantServer*>(userdata)};
+
+    if (server->mHoldSaveConfig) {
+        // The reply is deferred until releaseHeldSaveConfig(), which keeps a forget operation in
+        // flight while the test issues another command.
+        server->mHeldSaveConfig.push_back(sd_bus_message_ref(message));
+        return 1;
+    }
 
     server->writeConfig();
 

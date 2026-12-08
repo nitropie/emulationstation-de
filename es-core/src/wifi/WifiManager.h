@@ -132,6 +132,9 @@ public:
     virtual void connect(const std::string& ssid) = 0;
     virtual void connectWithPassword(const std::string& ssid, const std::string& passphrase) = 0;
     virtual void disconnect() = 0;
+    // Removes every saved block of the SSID. Ignored while another operation on the manager is in
+    // flight (a network whose `pending` is not `WifiOp::none`) or while a forget is already
+    // running: the blocks and the configuration are owned by that operation until it completes.
     virtual void forget(const std::string& ssid) = 0;
 
 protected:

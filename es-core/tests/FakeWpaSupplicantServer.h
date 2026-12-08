@@ -95,6 +95,10 @@ public:
     // Delay the AddNetwork reply until releaseHeldAddNetwork() is called.
     void setHoldAddNetwork(const bool value);
     void releaseHeldAddNetwork();
+    // Delay the SaveConfig reply until releaseHeldSaveConfig() is called, which keeps a forget
+    // operation in flight for as long as the test needs it.
+    void setHoldSaveConfig(const bool value);
+    void releaseHeldSaveConfig();
     // Keep a selected network in the associating state for this many milliseconds before
     // publishing completed, so the UI can show CONNECTING TO.
     void setAssociationDelayMs(const int milliseconds);
@@ -259,6 +263,8 @@ private:
     bool mNegativeDisconnectReasons {false};
     bool mStaleCompletedOnDisconnect {false};
     bool mHoldAddNetwork {false};
+    bool mHoldSaveConfig {false};
+    std::vector<sd_bus_message*> mHeldSaveConfig;
     int mAssociationDelayMs {0};
     sd_event_source* mAssociationTimer {nullptr};
     std::string mAssociationPath;

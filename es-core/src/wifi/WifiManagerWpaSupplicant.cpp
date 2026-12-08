@@ -719,6 +719,10 @@ namespace
         {
             if (mAttempt.active)
                 return false;
+            // A forget in flight owns the network blocks and the configuration until it completes;
+            // starting an attempt now would race its RemoveNetwork/SaveConfig calls.
+            if (!mForgetSsid.empty())
+                return false;
             if (!hasInterface())
                 return false;
 
@@ -783,6 +787,15 @@ namespace
             if (!hasInterface())
                 return;
 
+            // Nothing is published and no error is raised for a command that is dropped because a
+            // forget is running: the network is about to disappear, and writing its state here
+            // would race the removal.
+            if (!mForgetSsid.empty()) {
+                LOG(LogWarning) << "Wi-Fi: ignoring the connect request for '" << ssid
+                                << "' while a forget is in flight";
+                return;
+            }
+
             // Every Network object is a saved network, including the declarative blocks that
             // nixos.conf loads with -I. Selecting one needs no AddNetwork and no password.
             const std::vector<std::string> paths {mState.savedNetworkPaths(ssid)};
@@ -816,6 +829,12 @@ namespace
         {
             if (mAttempt.active || !hasInterface())
                 return;
+
+            if (!mForgetSsid.empty()) {
+                LOG(LogWarning) << "Wi-Fi: ignoring the connect request for '" << ssid
+                                << "' while a forget is in flight";
+                return;
+            }
 
             const WifiNetwork* target {findNetwork(ssid)};
 
@@ -1010,6 +1029,19 @@ namespace
 
         void performForget(const std::string& ssid)
         {
+            if (!hasInterface())
+                return;
+
+            // A forget is a multi-call operation (RemoveNetwork per block, then SaveConfig) that
+            // owns the network's state until it finishes. A second forget, or a forget issued while
+            // an attempt is rewriting the same blocks, would corrupt the queue and the published
+            // operation, so it is rejected without touching any state.
+            if (mAttempt.active || !mForgetSsid.empty()) {
+                LOG(LogWarning) << "Wi-Fi: ignoring the forget request for '" << ssid
+                                << "' while another operation is in flight";
+                return;
+            }
+
             const std::vector<std::string> paths {mState.savedNetworkPaths(ssid)};
             if (paths.empty())
                 return;

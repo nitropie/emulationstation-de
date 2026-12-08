@@ -1026,7 +1026,15 @@ TEST_CASE(wifiRepeatedPasswordChangeKeepsOneBlockPerSsid)
         [&fixture] { return fixture.server.calls().saveConfig >= 2; }));
     EXPECT(countNetworkBlocks(readFile(fixture.configPath), "Cafe") == 1);
 
-    // Forgetting the network removes every block.
+    // Forgetting the network removes every block. The manager rejects a forget while the attempt
+    // is still finalizing, so this waits for the operation on the network to be done, like the
+    // step above.
+    EXPECT(FakeWpaSupplicantServer::waitFor([&fixture] {
+        const std::shared_ptr<const WifiSnapshot> snapshot {fixture.snapshot()};
+        const WifiNetwork* cafe {findNetworkEntry(snapshot, "Cafe")};
+        return cafe != nullptr && cafe->pending == WifiOp::none;
+    }));
+
     fixture.manager->forget("Cafe");
     EXPECT(FakeWpaSupplicantServer::waitFor([&fixture] {
         const std::shared_ptr<const WifiSnapshot> snapshot {fixture.snapshot()};
@@ -1034,6 +1042,129 @@ TEST_CASE(wifiRepeatedPasswordChangeKeepsOneBlockPerSsid)
     }));
     EXPECT(FakeWpaSupplicantServer::waitFor(
         [&fixture] { return fixture.server.calls().saveConfig >= 3; }));
+    EXPECT(countNetworkBlocks(readFile(fixture.configPath), "Cafe") == 0);
+}
+
+TEST_CASE(wifiForgetIsIgnoredWhileAnAttemptIsActive)
+{
+    WifiFixture fixture;
+    fixture.addInterfaces();
+    fixture.addCafe();
+    fixture.addSavedCafe();
+    EXPECT(fixture.start());
+    if (fixture.manager == nullptr)
+        return;
+
+    EXPECT(FakeWpaSupplicantServer::waitFor([&fixture] {
+        const std::shared_ptr<const WifiSnapshot> snapshot {fixture.snapshot()};
+        return snapshot != nullptr && snapshot->available && hasSavedNetwork(snapshot, "Cafe");
+    }));
+
+    // The AddNetwork reply is held, so the attempt stays in flight for as long as the test needs.
+    fixture.server.setHoldAddNetwork(true);
+    fixture.manager->connectWithPassword("Cafe", sCorrectPassphrase);
+    EXPECT(FakeWpaSupplicantServer::waitFor([&fixture] {
+        const WifiNetwork* cafe {findNetworkEntry(fixture.snapshot(), "Cafe")};
+        return cafe != nullptr && cafe->pending == WifiOp::connecting;
+    }));
+
+    const FakeWpaSupplicantServer::Calls before {fixture.server.calls()};
+
+    // A forget that arrives while the attempt is writing this network's blocks is rejected.
+    fixture.manager->forget("Cafe");
+
+    // Commands are processed in order, so once this scan has reached the daemon the forget command
+    // has been processed as well. No sleep is involved.
+    fixture.manager->startScan();
+    EXPECT(FakeWpaSupplicantServer::waitFor(
+        [&fixture, scans = before.scan] { return fixture.server.calls().scan > scans; }));
+
+    const FakeWpaSupplicantServer::Calls after {fixture.server.calls()};
+    EXPECT(after.removeNetwork == before.removeNetwork);
+    EXPECT(after.saveConfig == before.saveConfig);
+    {
+        const std::shared_ptr<const WifiSnapshot> snapshot {fixture.snapshot()};
+        const WifiNetwork* cafe {findNetworkEntry(snapshot, "Cafe")};
+        EXPECT(cafe != nullptr && cafe->pending == WifiOp::connecting);
+        EXPECT(hasSavedNetwork(snapshot, "Cafe"));
+        EXPECT(snapshot->lastError.empty());
+    }
+
+    // The rejected forget left the attempt alone: it completes normally.
+    fixture.server.releaseHeldAddNetwork();
+    EXPECT(FakeWpaSupplicantServer::waitFor([&fixture] {
+        const std::shared_ptr<const WifiSnapshot> snapshot {fixture.snapshot()};
+        return snapshot != nullptr && snapshot->connected && snapshot->activeSsid == "Cafe";
+    }));
+    EXPECT(FakeWpaSupplicantServer::waitFor([&fixture] {
+        const WifiNetwork* cafe {findNetworkEntry(fixture.snapshot(), "Cafe")};
+        return cafe != nullptr && cafe->pending == WifiOp::none;
+    }));
+
+    // The same call is accepted once nothing is in flight.
+    const int savesBefore {fixture.server.calls().saveConfig};
+    const int removesBefore {fixture.server.calls().removeNetwork};
+    fixture.manager->forget("Cafe");
+    EXPECT(FakeWpaSupplicantServer::waitFor([&fixture] {
+        const std::shared_ptr<const WifiSnapshot> snapshot {fixture.snapshot()};
+        return snapshot != nullptr && !hasSavedNetwork(snapshot, "Cafe");
+    }));
+    EXPECT(FakeWpaSupplicantServer::waitFor(
+        [&fixture, savesBefore] { return fixture.server.calls().saveConfig > savesBefore; }));
+    EXPECT(fixture.server.calls().removeNetwork > removesBefore);
+    EXPECT(countNetworkBlocks(readFile(fixture.configPath), "Cafe") == 0);
+}
+
+TEST_CASE(wifiConnectIsIgnoredWhileAForgetIsInFlight)
+{
+    WifiFixture fixture;
+    fixture.addInterfaces();
+    fixture.addCafe();
+    fixture.addSavedCafe();
+    EXPECT(fixture.start());
+    if (fixture.manager == nullptr)
+        return;
+
+    EXPECT(FakeWpaSupplicantServer::waitFor([&fixture] {
+        const std::shared_ptr<const WifiSnapshot> snapshot {fixture.snapshot()};
+        return snapshot != nullptr && snapshot->available && hasSavedNetwork(snapshot, "Cafe");
+    }));
+
+    // Holding the SaveConfig reply keeps the forget operation in flight.
+    fixture.server.setHoldSaveConfig(true);
+    const FakeWpaSupplicantServer::Calls before {fixture.server.calls()};
+    fixture.manager->forget("Cafe");
+    EXPECT(FakeWpaSupplicantServer::waitFor([&fixture] {
+        const WifiNetwork* cafe {findNetworkEntry(fixture.snapshot(), "Cafe")};
+        return cafe != nullptr && cafe->pending == WifiOp::forgetting;
+    }));
+
+    // A connect request that arrives mid-forget is dropped: no attempt starts and no error is
+    // published, because the network is being removed.
+    fixture.manager->connectWithPassword("Cafe", sCorrectPassphrase);
+    fixture.manager->startScan();
+    EXPECT(FakeWpaSupplicantServer::waitFor(
+        [&fixture, scans = before.scan] { return fixture.server.calls().scan > scans; }));
+
+    const FakeWpaSupplicantServer::Calls during {fixture.server.calls()};
+    EXPECT(during.addNetwork == before.addNetwork);
+    EXPECT(during.selectNetwork == before.selectNetwork);
+    {
+        const std::shared_ptr<const WifiSnapshot> snapshot {fixture.snapshot()};
+        const WifiNetwork* cafe {findNetworkEntry(snapshot, "Cafe")};
+        EXPECT(cafe != nullptr && cafe->pending == WifiOp::forgetting);
+        EXPECT(snapshot->lastError.empty());
+    }
+
+    // The forget finishes and removes the block.
+    fixture.server.setHoldSaveConfig(false);
+    fixture.server.releaseHeldSaveConfig();
+    EXPECT(FakeWpaSupplicantServer::waitFor([&fixture] {
+        const std::shared_ptr<const WifiSnapshot> snapshot {fixture.snapshot()};
+        return snapshot != nullptr && !hasSavedNetwork(snapshot, "Cafe");
+    }));
+    EXPECT(FakeWpaSupplicantServer::waitFor(
+        [&fixture, saves = before.saveConfig] { return fixture.server.calls().saveConfig > saves; }));
     EXPECT(countNetworkBlocks(readFile(fixture.configPath), "Cafe") == 0);
 }
 

@@ -17,6 +17,7 @@
 #include "guis/GuiTextEditPopup.h"
 #include "resources/Font.h"
 #include "utils/StringUtil.h"
+#include "wifi/WifiActionGuard.h"
 
 #include <algorithm>
 #include <functional>
@@ -240,8 +241,6 @@ void GuiWifiSettings::openNetworkActions(const std::string& ssid)
                       false);
     settings->addRow(header);
 
-    const bool busy {network->pending != WifiOp::none};
-
     auto addAction = [settings](const std::string& label, const bool enabled,
                                 const std::function<void()>& action) {
         ComponentListRow row;
@@ -260,36 +259,32 @@ void GuiWifiSettings::openNetworkActions(const std::string& ssid)
     };
 
     const WifiNetwork selected {*network};
+    const WifiActionGuard::Actions actions {WifiActionGuard::resolve(*snapshot, selected)};
 
     // CONNECT joins a network that already has credentials, and asks for a password for an
     // unsaved personal one. The submenu is removed before the prompt is pushed so the prompt is
     // never deleted with it.
-    addAction(_("CONNECT"),
-              !busy && !selected.connected && selected.visible &&
-                  selected.security != WifiSecurity::enterprise,
-              [this, settings, selected] {
-                  // The action runs before the submenu is deleted: the handler closure keeps its
-                  // captures in the row, so they must not be read after the row is gone.
-                  if (selected.security == WifiSecurity::personal && !selected.saved)
-                      openPasswordPrompt(selected.ssid);
-                  else
-                      WifiManager::getInstance().connect(selected.ssid);
-                  delete settings;
-              });
+    addAction(_("CONNECT"), actions.connect, [this, settings, selected] {
+        // The action runs before the submenu is deleted: the handler closure keeps its
+        // captures in the row, so they must not be read after the row is gone.
+        if (selected.security == WifiSecurity::personal && !selected.saved)
+            openPasswordPrompt(selected.ssid);
+        else
+            WifiManager::getInstance().connect(selected.ssid);
+        delete settings;
+    });
 
-    addAction(_("ENTER PASSWORD"),
-              !busy && selected.visible && selected.security == WifiSecurity::personal,
-              [this, settings, ssid] {
-                  openPasswordPrompt(ssid);
-                  delete settings;
-              });
+    addAction(_("ENTER PASSWORD"), actions.enterPassword, [this, settings, ssid] {
+        openPasswordPrompt(ssid);
+        delete settings;
+    });
 
-    addAction(_("DISCONNECT"), !busy && selected.connected, [settings] {
+    addAction(_("DISCONNECT"), actions.disconnect, [settings] {
         WifiManager::getInstance().disconnect();
         delete settings;
     });
 
-    addAction(_("FORGET"), !busy && (selected.saved || selected.connected), [settings, ssid] {
+    addAction(_("FORGET"), actions.forget, [settings, ssid] {
         WifiManager::getInstance().forget(ssid);
         delete settings;
     });

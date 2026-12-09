@@ -112,6 +112,7 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileInfoDraft.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSwitch.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSwitchUi.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiActionGuard.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/RevisionStore.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/RevisionSummary.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/SessionAction.h
@@ -216,6 +217,7 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/KioskExit.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSwitch.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSwitchUi.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiActionGuard.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/RevisionStore.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/SessionAction.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/RevisionSummary.cpp
@@ -621,12 +623,16 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/DeviceSettingsStoreTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileRbacTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSwitchUiTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/WifiActionGuardTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSwitchTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/SessionActionTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/BluetoothCredentialTests.cpp
-                   # The Bluetooth manager tests use the same mock daemon, so the credential
-                   # case drives the production manager against the production protocol too.
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/WifiCredentialTests.cpp
+                   # The Bluetooth and Wi-Fi manager tests use the same mock daemon, so the
+                   # credential cases drive the production managers against the production
+                   # protocol too.
                    ${CMAKE_CURRENT_SOURCE_DIR}/../es-core/tests/BluetoothMockServer.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/../es-core/tests/WifiMockServer.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileChooserModelTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileChooserControllerTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/src/UiTestCapture.cpp

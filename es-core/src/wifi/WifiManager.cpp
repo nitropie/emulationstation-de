@@ -9,6 +9,11 @@
 
 #include "wifi/WifiManager.h"
 
+#if defined(WIFI_MANAGER_NITROPIED) || defined(WIFI_MANAGER_WPASUPPLICANT)
+#include "profiles/DaemonRpcSession.h"
+#include "wifi/WifiManagerNitropied.h"
+#endif
+
 #if defined(WIFI_MANAGER_WPASUPPLICANT)
 // Defined by WifiManagerWpaSupplicant.cpp.
 std::unique_ptr<WifiManager> createWpaSupplicantWifiManager();
@@ -44,7 +49,13 @@ namespace
     // The backend is chosen here, at build time.
     std::unique_ptr<WifiManager> createWifiManager()
     {
-#if defined(WIFI_MANAGER_WPASUPPLICANT)
+#if defined(WIFI_MANAGER_NITROPIED)
+        // The thin client needs a session socket; without one, an unsupervised desktop run gets
+        // the null implementation.
+        if (std::unique_ptr<WifiManager> manager {createNitropiedWifiManager()})
+            return manager;
+        return std::make_unique<NullWifiManager>();
+#elif defined(WIFI_MANAGER_WPASUPPLICANT)
         return createWpaSupplicantWifiManager();
 #else
         return std::make_unique<NullWifiManager>();
@@ -52,6 +63,11 @@ namespace
     }
 
 } // namespace
+
+std::unique_ptr<WifiManager> createWifiManagerForTesting()
+{
+    return createWifiManager();
+}
 
 WifiManager& WifiManager::getInstance()
 {

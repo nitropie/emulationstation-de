@@ -106,7 +106,7 @@ public:
     // offer a feature at all, while isAvailable() reports whether the service can be reached now.
     static constexpr bool hasBackend()
     {
-#if defined(WIFI_MANAGER_WPASUPPLICANT)
+#if defined(WIFI_MANAGER_WPASUPPLICANT) || defined(WIFI_MANAGER_NITROPIED)
         return true;
 #else
         return false;
@@ -129,7 +129,13 @@ public:
     // WifiSnapshot::lastError for failures.
     virtual void setPowered(const bool powered) = 0;
     virtual void startScan() = 0;
+    // Ignored while any network is in flight (a network whose `pending` is not `WifiOp::none`)
+    // or while a forget is running: the blocks and the configuration are owned by that operation
+    // until it completes, and a second attempt would race it. The refusal is logged, never shown
+    // as a snapshot error.
     virtual void connect(const std::string& ssid) = 0;
+    // Same ignore contract as connect(). The passphrase is copied into the command queue and
+    // wiped there; it is never logged.
     virtual void connectWithPassword(const std::string& ssid, const std::string& passphrase) = 0;
     virtual void disconnect() = 0;
     // Removes every saved block of the SSID. Ignored while another operation on the manager is in
@@ -140,5 +146,10 @@ public:
 protected:
     WifiManager() = default;
 };
+
+// Test seam: the same backend selection as getInstance(), without the process-wide singleton, so
+// a test can cover the NullWifiManager fallback and the thin client side by side. The frontend
+// never calls this.
+std::unique_ptr<WifiManager> createWifiManagerForTesting();
 
 #endif // ES_CORE_WIFI_MANAGER_H

@@ -41,7 +41,9 @@ set(CORE_HEADERS
 
     # Wi-Fi
     ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiManager.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiManagerNitropied.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiMessageParser.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiSecretBuffer.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiState.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiTestHooks.h
 
@@ -243,7 +245,9 @@ endif()
 if(WIFI_MANAGER)
     set(CORE_SOURCES ${CORE_SOURCES}
                      ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiMessageParser.cpp
-                     ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiManagerWpaSupplicant.cpp)
+                     ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiManagerNitropied.cpp
+                     ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiManagerWpaSupplicant.cpp
+                     ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiSecretBuffer.cpp)
     list(APPEND COMMON_INCLUDE_DIRS ${LIBSYSTEMD_INCLUDE_DIRS})
     list(APPEND COMMON_LIBRARIES ${LIBSYSTEMD_LINK_LIBRARIES})
 endif()
@@ -306,7 +310,9 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ImageIOTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/WifiManagerTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/WifiMessageParserTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/WifiManagerNitropiedTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/WifiStateTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/WifiMockServer.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/StringUtilTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/SystemStatusEthernetTests.cpp)
     target_include_directories(es-core-tests PRIVATE

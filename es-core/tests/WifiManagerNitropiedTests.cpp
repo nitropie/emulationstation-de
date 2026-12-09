@@ -19,10 +19,10 @@
 #include <string>
 #include <thread>
 
-#if !defined(WIFI_MANAGER_NITROPIED) && !defined(WIFI_MANAGER_WPASUPPLICANT)
+#if !defined(WIFI_MANAGER_NITROPIED)
 
-// The backend tests only exist in a build that compiles a real Wi-Fi manager. The null build is
-// covered by WifiManagerTests.cpp.
+// The backend tests only exist in a build that compiles a real Wi-Fi manager. A build without
+// one gets the null manager and is covered by the no-backend branch of the credential test.
 
 #else
 
@@ -579,4 +579,4 @@ TEST_CASE(nitropiedWifiManagerStopsCleanly)
     EXPECT(server.waitForSubscriberClosed());
 }
 
-#endif // WIFI_MANAGER_NITROPIED || WIFI_MANAGER_WPASUPPLICANT
+#endif // WIFI_MANAGER_NITROPIED

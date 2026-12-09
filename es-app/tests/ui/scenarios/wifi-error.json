@@ -4,8 +4,32 @@
   "wifiBackend": "required",
   "wifi": {
     "mock": "wifi-mock.json",
-    "config": "imperative.conf",
-    "logForbid": ["zqx"],
-    "configForbid": ["Cafe"]
+    "logForbid": [
+      "zqx"
+    ],
+    "rpc": [
+      {
+        "action": "wifi-set-powered",
+        "powered": false
+      },
+      {
+        "action": "wifi-set-powered",
+        "powered": true
+      },
+      {
+        "action": "wifi-connect-with-password",
+        "ssid": "Cafe",
+        "passphrase": "zqx"
+      },
+      {
+        "action": "wifi-connect-with-password",
+        "ssid": "Cafe",
+        "passphrase": "zqx"
+      }
+    ],
+    "saved": [
+      "Home"
+    ],
+    "connected": null
   }
 }

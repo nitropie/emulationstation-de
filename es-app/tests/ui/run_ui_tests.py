@@ -827,16 +827,6 @@ def base_environment(home, appdata, run_dir):
     return env
 
 
-def count_network_blocks(text, ssid):
-    """Counts the network={} blocks for one SSID in a wpa_supplicant configuration."""
-    count = 0
-    for chunk in text.split("network={")[1:]:
-        block = chunk.split("}", 1)[0]
-        if f'ssid="{ssid}"' in block:
-            count += 1
-    return count
-
-
 def remove_tree(path):
     """Removes a run directory after making every entry writable.
 
@@ -1887,6 +1877,521 @@ def check_daemon_request(server, golden_path, nonce):
         fail(f"the daemon request does not match {golden_path} with only the requestId and "
              "nonce substituted")
     return normalized
+
+
+class WifiMockDaemon:
+    """A nitropied stand-in for the native Wi-Fi UI scenarios.
+
+    The frontend talks to it exactly as it talks to the real daemon: one persistent
+    subscribe(["wifi"]) connection carrying snapshot events, and one short connection per
+    wifi-* command. The fixture files stay the same as the old wpa_supplicant fake; the
+    interfaces/bsss/networks/connected/passphrases fields are reduced into the published
+    snapshot here.
+    """
+
+    def __init__(self, path, config):
+        self.path = path
+        self.config = config
+        self.lock = threading.RLock()
+        self.subscribers = []
+        self.requests = []
+        self.timers = []
+        self.stopping = False
+
+        interfaces = config.get("interfaces") or []
+        self.interface = interfaces[0] if interfaces else {"path": "", "ifname": ""}
+        self.ipv4 = config.get("ipv4") or ""
+        self.passphrases = dict(config.get("passphrases") or {})
+        self.association_delay = int(config.get("associationDelayMs", 200))
+        self.auth_failure_delay = int(config.get("authFailureDelayMs", 1500))
+        self.scan_failure = config.get("scanFailure") or ""
+        self.rfkill_transition_delay = int(config.get("rfkillTransitionDelayMs", 250))
+        self.rfkill_poll = bool(config.get("rfkillPoll"))
+
+        self.visible = {}
+        for bss in config.get("bsss") or []:
+            ssid = bss.get("ssid", "")
+            if not ssid:
+                continue
+            signal = int(bss.get("signal", -100))
+            existing = self.visible.get(ssid)
+            if existing is None or signal > existing["signal"]:
+                self.visible[ssid] = {
+                    "signal": signal,
+                    "key_mgmt": list(bss.get("keyMgmt") or []),
+                }
+
+        self.saved = {}
+        network_paths = {}
+        for network in config.get("networks") or []:
+            ssid = network.get("ssid", "")
+            if not ssid:
+                continue
+            self.saved[ssid] = network.get("keyMgmt") or "WPA-PSK"
+            network_paths[network.get("path")] = ssid
+
+        connected = config.get("connected") or {}
+        self.connected_ssid = network_paths.get(connected.get("network"), None)
+
+        self.powered = True
+        self.hard_blocked = False
+        self.scanning = False
+        self.last_error = ""
+        self.failed_ssid = ""
+        self.needs_retry = False
+        self.error_sequence = 0
+        self.pending = {}
+        self.sequence = 0
+
+    # ------------------------------------------------------------------ protocol
+
+    def start(self):
+        self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.server.bind(self.path)
+        self.server.listen(16)
+        self.server.settimeout(0.1)
+        threading.Thread(target=self._accept_loop, daemon=True).start()
+        return self
+
+    def stop(self):
+        with self.lock:
+            self.stopping = True
+            for timer in self.timers:
+                timer.cancel()
+            self.timers = []
+            subscribers, self.subscribers = self.subscribers, []
+        for connection in subscribers:
+            try:
+                connection.close()
+            except OSError:
+                pass
+        try:
+            self.server.close()
+        except OSError:
+            pass
+
+    @staticmethod
+    def _recv_exact(connection, count):
+        data = b""
+        while len(data) < count:
+            chunk = connection.recv(count - len(data))
+            if not chunk:
+                raise RuntimeError("the client closed before the frame was complete")
+            data += chunk
+        return data
+
+    @staticmethod
+    def _send(connection, frame):
+        data = json.dumps(frame, separators=(",", ":")).encode()
+        connection.sendall(len(data).to_bytes(4, "big") + data)
+
+    def _accept_loop(self):
+        while True:
+            with self.lock:
+                if self.stopping:
+                    return
+            try:
+                connection, _ = self.server.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            threading.Thread(target=self._serve, args=(connection,), daemon=True).start()
+
+    def _serve(self, connection):
+        keep_open = False
+        try:
+            header = self._recv_exact(connection, 4)
+            body = self._recv_exact(connection, int.from_bytes(header, "big"))
+            request = json.loads(body)
+            action = request.get("action")
+            if action == "subscribe":
+                # The same daemon socket serves Bluetooth; answer that topic with an unavailable
+                # canonical snapshot so the Bluetooth thin client settles instead of retrying.
+                topics = (request.get("payload") or {}).get("topics") or []
+                with self.lock:
+                    wifi_snapshot = self._snapshot_locked()
+                    subscribed = []
+                    snapshots = {}
+                    if "wifi" in topics:
+                        subscribed.append("wifi")
+                        snapshots["wifi"] = wifi_snapshot
+                    if "bluetooth" in topics:
+                        subscribed.append("bluetooth")
+                        snapshots["bluetooth"] = {
+                            "available": False,
+                            "powered": False,
+                            "adapterPath": "",
+                            "adapterName": "",
+                            "adapterAddress": "",
+                            "discovering": False,
+                            "lastError": "",
+                            "sequence": 0,
+                            "devices": [],
+                        }
+                    if not subscribed:
+                        self._send(connection, {
+                            "schema": "nitropie.rpc-response",
+                            "version": 1,
+                            "requestId": request["requestId"],
+                            "status": "refused",
+                            "error": "the mock daemon serves the wifi and bluetooth topics",
+                        })
+                        return
+                    # The reply has to be the first frame on the connection. A publish from a
+                    # command thread that started at the same time must not overtake it, so the
+                    # reply is written under the same lock the publishers take.
+                    self._send(connection, {
+                        "schema": "nitropie.rpc-response",
+                        "version": 1,
+                        "requestId": request["requestId"],
+                        "status": "ok",
+                        "result": {"subscribed": subscribed, "snapshots": snapshots},
+                    })
+                    if "wifi" in topics:
+                        self.subscribers.append(connection)
+                # The subscription lives on this connection; it is closed by stop() or when a
+                # publish finds it broken, not by the request handler.
+                keep_open = True
+                return
+            self._record(request)
+            if action == "wifi-snapshot":
+                with self.lock:
+                    result = {"snapshot": self._snapshot_locked()}
+            else:
+                self._apply(request)
+                result = {"accepted": True}
+            self._send(connection, {
+                "schema": "nitropie.rpc-response",
+                "version": 1,
+                "requestId": request["requestId"],
+                "status": "ok",
+                "result": result,
+            })
+        except (OSError, RuntimeError, ValueError):
+            pass
+        finally:
+            if not keep_open:
+                try:
+                    connection.close()
+                except OSError:
+                    pass
+
+    # ------------------------------------------------------------------ state
+
+    @staticmethod
+    def _valid_passphrase(passphrase):
+        if passphrase is None:
+            return False
+        if len(passphrase) == 64:
+            return all(character in "0123456789abcdefABCDEF" for character in passphrase)
+        return 8 <= len(passphrase) <= 63 and all(0x20 <= ord(c) <= 0x7E for c in passphrase)
+
+    @staticmethod
+    def _signal_percentage(rssi):
+        if rssi >= 0 or rssi <= -100:
+            return 0
+        return min(100, 2 * (rssi + 100))
+
+    @staticmethod
+    def _security(key_mgmt):
+        if any(item in ("WPA-EAP", "IEEE8021X") for item in key_mgmt):
+            return "enterprise", "wpaEap"
+        if key_mgmt:
+            if any("SAE" in item for item in key_mgmt) and not any("PSK" in item for item in key_mgmt):
+                return "personal", "sae"
+            return "personal", "wpaPsk"
+        return "open", "none"
+
+    def _network_rows(self):
+        connected = self.connected_ssid is not None
+        rows = []
+        for ssid, entry in self.visible.items():
+            security, key_mgmt = self._security(entry["key_mgmt"])
+            rows.append({
+                "ssid": ssid,
+                "security": security,
+                "preferredKeyMgmt": key_mgmt,
+                "visible": True,
+                "saved": ssid in self.saved,
+                "connected": connected and ssid == self.connected_ssid,
+                "rssi": entry["signal"],
+                "signal": self._signal_percentage(entry["signal"]),
+                "pending": self.pending.get(ssid, "none"),
+            })
+        for ssid in self.saved:
+            if ssid in self.visible:
+                continue
+            security, key_mgmt = self._security([self.saved[ssid]])
+            rows.append({
+                "ssid": ssid,
+                "security": security,
+                "preferredKeyMgmt": key_mgmt,
+                "visible": False,
+                "saved": True,
+                "connected": connected and ssid == self.connected_ssid,
+                "rssi": -100,
+                "signal": 0,
+                "pending": self.pending.get(ssid, "none"),
+            })
+
+        def group(row):
+            if row["connected"]:
+                return 0
+            if row["saved"] and row["visible"]:
+                return 1
+            if row["visible"]:
+                return 2
+            return 3
+
+        rows.sort(key=lambda row: (group(row),
+                                   -row["signal"] if group(row) in (1, 2) else 0,
+                                   row["ssid"]))
+        return rows
+
+    def _snapshot_locked(self):
+        # A published snapshot always carries a sequence the client has not seen yet.
+        self.sequence += 1
+        return {
+            "available": True,
+            "powered": self.powered,
+            "hardBlocked": self.hard_blocked,
+            "interfacePath": self.interface.get("path", ""),
+            "interfaceName": self.interface.get("ifname", ""),
+            "state": "completed" if self.connected_ssid is not None else "disconnected",
+            "scanning": self.scanning,
+            "connected": self.connected_ssid is not None,
+            "activeSsid": self.connected_ssid or "",
+            "ipAddress": self.ipv4 if self.connected_ssid is not None else "",
+            "lastError": self.last_error,
+            "failedSsid": self.failed_ssid,
+            "lastErrorNeedsPasswordRetry": self.needs_retry,
+            "errorSequence": self.error_sequence,
+            "sequence": self.sequence,
+            "networks": self._network_rows(),
+        }
+
+    def _publish_locked(self):
+        if self.stopping:
+            return
+        snapshot = self._snapshot_locked()
+        frame = {
+            "schema": "nitropie.rpc-event",
+            "version": 1,
+            "topic": "wifi",
+            "snapshot": snapshot,
+        }
+        broken = []
+        for connection in self.subscribers:
+            try:
+                self._send(connection, frame)
+            except OSError:
+                broken.append(connection)
+        for connection in broken:
+            try:
+                connection.close()
+            except OSError:
+                pass
+            self.subscribers.remove(connection)
+
+    def _schedule(self, delay_ms, callback):
+        def fire():
+            if self.stopping:
+                return
+            callback()
+
+        timer = threading.Timer(delay_ms / 1000.0, fire)
+        timer.daemon = True
+        with self.lock:
+            self.timers = [entry for entry in self.timers if entry.is_alive()]
+            self.timers.append(timer)
+        timer.start()
+
+    def _record(self, request):
+        action = request.get("action")
+        if not action or not action.startswith("wifi-"):
+            return
+        payload = request.get("payload") or {}
+        self.requests.append({
+            "action": action,
+            "ssid": payload.get("ssid"),
+            "passphrase": payload.get("passphrase"),
+            "powered": payload.get("powered"),
+        })
+
+    # ------------------------------------------------------------------ commands
+
+    def _apply(self, request):
+        action = request.get("action")
+        payload = request.get("payload") or {}
+        if action == "wifi-set-powered":
+            self._set_powered(bool(payload.get("powered")))
+        elif action == "wifi-start-scan":
+            self._start_scan()
+        elif action == "wifi-connect":
+            self._connect(payload.get("ssid"), None)
+        elif action == "wifi-connect-with-password":
+            self._connect(payload.get("ssid"), payload.get("passphrase"))
+        elif action == "wifi-disconnect":
+            with self.lock:
+                self.connected_ssid = None
+                self._publish_locked()
+        elif action == "wifi-forget":
+            self._forget(payload.get("ssid"))
+
+    def _set_powered(self, powered):
+        with self.lock:
+            if powered == self.powered:
+                return
+            self.powered = powered
+            self.scanning = False
+            self.pending.clear()
+            self.connected_ssid = None
+            self.last_error = ""
+            self.failed_ssid = ""
+            self.needs_retry = False
+            self._publish_locked()
+            if powered:
+                delay = self.rfkill_transition_delay if self.rfkill_poll else 0
+                self._schedule(delay, self._start_scan)
+
+    def _start_scan(self):
+        with self.lock:
+            if not self.powered or self.stopping:
+                return
+            if self.scan_failure:
+                self.scanning = False
+                self.last_error = "The scan failed"
+                self.failed_ssid = ""
+                self.needs_retry = False
+                self.error_sequence += 1
+                self._publish_locked()
+                return
+            if self.scanning:
+                return
+            self.scanning = True
+            self._publish_locked()
+        self._schedule(300, self._finish_scan)
+
+    def _finish_scan(self):
+        with self.lock:
+            if not self.scanning:
+                return
+            self.scanning = False
+            self._publish_locked()
+
+    def _connect(self, ssid, passphrase):
+        if not ssid:
+            return
+        with self.lock:
+            if not self.powered:
+                return
+            if passphrase is not None and not self._valid_passphrase(passphrase):
+                self.last_error = "Password must be between 8 and 63 characters"
+                self.failed_ssid = ssid
+                self.needs_retry = True
+                self.error_sequence += 1
+                self.pending.pop(ssid, None)
+                self._publish_locked()
+                return
+
+            self.last_error = ""
+            self.failed_ssid = ""
+            self.needs_retry = False
+            self.connected_ssid = None
+            self.pending[ssid] = "connecting"
+            self.scanning = True
+            self._publish_locked()
+
+            expected = self.passphrases.get(ssid)
+            wrong_password = (passphrase is not None and expected is not None and
+                              passphrase != expected)
+            if wrong_password:
+                self._schedule(self.auth_failure_delay, lambda: self._fail_auth(ssid))
+            else:
+                self._schedule(self.association_delay, lambda: self._complete(ssid))
+        self._schedule(300, self._finish_scan)
+
+    def _complete(self, ssid):
+        with self.lock:
+            if self.pending.get(ssid) != "connecting":
+                return
+            self.pending.pop(ssid, None)
+            self.saved[ssid] = self.saved.get(ssid, "WPA-PSK")
+            self.connected_ssid = ssid
+            self.scanning = False
+            self.last_error = ""
+            self.failed_ssid = ""
+            self.needs_retry = False
+            self._publish_locked()
+
+    def _fail_auth(self, ssid):
+        with self.lock:
+            if self.pending.get(ssid) != "connecting":
+                return
+            self.pending.pop(ssid, None)
+            self.connected_ssid = None
+            self.scanning = False
+            self.last_error = "The Wi-Fi password was not accepted"
+            self.failed_ssid = ssid
+            self.needs_retry = True
+            self.error_sequence += 1
+            self._publish_locked()
+
+    def _forget(self, ssid):
+        with self.lock:
+            if not ssid:
+                return
+            self.saved.pop(ssid, None)
+            self.pending.pop(ssid, None)
+            if self.connected_ssid == ssid:
+                self.connected_ssid = None
+            self._publish_locked()
+
+    # ------------------------------------------------------------------ checks
+
+    def state(self):
+        with self.lock:
+            return {
+                "requests": [dict(entry) for entry in self.requests],
+                "saved": sorted(self.saved),
+                "connected": self.connected_ssid,
+                "powered": self.powered,
+            }
+
+    def check_expectations(self, spec, label):
+        expected = spec.get("rpc", [])
+        state = self.state()
+        actual = state["requests"]
+        if len(actual) != len(expected):
+            summary = [(entry["action"], entry["ssid"], entry["powered"],
+                        entry["passphrase"] is not None) for entry in actual]
+            fail(f"{label}: the Wi-Fi daemon received {len(actual)} requests, expected "
+                 f"{len(expected)} (action, ssid, powered, hasPassphrase): {summary}")
+        for index, (want, got) in enumerate(zip(expected, actual)):
+            if want.get("action") != got["action"]:
+                fail(f"{label}: Wi-Fi request {index} is {got['action']!r}, expected "
+                     f"{want.get('action')!r}")
+            for field in ("ssid", "powered"):
+                if field in want and want[field] != got[field]:
+                    fail(f"{label}: Wi-Fi request {index} ({got['action']}) has {field} "
+                         f"{got[field]!r}, expected {want[field]!r}")
+            if "passphrase" in want:
+                if got["passphrase"] != want["passphrase"]:
+                    fail(f"{label}: Wi-Fi request {index} ({got['action']}) carried a different "
+                         "passphrase")
+            if want.get("passphraseInvalid"):
+                if got["passphrase"] is None or self._valid_passphrase(got["passphrase"]):
+                    fail(f"{label}: Wi-Fi request {index} ({got['action']}) was expected to "
+                         "carry an invalid passphrase")
+
+        if "saved" in spec and state["saved"] != sorted(spec["saved"]):
+            fail(f"{label}: the Wi-Fi daemon saved {state['saved']}, expected "
+                 f"{sorted(spec['saved'])}")
+        if "connected" in spec and state["connected"] != spec["connected"]:
+            fail(f"{label}: the Wi-Fi daemon is connected to {state['connected']!r}, expected "
+                 f"{spec['connected']!r}")
+        return state
 
 
 def stage_switch(fixture_root, run_dir, profile, switch):
@@ -3929,50 +4434,6 @@ def check_final(staging, expect, before_manifest, after_manifest):
     }
 
 
-def start_wifi_server(binary, mock, config_path, rfkill_path=None):
-    """Starts the fake wpa_supplicant service and waits until it owns the bus name."""
-    if not os.access(binary, os.X_OK):
-        fail(f"the Wi-Fi test server {binary} is not executable")
-    if not os.path.isfile(mock):
-        fail(f"missing Wi-Fi mock configuration {mock}")
-
-    server_env = dict(os.environ)
-    if rfkill_path:
-        server_env["ES_DE_WIFI_RFKILL_PATH"] = rfkill_path
-
-    process = subprocess.Popen([binary, "--config", mock, "--config-path", config_path],
-                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                               env=server_env)
-    deadline = time.time() + 15
-    while time.time() < deadline:
-        if process.poll() is not None:
-            output = process.stdout.read() if process.stdout else ""
-            fail(f"the Wi-Fi test server exited before becoming ready "
-                 f"(status {process.returncode}): {output.strip()}")
-        ready, _, _ = select.select([process.stdout], [], [], 0.2)
-        if not ready:
-            continue
-        line = process.stdout.readline()
-        if "es-wifi-test-server ready" in line:
-            return process
-
-    process.kill()
-    process.wait()
-    fail("the Wi-Fi test server did not become ready")
-
-
-def stop_wifi_server(process):
-    if process is None:
-        return
-    if process.poll() is None:
-        process.terminate()
-        try:
-            process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
-
-
 def dump_frontend_log(run_dir):
     """Prints the tail of the frontend's own log, which is where launch problems are reported."""
     path = os.path.join(run_dir, "appdata", "logs", "es_log.txt")
@@ -4185,8 +4646,6 @@ def run_worker(args, name, index):
     ]
     if args.capture_dir:
         command += ["--capture-dir", args.capture_dir]
-    if args.wifi_server:
-        command += ["--wifi-server", args.wifi_server]
     if args.supervisor:
         command += ["--supervisor", args.supervisor]
     if args.discard_passed_frames:
@@ -4248,13 +4707,15 @@ def parallel_order(names):
 
 
 def run_parallel(args, scenarios):
-    """Runs chooser-boot first, wifi-* sequentially, and the rest on bounded workers."""
+    """Runs chooser-boot first, then every other scenario on bounded workers.
+
+    Each Wi-Fi scenario owns a private nitropied.sock under its run directory, so they no longer
+    contend for a shared session bus name and can overlap like the rest.
+    """
     ordered = ([name for name in scenarios if name == "chooser-boot"] +
                [name for name in scenarios if name != "chooser-boot"])
-    sequential = [name for name in ordered if name.startswith("wifi-")]
     # chooser-boot already ran once as the baseline; it must not be submitted a second time.
-    parallel = parallel_order([name for name in ordered
-                               if not name.startswith("wifi-") and name != "chooser-boot"])
+    parallel = parallel_order([name for name in ordered if name != "chooser-boot"])
     results = {}
     failures = []
 
@@ -4285,12 +4746,6 @@ def run_parallel(args, scenarios):
             name = futures[future]
             code, output = future.result()
             collect(name, code, output)
-
-    # Wi-Fi scenarios own the shared session-bus name, and the es-core WifiManager tests in the
-    # same ctest invocation can own it for their first ~30 s. Run them one at a time, last.
-    for offset, name in enumerate(sequential, start=len(parallel) + 1):
-        code, output = run_worker(args, name, offset)
-        collect(name, code, output)
 
     with open(os.path.join(args.work_dir, "results.json"), "w", encoding="utf-8") as handle:
         json.dump(results, handle, indent=2, sort_keys=True)
@@ -4329,7 +4784,6 @@ def main():
     parser.add_argument("--fixtures", required=True)
     parser.add_argument("--scenarios", required=True)
     parser.add_argument("--work-dir", required=True)
-    parser.add_argument("--wifi-server")
     parser.add_argument("--scenario")
     parser.add_argument("--scenario-group", choices=("legacy", "codec"))
     parser.add_argument("--discard-passed-frames", action="store_true")
@@ -4338,8 +4792,8 @@ def main():
     # ctest owns the command line of the packaged check, so it supplies the path through the
     # environment instead.
     parser.add_argument("--supervisor", default=os.environ.get("NITROPIE_DAEMON_BIN"))
-    # Bounded parallel execution for independent scenarios. Wi-Fi scenarios always run
-    # sequentially because they own the shared session D-Bus name.
+    # Bounded parallel execution for independent scenarios. Every Wi-Fi scenario owns a private
+    # nitropied.sock under its run directory, so it does not contend with the others.
     parser.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1))
     # Opt-in PNG dump. Each scenario gets <capture-dir>/<scenario>/<NAME>.png from the frontend;
     # the write happens only when this option is given, so ordinary runs are unaffected.
@@ -4410,12 +4864,8 @@ def main():
 
         wifi = expectations.get("wifi", {})
         wifi_backend = expectations.get("wifiBackend")
-        if wifi_backend == "required" and not args.wifi_server:
-            print(f"[ui-runner] SKIP {name} (Wi-Fi backend absent)")
-            continue
-        if wifi_backend == "absent" and args.wifi_server:
-            print(f"[ui-runner] SKIP {name} (Wi-Fi backend present)")
-            continue
+        if wifi_backend not in (None, "required", "absent"):
+            fail(f"{name}: wifiBackend must be \"required\" or \"absent\"")
 
         profile = expectations.get("profile")
         chooser = expectations.get("chooser")
@@ -4586,21 +5036,25 @@ def main():
                 manifest_relative = chooser_manifest_paths(run_dir)
                 manifest_before = manifest_of_paths(run_dir, manifest_relative)
 
-            config_path = os.path.join(run_dir, wifi.get("config", "imperative.conf"))
-            wifi_server = None
+            wifi_daemon = None
             if wifi_backend == "required":
-                rfkill_path = os.path.join(run_dir, "rfkill")
-                with open(rfkill_path, "w", encoding="utf-8"):
-                    pass
-                env["ES_DE_WIFI_DBUS_BUS"] = "session"
-                env["ES_DE_WIFI_RFKILL_PATH"] = rfkill_path
+                mock_path = os.path.join(fixture_root, wifi.get("mock", "wifi-mock.json"))
+                if not os.path.isfile(mock_path):
+                    fail(f"missing Wi-Fi mock configuration {mock_path}")
+                with open(mock_path, encoding="utf-8") as handle:
+                    mock_config = json.load(handle)
                 if wifi.get("ipv4"):
-                    env["ES_DE_WIFI_IPV4_ADDRESS"] = wifi["ipv4"]
-                wifi_server = start_wifi_server(
-                    args.wifi_server,
-                    os.path.join(fixture_root, wifi.get("mock", "wifi-mock.json")),
-                    config_path,
-                    rfkill_path)
+                    mock_config["ipv4"] = wifi["ipv4"]
+                socket_path = os.path.join(run_dir, "nitropied.sock")
+                try:
+                    os.unlink(socket_path)
+                except FileNotFoundError:
+                    pass
+                wifi_daemon = WifiMockDaemon(socket_path, mock_config).start()
+                env["NITROPIE_DAEMON_SOCKET"] = socket_path
+            else:
+                # The null manager is the intended backendless mode: no socket at all.
+                env.pop("NITROPIE_DAEMON_SOCKET", None)
 
             launch_captures = []
             supervised_state = {}
@@ -4686,7 +5140,8 @@ def main():
                             fail(f"{name}: shutdown commands {shutdown_commands}, expected "
                                  f"[{expected_shutdown!r}]")
             finally:
-                stop_wifi_server(wifi_server)
+                if wifi_daemon is not None:
+                    wifi_daemon.stop()
 
             unchanged_state = {}
             if chooser is not None and manifest_before is not None:
@@ -4728,29 +5183,12 @@ def main():
                     if forbidden in log_text:
                         fail(f"es_log.txt contains {forbidden!r}")
 
-                if os.path.isfile(config_path):
-                    mode = stat.S_IMODE(os.stat(config_path).st_mode)
-                    if mode != 0o600:
-                        fail(f"{wifi.get('config', 'imperative.conf')} has mode {oct(mode)}")
-                    with open(config_path, encoding="utf-8", errors="replace") as handle:
-                        config_text = handle.read()
-                    for forbidden in wifi.get("configForbid", []):
-                        if forbidden in config_text:
-                            fail(f"the persisted Wi-Fi configuration contains {forbidden!r}")
-                    for required in wifi.get("configRequire", []):
-                        if required not in config_text:
-                            fail(f"the persisted Wi-Fi configuration does not contain {required!r}")
-                    if wifi.get("configEmpty") and config_text.strip():
-                        fail(f"{wifi.get('config', 'imperative.conf')} is not empty")
-                    for ssid, expected in wifi.get("configBlocks", {}).items():
-                        actual = count_network_blocks(config_text, ssid)
-                        if actual != expected:
-                            fail(
-                                f"{wifi.get('config', 'imperative.conf')} has {actual} network "
-                                f"blocks for {ssid!r}, expected {expected}")
-                    wifi_state["config"] = config_text
-                elif wifi.get("expectConfig") and not wifi.get("configEmpty"):
-                    fail(f"{wifi.get('config', 'imperative.conf')} was not written")
+                wifi_state = wifi_daemon.check_expectations(wifi, name)
+                if not any(request["action"] == "wifi-start-scan" or
+                           request["action"].startswith("wifi-connect") or
+                           request["action"] == "wifi-set-powered"
+                           for request in wifi_state["requests"]):
+                    fail(f"{name}: the frontend never contacted the Wi-Fi daemon")
 
             # Profile mode never modifies the staged settings file: the profile database owns the
             # settings. This is the harness proof for the "neither created nor modified" rule.

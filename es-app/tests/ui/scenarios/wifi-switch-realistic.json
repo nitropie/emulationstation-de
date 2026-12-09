@@ -4,12 +4,11 @@
   "wifiBackend": "required",
   "wifi": {
     "mock": "wifi-switch-realistic-mock.json",
-    "config": "imperative.conf",
     "ipv4": "192.168.7.42",
-    "expectConfig": true,
-    "configRequire": ["Cafe"],
-    "configBlocks": {
-      "Cafe": 1
-    }
+    "rpc": [
+      {"action": "wifi-connect-with-password", "ssid": "Cafe", "passphrase": "hunter22"}
+    ],
+    "saved": ["Cafe", "Home"],
+    "connected": "Cafe"
   }
 }

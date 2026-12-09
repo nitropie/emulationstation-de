@@ -4,7 +4,10 @@
   "wifiBackend": "required",
   "wifi": {
     "mock": "wifi-scan-error-mock.json",
-    "config": "imperative.conf",
-    "configEmpty": true
+    "rpc": [
+      {"action": "wifi-start-scan"}
+    ],
+    "saved": ["Home"],
+    "connected": null
   }
 }

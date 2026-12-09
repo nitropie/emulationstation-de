@@ -11,7 +11,7 @@
 
 #include "wifi/WifiManager.h"
 
-#if defined(WIFI_MANAGER_NITROPIED) || defined(WIFI_MANAGER_WPASUPPLICANT)
+#if defined(WIFI_MANAGER_NITROPIED)
 
 #include "Log.h"
 #include "SystemStatus.h"
@@ -742,7 +742,7 @@ private:
             if (mSocketFd < 0) {
                 std::string error;
                 if (!connectAndSubscribe(error)) {
-                    publishUnavailable(error);
+                        publishUnavailable(error);
                     waitBackoff();
                     continue;
                 }
@@ -1056,4 +1056,4 @@ std::unique_ptr<WifiManager> createNitropiedWifiManager()
     return std::make_unique<NitropiedWifiManager>(credentials);
 }
 
-#endif // WIFI_MANAGER_NITROPIED || WIFI_MANAGER_WPASUPPLICANT
+#endif // WIFI_MANAGER_NITROPIED

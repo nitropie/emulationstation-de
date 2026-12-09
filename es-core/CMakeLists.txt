@@ -42,10 +42,7 @@ set(CORE_HEADERS
     # Wi-Fi
     ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiManager.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiManagerNitropied.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiMessageParser.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiSecretBuffer.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiState.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiTestHooks.h
 
     # Animations
     ${CMAKE_CURRENT_SOURCE_DIR}/src/animations/Animation.h
@@ -147,7 +144,6 @@ set(CORE_SOURCES
 
     # Wi-Fi
     ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiManager.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiState.cpp
 
     # Animations
     ${CMAKE_CURRENT_SOURCE_DIR}/src/animations/AnimationController.cpp
@@ -233,9 +229,8 @@ endif()
 #---------------------------------------------------------------------------------------------------
 # Bluetooth and Wi-Fi network management.
 #
-# The interfaces are platform independent and are always compiled. The thin-client Bluetooth backend
-# needs only the session socket; the wpa_supplicant Wi-Fi backend is compiled when libsystemd was
-# found.
+# The interfaces are platform independent and are always compiled. Both backends are thin clients
+# of the session daemon and need only its socket.
 
 if(BLUETOOTH_MANAGER)
     set(CORE_SOURCES ${CORE_SOURCES}
@@ -244,12 +239,8 @@ endif()
 
 if(WIFI_MANAGER)
     set(CORE_SOURCES ${CORE_SOURCES}
-                     ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiMessageParser.cpp
                      ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiManagerNitropied.cpp
-                     ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiManagerWpaSupplicant.cpp
                      ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiSecretBuffer.cpp)
-    list(APPEND COMMON_INCLUDE_DIRS ${LIBSYSTEMD_INCLUDE_DIRS})
-    list(APPEND COMMON_LIBRARIES ${LIBSYSTEMD_LINK_LIBRARIES})
 endif()
 
 #---------------------------------------------------------------------------------------------------
@@ -272,18 +263,6 @@ include_directories(${COMMON_INCLUDE_DIRS})
 add_library(es-core STATIC ${CORE_SOURCES} ${CORE_HEADERS})
 target_link_libraries(es-core ${COMMON_LIBRARIES})
 
-# Wi-Fi test environment hooks are target-specific: shipped binaries link the
-# no-op stub while es-core-tests and es-de-ui-test link the environment hooks.
-add_library(es-core-wifi-test-stub OBJECT
-            ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiTestHooksStub.cpp)
-set_target_properties(es-core-wifi-test-stub PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_include_directories(es-core-wifi-test-stub PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-
-add_library(es-core-wifi-test-hooks OBJECT
-            ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiTestHooks.cpp)
-set_target_properties(es-core-wifi-test-hooks PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_include_directories(es-core-wifi-test-hooks PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-
 if(ANDROID)
     set_target_properties(es-core PROPERTIES ARCHIVE_OUTPUT_DIRECTORY
                           ${PROJECT_SOURCE_DIR}/../android_${ANDROID_ABI})
@@ -305,13 +284,9 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/AudioSinkListTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/BluetoothManagerTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/BluetoothMockServer.cpp
-                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/FakeWpaSupplicantServer.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/FileSystemUtilTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ImageIOTests.cpp
-                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/WifiManagerTests.cpp
-                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/WifiMessageParserTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/WifiManagerNitropiedTests.cpp
-                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/WifiStateTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/WifiMockServer.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/StringUtilTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/SystemStatusEthernetTests.cpp)
@@ -325,7 +300,7 @@ if(BUILD_TESTS)
                                ES_CORE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
     # Same link line as es-app, as linking es-core pulls in the static LunaSVG library.
     target_link_libraries(es-core-tests ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS} es-core
-                          es-core-wifi-test-hooks lunasvg::lunasvg)
+                          lunasvg::lunasvg)
     add_test(NAME es-core-tests COMMAND es-core-tests)
     # The Bluetooth manager test starts the backend worker, which must shut down again.
     set_tests_properties(es-core-tests PROPERTIES TIMEOUT 120)

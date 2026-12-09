@@ -2,6 +2,23 @@ wait-text "Super Nintendo Entertainment System" 600
 key escape down
 key escape up
 wait-text "MAIN MENU" 200
-assert-absent "WI-FI"
-capture menu-no-wifi
+
+# No NITROPIE_DAEMON_SOCKET is set, so the thin client falls back to the null manager. The build
+# still offers the entry, and the screen reports that the service cannot be reached.
+controller down down
+controller down up
+controller down down
+controller down up
+controller down down
+controller down up
+controller down down
+controller down up
+controller down down
+controller down up
+controller a down
+controller a up
+
+wait-text "WI-FI IS NOT AVAILABLE" 300
+assert-absent "SCAN FOR NETWORKS"
+capture wifi-no-service
 quit

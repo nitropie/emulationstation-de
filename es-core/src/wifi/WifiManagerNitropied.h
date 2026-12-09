@@ -10,7 +10,7 @@
 #ifndef ES_CORE_WIFI_MANAGER_NITROPIED_H
 #define ES_CORE_WIFI_MANAGER_NITROPIED_H
 
-#if defined(WIFI_MANAGER_NITROPIED) || defined(WIFI_MANAGER_WPASUPPLICANT)
+#if defined(WIFI_MANAGER_NITROPIED)
 
 #include "wifi/WifiManager.h"
 
@@ -20,6 +20,6 @@
 // socket was captured; WifiManager.cpp owns the NullWifiManager fallback.
 std::unique_ptr<WifiManager> createNitropiedWifiManager();
 
-#endif // WIFI_MANAGER_NITROPIED || WIFI_MANAGER_WPASUPPLICANT
+#endif // WIFI_MANAGER_NITROPIED
 
 #endif // ES_CORE_WIFI_MANAGER_NITROPIED_H

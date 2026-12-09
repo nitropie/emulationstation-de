@@ -4,25 +4,19 @@
 //  WifiManager.cpp
 //
 //  Selects the Wi-Fi network management implementation and provides the null implementation that
-//  is used on every platform without a backend.
+//  is used on every platform without a backend, and when no session daemon socket was captured.
 //
 
 #include "wifi/WifiManager.h"
 
-#if defined(WIFI_MANAGER_NITROPIED) || defined(WIFI_MANAGER_WPASUPPLICANT)
-#include "profiles/DaemonRpcSession.h"
+#if defined(WIFI_MANAGER_NITROPIED)
 #include "wifi/WifiManagerNitropied.h"
-#endif
-
-#if defined(WIFI_MANAGER_WPASUPPLICANT)
-// Defined by WifiManagerWpaSupplicant.cpp.
-std::unique_ptr<WifiManager> createWpaSupplicantWifiManager();
 #endif
 
 namespace
 {
     // Reports the service as unavailable and ignores all actions. This is what every platform
-    // without a backend, and every build without WIFI_MANAGER, gets.
+    // without a backend, every build without WIFI_MANAGER, and an unsupervised desktop run gets.
     class NullWifiManager : public WifiManager
     {
     public:
@@ -54,12 +48,8 @@ namespace
         // the null implementation.
         if (std::unique_ptr<WifiManager> manager {createNitropiedWifiManager()})
             return manager;
-        return std::make_unique<NullWifiManager>();
-#elif defined(WIFI_MANAGER_WPASUPPLICANT)
-        return createWpaSupplicantWifiManager();
-#else
-        return std::make_unique<NullWifiManager>();
 #endif
+        return std::make_unique<NullWifiManager>();
     }
 
 } // namespace

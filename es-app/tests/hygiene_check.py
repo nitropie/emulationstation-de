@@ -18,15 +18,11 @@ TICKET_PATTERNS = (
 TEST_ENV_HOOKS = (
     "ES_DE_UI_TEST_",
     "ES_DE_UI_PASSCODE_HASH",
-    "ES_DE_WIFI_IPV4_ADDRESS",
-    "ES_DE_WIFI_DBUS_BUS",
-    "ES_DE_WIFI_RFKILL_PATH",
 )
 
 TEST_HOOK_ALLOWLIST = {
     "es-app/src/UiTestDriver.cpp",
     "es-app/src/UiTestDriver.h",
-    "es-core/src/wifi/WifiTestHooks.cpp",
 }
 
 SCAN_DIRS = (

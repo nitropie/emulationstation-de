@@ -4,8 +4,10 @@
   "wifiBackend": "required",
   "wifi": {
     "mock": "wifi-saved-mock.json",
-    "config": "imperative.conf",
-    "configEmpty": true,
-    "configForbid": ["Cafe"]
+    "rpc": [
+      {"action": "wifi-connect", "ssid": "Cafe"}
+    ],
+    "saved": ["Cafe"],
+    "connected": "Cafe"
   }
 }

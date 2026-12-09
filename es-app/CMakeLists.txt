@@ -274,7 +274,7 @@ elseif(APPLE)
                                                     "-framework SystemConfiguration"
                                                     "-framework IOBluetooth" es-app-objects
                                                     es-app-ui-test-stub es-core
-                                                    es-core-wifi-test-stub lunasvg::lunasvg)
+                                                    lunasvg::lunasvg)
     set_target_properties(ES-DE PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
     if(CMAKE_CXX_COMPILER_VERSION GREATER_EQUAL 15.0.0)
         target_link_options(ES-DE PRIVATE LINKER:-no_warn_duplicate_libraries)
@@ -284,19 +284,19 @@ elseif(WIN32)
     add_executable(ES-DE WIN32 ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/assets/ES-DE.rc ${ES_HEADERS})
     target_link_libraries(ES-DE ${COMMON_LIBRARIES} es-app-objects es-app-ui-test-stub es-core
-                          es-core-wifi-test-stub lunasvg::lunasvg)
+                          lunasvg::lunasvg)
     set_target_properties(ES-DE PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
 elseif(ANDROID)
     include_directories(${COMMON_INCLUDE_DIRS} ${CMAKE_CURRENT_SOURCE_DIR}/src)
     add_library(main MODULE ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp ${ES_HEADERS})
     target_link_libraries(main PRIVATE ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS}
-                          es-app-objects es-app-ui-test-stub es-core es-core-wifi-test-stub
+                          es-app-objects es-app-ui-test-stub es-core
                           es-pdf-convert lunasvg::lunasvg)
 else()
     include_directories(${COMMON_INCLUDE_DIRS} ${CMAKE_CURRENT_SOURCE_DIR}/src)
     add_executable(es-de ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp ${ES_HEADERS})
     target_link_libraries(es-de ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS} es-app-objects
-                          es-app-ui-test-stub es-core es-core-wifi-test-stub lunasvg::lunasvg)
+                          es-app-ui-test-stub es-core lunasvg::lunasvg)
     set_target_properties(es-de PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
 endif()
 
@@ -650,8 +650,7 @@ if(BUILD_TESTS)
     # Same link line as es-app, as linking es-core pulls in the static LunaSVG library. The
     # application objects come first so the linker resolves their es-core references.
     target_link_libraries(es-app-tests ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS}
-                          es-app-codec-test-objects es-core es-core-wifi-test-stub
-                          lunasvg::lunasvg)
+                          es-app-codec-test-objects es-core lunasvg::lunasvg)
     add_test(NAME es-app-tests COMMAND es-app-tests)
     set_tests_properties(es-app-tests PROPERTIES TIMEOUT 120)
 
@@ -659,33 +658,17 @@ if(BUILD_TESTS)
     # helper. This target is never installed; the shipped es-de links the stub.
     add_executable(es-de-ui-test ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp ${ES_HEADERS})
     target_link_libraries(es-de-ui-test ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS} es-app-objects
-                          es-app-ui-test-driver es-core es-core-wifi-test-hooks lunasvg::lunasvg)
+                          es-app-ui-test-driver es-core lunasvg::lunasvg)
     set_target_properties(es-de-ui-test PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
-
-    # A wpa_supplicant D-Bus service for the native Wi-Fi UI scenarios. The frontend talks to it
-    # exactly as it talks to the real daemon, so the scenarios drive the real manager code.
-    if(WIFI_MANAGER)
-        add_executable(es-wifi-test-server
-                       ${CMAKE_CURRENT_SOURCE_DIR}/tests/wifi/EsWifiTestServer.cpp
-                       ${CMAKE_CURRENT_SOURCE_DIR}/../es-core/tests/FakeWpaSupplicantServer.cpp)
-        target_include_directories(es-wifi-test-server PRIVATE
-                                   ${CMAKE_CURRENT_SOURCE_DIR}/../es-core/src
-                                   ${CMAKE_CURRENT_SOURCE_DIR}/../es-core/tests)
-        target_link_libraries(es-wifi-test-server ${COMMON_LIBRARIES} es-core)
-    endif()
 
     add_executable(es-de-codec-ui-test src/main.cpp src/UiTestCapture.cpp src/UiTestScript.cpp)
     target_link_libraries(es-de-codec-ui-test ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS}
-                          es-app-codec-test-objects es-core es-core-wifi-test-hooks lunasvg::lunasvg)
+                          es-app-codec-test-objects es-core lunasvg::lunasvg)
 
     # Runs the real frontend headless and drives it with injected SDL input.
     # REQUIRED: a missing interpreter must fail the configure, never skip the UI test.
     find_program(PYTHON3_EXECUTABLE python3 REQUIRED)
     if(PYTHON3_EXECUTABLE)
-        set(UI_TEST_WIFI_ARGS)
-        if(WIFI_MANAGER)
-            list(APPEND UI_TEST_WIFI_ARGS --wifi-server $<TARGET_FILE:es-wifi-test-server>)
-        endif()
         add_test(NAME es-ui-tests
                  COMMAND ${PYTHON3_EXECUTABLE}
                          ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/run_ui_tests.py
@@ -693,8 +676,7 @@ if(BUILD_TESTS)
                          --fixtures ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/fixtures
                          --scenarios ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/scenarios
                          --work-dir ${CMAKE_CURRENT_BINARY_DIR}/ui-tests
-                         --scenario-group legacy
-                         ${UI_TEST_WIFI_ARGS})
+                         --scenario-group legacy)
         set_tests_properties(es-ui-tests PROPERTIES TIMEOUT 600)
         # No frontend or display: only the runner's temp-root cleanup and preservation helpers.
         add_test(NAME es-ui-runner-check
@@ -715,8 +697,7 @@ if(BUILD_TESTS)
                          --scenarios ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/scenarios
                          --work-dir ${CMAKE_CURRENT_BINARY_DIR}/codec-ui-tests
                          --scenario-group codec
-                         --discard-passed-frames
-                         ${UI_TEST_WIFI_ARGS})
+                         --discard-passed-frames)
         set_tests_properties(es-codec-ui-tests PROPERTIES TIMEOUT 300 DEPENDS es-ui-tests)
     endif()
 endif()

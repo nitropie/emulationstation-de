@@ -12,7 +12,7 @@
 #ifndef ES_CORE_TESTS_WIFI_MOCK_SERVER_H
 #define ES_CORE_TESTS_WIFI_MOCK_SERVER_H
 
-#if defined(WIFI_MANAGER_NITROPIED) || defined(WIFI_MANAGER_WPASUPPLICANT)
+#if defined(WIFI_MANAGER_NITROPIED)
 
 #include <atomic>
 #include <chrono>
@@ -105,6 +105,6 @@ private:
     bool mMalformedReply {false};
 };
 
-#endif // WIFI_MANAGER_NITROPIED || WIFI_MANAGER_WPASUPPLICANT
+#endif // WIFI_MANAGER_NITROPIED
 
 #endif // ES_CORE_TESTS_WIFI_MOCK_SERVER_H

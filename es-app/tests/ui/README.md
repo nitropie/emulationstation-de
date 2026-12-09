@@ -22,9 +22,10 @@ The runner (`run_ui_tests.py`) stages a fresh `HOME` and `ESDE_APPDATA_DIR` from
 every run, starts the binary with the SDL `offscreen` video driver on Mesa `llvmpipe`, checks the
 scenario result and the persisted gamelist, and runs each scenario twice to compare the asserted
 scene text and persisted values. Independent scenarios run on bounded workers (`--jobs N`,
-default `min(4, cpu_count)`): `chooser-boot` runs first, `wifi-*` scenarios run sequentially on
-the shared session D-Bus, and the rest overlap. Each `PASS` line and `results.json` carries the
-scenario's `elapsedSeconds`.
+default `min(4, cpu_count)`): `chooser-boot` runs first and the rest overlap. Every `wifi-*`
+scenario starts its own mock `nitropied.sock` under its run directory, so the Wi-Fi scenarios do
+not share a bus name. Each `PASS` line and `results.json` carries the scenario's
+`elapsedSeconds`.
 
 ## Running
 

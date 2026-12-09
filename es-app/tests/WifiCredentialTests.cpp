@@ -23,12 +23,16 @@
 #include <string>
 #include <thread>
 
-#if defined(WIFI_MANAGER_NITROPIED) || defined(WIFI_MANAGER_WPASUPPLICANT)
+namespace
+{
+    constexpr const char* sPassphrase {"correct horse battery staple"};
+}
+
+#if defined(WIFI_MANAGER_NITROPIED)
 
 namespace
 {
     constexpr const char* sNonce {"aaaabbbbccccddddeeeeffff00001111"};
-    constexpr const char* sPassphrase {"correct horse battery staple"};
 
     const char* sSnapshot {
         R"({"available":true,"powered":true,"hardBlocked":false,)"
@@ -110,4 +114,4 @@ TEST_CASE(wifiManagerWithoutABackendIgnoresTheScrubbedSession)
     SessionAction::resetForTesting();
 }
 
-#endif // WIFI_MANAGER_NITROPIED || WIFI_MANAGER_WPASUPPLICANT
+#endif // WIFI_MANAGER_NITROPIED

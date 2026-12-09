@@ -106,7 +106,7 @@ public:
     // offer a feature at all, while isAvailable() reports whether the service can be reached now.
     static constexpr bool hasBackend()
     {
-#if defined(WIFI_MANAGER_WPASUPPLICANT) || defined(WIFI_MANAGER_NITROPIED)
+#if defined(WIFI_MANAGER_NITROPIED)
         return true;
 #else
         return false;

@@ -4,7 +4,11 @@
   "wifiBackend": "required",
   "wifi": {
     "mock": "wifi-poweron-mock.json",
-    "config": "imperative.conf",
-    "configEmpty": true
+    "rpc": [
+      {"action": "wifi-set-powered", "powered": false},
+      {"action": "wifi-set-powered", "powered": true}
+    ],
+    "saved": ["Home"],
+    "connected": null
   }
 }

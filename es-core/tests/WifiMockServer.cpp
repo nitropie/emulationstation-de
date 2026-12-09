@@ -6,7 +6,7 @@
 
 #include "WifiMockServer.h"
 
-#if defined(WIFI_MANAGER_NITROPIED) || defined(WIFI_MANAGER_WPASUPPLICANT)
+#if defined(WIFI_MANAGER_NITROPIED)
 
 #include "rapidjson/document.h"
 #include "rapidjson/stringbuffer.h"
@@ -461,4 +461,4 @@ bool WifiMockServer::waitForSubscriberClosed(const std::chrono::milliseconds tim
     return mSubscriberCondition.wait_for(lock, timeout, [&]() { return mSubscriberClosed; });
 }
 
-#endif // WIFI_MANAGER_NITROPIED || WIFI_MANAGER_WPASUPPLICANT
+#endif // WIFI_MANAGER_NITROPIED

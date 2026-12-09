@@ -34,8 +34,10 @@ set(CORE_HEADERS
 
     # Bluetooth
     ${CMAKE_CURRENT_SOURCE_DIR}/src/bluetooth/BluetoothManager.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/bluetooth/BluetoothMessageParser.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/bluetooth/BluetoothState.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/bluetooth/BluetoothManagerNitropied.h
+
+    # Daemon session credentials, shared by the request writer and the Bluetooth thin client
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DaemonRpcSession.h
 
     # Wi-Fi
     ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiManager.h
@@ -140,7 +142,6 @@ set(CORE_SOURCES
 
     # Bluetooth
     ${CMAKE_CURRENT_SOURCE_DIR}/src/bluetooth/BluetoothManager.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/bluetooth/BluetoothState.cpp
 
     # Wi-Fi
     ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiManager.cpp
@@ -196,6 +197,9 @@ set(CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/resources/TextureData.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/resources/TextureDataManager.cpp
 
+    # Daemon session credentials
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DaemonRpcSession.cpp
+
     # Utils
     ${CMAKE_CURRENT_SOURCE_DIR}/src/utils/CImgUtil.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/utils/FileSystemUtil.cpp
@@ -227,22 +231,19 @@ endif()
 #---------------------------------------------------------------------------------------------------
 # Bluetooth and Wi-Fi network management.
 #
-# The interfaces and the reducers are platform independent and are always compiled. The BlueZ and
-# wpa_supplicant backends are only compiled when the build option enabled them, which configure only
-# allows when libsystemd was found. libsystemd is added once even when both are enabled.
+# The interfaces are platform independent and are always compiled. The thin-client Bluetooth backend
+# needs only the session socket; the wpa_supplicant Wi-Fi backend is compiled when libsystemd was
+# found.
 
 if(BLUETOOTH_MANAGER)
     set(CORE_SOURCES ${CORE_SOURCES}
-                     ${CMAKE_CURRENT_SOURCE_DIR}/src/bluetooth/BluetoothManagerBlueZ.cpp)
+                     ${CMAKE_CURRENT_SOURCE_DIR}/src/bluetooth/BluetoothManagerNitropied.cpp)
 endif()
 
 if(WIFI_MANAGER)
     set(CORE_SOURCES ${CORE_SOURCES}
                      ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiMessageParser.cpp
                      ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiManagerWpaSupplicant.cpp)
-endif()
-
-if(BLUETOOTH_MANAGER OR WIFI_MANAGER)
     list(APPEND COMMON_INCLUDE_DIRS ${LIBSYSTEMD_INCLUDE_DIRS})
     list(APPEND COMMON_LIBRARIES ${LIBSYSTEMD_LINK_LIBRARIES})
 endif()
@@ -299,8 +300,7 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/AudioRecoveryTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/AudioSinkListTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/BluetoothManagerTests.cpp
-                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/BluetoothMessageParserTests.cpp
-                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/BluetoothStateTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/BluetoothMockServer.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/FakeWpaSupplicantServer.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/FileSystemUtilTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ImageIOTests.cpp
@@ -312,9 +312,11 @@ if(BUILD_TESTS)
     target_include_directories(es-core-tests PRIVATE
                                ${CMAKE_CURRENT_SOURCE_DIR}/tests
                                ${CMAKE_CURRENT_SOURCE_DIR}/../es-app/src)
-    # The Ethernet icon test reads the bundled SVG from the source tree.
+    # The Ethernet icon test reads the bundled SVG from the source tree, and the Bluetooth manager
+    # tests read the canonical golden fixtures.
     target_compile_definitions(es-core-tests PRIVATE
-                               ES_CORE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+                               ES_CORE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+                               ES_CORE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
     # Same link line as es-app, as linking es-core pulls in the static LunaSVG library.
     target_link_libraries(es-core-tests ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS} es-core
                           es-core-wifi-test-hooks lunasvg::lunasvg)

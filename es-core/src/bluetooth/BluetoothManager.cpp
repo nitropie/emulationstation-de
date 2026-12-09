@@ -9,9 +9,9 @@
 
 #include "bluetooth/BluetoothManager.h"
 
-#if defined(BLUETOOTH_MANAGER_BLUEZ)
-// Defined by BluetoothManagerBlueZ.cpp.
-std::unique_ptr<BluetoothManager> createBlueZBluetoothManager();
+#if defined(BLUETOOTH_MANAGER_NITROPIED)
+#include "bluetooth/BluetoothManagerNitropied.h"
+#include "profiles/DaemonRpcSession.h"
 #endif
 
 namespace
@@ -43,17 +43,23 @@ namespace
         std::shared_ptr<const BluetoothSnapshot> mSnapshot;
     };
 
-    // The backend is chosen here, at build time.
+    // The backend is chosen here at build time. The thin client needs a session socket; without
+    // one, an unsupervised desktop run gets the null implementation.
     std::unique_ptr<BluetoothManager> createBluetoothManager()
     {
-#if defined(BLUETOOTH_MANAGER_BLUEZ)
-        return createBlueZBluetoothManager();
-#else
-        return std::make_unique<NullBluetoothManager>();
+#if defined(BLUETOOTH_MANAGER_NITROPIED)
+        if (!DaemonRpcSession::capture().socketPath.empty())
+            return createNitropiedBluetoothManager();
 #endif
+        return std::make_unique<NullBluetoothManager>();
     }
 
 } // namespace
+
+std::unique_ptr<BluetoothManager> createBluetoothManagerForTesting()
+{
+    return createBluetoothManager();
+}
 
 BluetoothManager& BluetoothManager::getInstance()
 {

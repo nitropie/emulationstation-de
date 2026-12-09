@@ -95,7 +95,7 @@ public:
     // offer a feature at all, while isAvailable() reports whether the service can be reached now.
     static constexpr bool hasBackend()
     {
-#if defined(BLUETOOTH_MANAGER_BLUEZ)
+#if defined(BLUETOOTH_MANAGER_NITROPIED)
         return true;
 #else
         return false;
@@ -130,5 +130,10 @@ public:
 protected:
     BluetoothManager() = default;
 };
+
+// Test seam: the same backend selection as getInstance(), without the process-wide singleton, so
+// a test can cover the NullBluetoothManager fallback and the thin client side by side. The
+// frontend never calls this.
+std::unique_ptr<BluetoothManager> createBluetoothManagerForTesting();
 
 #endif // ES_CORE_BLUETOOTH_MANAGER_H

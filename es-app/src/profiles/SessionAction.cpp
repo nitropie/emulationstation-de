@@ -7,6 +7,7 @@
 #include "profiles/SessionAction.h"
 
 #include "Log.h"
+#include "profiles/DaemonRpcSession.h"
 #include "profiles/KioskExit.h"
 #include "profiles/PasscodeHash.h"
 #include "utils/PlatformUtil.h"
@@ -39,17 +40,12 @@ namespace
 
     constexpr const char* sActionSchema {"nitropie.session-request"};
     constexpr int sActionVersion {1};
-    constexpr const char* sChooserSource {"chooser"};
-    constexpr const char* sOnboardingSource {"onboarding"};
 
     bool sEnabled {false};
     bool sEnabledResolved {false};
     std::string sReason;
     std::string sNonce;
     std::string sRequestPath;
-    std::string sMode;
-    bool sOnboarding {false};
-    std::string sProfileId;
     std::string sSocketPath;
     std::string sRequestIdOverride;
 
@@ -236,12 +232,12 @@ namespace
         if (sEnabledResolved)
             return;
         sEnabledResolved = true;
-        sNonce = envOrEmpty("NITROPIE_SESSION_NONCE");
+        // The shared session helper captures the credentials once, so they stay readable after an
+        // emulator launch scrubbed the environment.
+        const DaemonRpcSession::Credentials& credentials {DaemonRpcSession::capture()};
+        sNonce = credentials.nonce;
+        sSocketPath = credentials.socketPath;
         sRequestPath = envOrEmpty("NITROPIE_SWITCH_REQUEST");
-        sSocketPath = envOrEmpty("NITROPIE_DAEMON_SOCKET");
-        sMode = envOrEmpty("NITROPIE_SESSION_MODE");
-        sOnboarding = std::string {envOrEmpty("NITROPIE_ONBOARDING")} == "1";
-        sProfileId = envOrEmpty("NITROPIE_PROFILE_ID");
 
         if (sRequestPath.empty()) {
             sReason = "the session request path is not set";
@@ -546,11 +542,7 @@ namespace SessionAction
     std::string source()
     {
         resolve();
-        if (sOnboarding)
-            return sOnboardingSource;
-        if (sMode == "chooser")
-            return sChooserSource;
-        return sProfileId;
+        return DaemonRpcSession::capture().source;
     }
 
     std::string buildRequest(const Request& request,
@@ -1121,10 +1113,10 @@ namespace SessionAction
     {
         // Cache the credentials this process still needs, then drop them so a
         // launched emulator cannot write the request file or speak on the
-        // socket as the live child.
+        // socket as the live child. The cache is shared with the Bluetooth
+        // thin client, which may be initialized after the launch.
         resolve();
-        unsetenv("NITROPIE_SESSION_NONCE");
-        unsetenv("NITROPIE_DAEMON_SOCKET");
+        DaemonRpcSession::scrubForEmulators();
     }
 
     void resetForTesting()
@@ -1134,10 +1126,8 @@ namespace SessionAction
         sReason.clear();
         sNonce.clear();
         sRequestPath.clear();
-        sMode.clear();
-        sOnboarding = false;
-        sProfileId.clear();
         sSocketPath.clear();
+        DaemonRpcSession::resetForTesting();
         sRequestIdOverride.clear();
         sFiles = nullptr;
         sQuitHandler = nullptr;

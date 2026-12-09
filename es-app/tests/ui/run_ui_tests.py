@@ -1763,13 +1763,30 @@ def check_request(run_dir, fixture_root, request, nonce):
 
 
 def start_daemon_server(path, refusal=None):
-    """A one-shot nitropied stand-in for a non-supervised launch that performs a live action.
+    """A nitropied stand-in for a non-supervised launch that performs a live action.
 
-    It records one framed request for the golden and returns the fixture's reply.
-    The UI test driver never talks to it; only the frontend client does.
+    The frontend opens the persistent Bluetooth subscribe at startup, so the stand-in speaks the
+    real protocol: it answers subscribe with an unavailable canonical snapshot and keeps that
+    connection open, then records the one live-action request for the golden and returns the
+    fixture's reply. The UI test driver never talks to it; only the frontend client does.
     """
     captured = {}
     ready = threading.Event()
+    finished = threading.Event()
+    subscribers = []
+    subscriber_lock = threading.Lock()
+
+    unavailable_snapshot = {
+        "available": False,
+        "powered": False,
+        "adapterPath": "",
+        "adapterName": "",
+        "adapterAddress": "",
+        "discovering": False,
+        "lastError": "",
+        "sequence": 0,
+        "devices": [],
+    }
 
     def recv_exact(connection, count):
         data = b""
@@ -1780,32 +1797,67 @@ def start_daemon_server(path, refusal=None):
             data += chunk
         return data
 
-    def serve():
-        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        server.bind(path)
-        server.listen(1)
-        ready.set()
-        connection, _ = server.accept()
-        try:
-            header = recv_exact(connection, 4)
-            body = recv_exact(connection, int.from_bytes(header, "big"))
-            captured["body"] = body
-            request = json.loads(body)
-            response = {
+    def send_response(connection, response):
+        data = json.dumps(response, separators=(",", ":")).encode()
+        connection.sendall(len(data).to_bytes(4, "big") + data)
+
+    def serve_connection(connection):
+        header = recv_exact(connection, 4)
+        body = recv_exact(connection, int.from_bytes(header, "big"))
+        request = json.loads(body)
+        if request.get("action") == "subscribe":
+            send_response(connection, {
                 "schema": "nitropie.rpc-response",
                 "version": 1,
                 "requestId": request["requestId"],
                 "status": "ok",
-                "result": {},
-            }
-            if refusal is not None:
-                response["status"] = "refused"
-                response["error"] = refusal
-                del response["result"]
-            data = json.dumps(response, separators=(",", ":")).encode()
-            connection.sendall(len(data).to_bytes(4, "big") + data)
+                "result": {
+                    "subscribed": ["bluetooth"],
+                    "snapshots": {"bluetooth": unavailable_snapshot},
+                },
+            })
+            with subscriber_lock:
+                subscribers.append(connection)
+            return
+        captured["body"] = body
+        response = {
+            "schema": "nitropie.rpc-response",
+            "version": 1,
+            "requestId": request["requestId"],
+            "status": "ok",
+            "result": {},
+        }
+        if refusal is not None:
+            response["status"] = "refused"
+            response["error"] = refusal
+            del response["result"]
+        send_response(connection, response)
+        connection.close()
+        finished.set()
+
+    def serve():
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        server.bind(path)
+        server.listen(8)
+        server.settimeout(0.1)
+        ready.set()
+        try:
+            while not finished.is_set():
+                try:
+                    connection, _ = server.accept()
+                except socket.timeout:
+                    continue
+                try:
+                    serve_connection(connection)
+                except (RuntimeError, ValueError):
+                    connection.close()
         finally:
-            connection.close()
+            with subscriber_lock:
+                for connection in subscribers:
+                    try:
+                        connection.close()
+                    except OSError:
+                        pass
             server.close()
 
     thread = threading.Thread(target=serve, daemon=True)
@@ -2122,6 +2174,44 @@ MONITOR_COMPLETION_TIMEOUT = 10.0
 MONITOR_SOURCE = '# Per-child inotify monitor. No product code; the harness writes this file\n# into the run directory and starts one copy for every ES-DE child the session spawns.\nimport ctypes\nimport hashlib\nimport json\nimport os\nimport select\nimport struct\nimport sys\nimport time\n\nIN_ACCESS = 0x00000001\nIN_MODIFY = 0x00000002\nIN_ATTRIB = 0x00000004\nIN_CLOSE_WRITE = 0x00000008\nIN_OPEN = 0x00000020\nIN_MOVED_FROM = 0x00000040\nIN_MOVED_TO = 0x00000080\nIN_CREATE = 0x00000100\nIN_DELETE = 0x00000200\nIN_DELETE_SELF = 0x00000400\nIN_MOVE_SELF = 0x00000800\nIN_Q_OVERFLOW = 0x00004000\n\nFILE_MASK = (IN_ACCESS | IN_MODIFY | IN_ATTRIB | IN_CLOSE_WRITE | IN_OPEN |\n             IN_DELETE_SELF | IN_MOVE_SELF)\nDIR_MASK = IN_CREATE | IN_MOVED_TO | IN_MOVED_FROM | IN_DELETE | IN_DELETE_SELF\n\n\ndef snapshot(paths):\n    document = {}\n    for path in paths:\n        try:\n            info = os.stat(path)\n            with open(path, "rb") as handle:\n                digest = hashlib.sha256(handle.read()).hexdigest()\n            document[path] = {"exists": True, "sha256": digest, "inode": info.st_ino,\n                              "mtimeNs": info.st_mtime_ns, "size": info.st_size}\n        except FileNotFoundError:\n            document[path] = {"exists": False}\n    return document\n\n\ndef events(log, buffer, watched):\n    while len(buffer) >= 16:\n        wd, mask, _cookie, length = struct.unpack_from("iIII", buffer, 0)\n        name = buffer[16:16 + length].split(b"\\0")[0].decode("utf-8", "replace")\n        buffer = buffer[16 + length:]\n        if mask & IN_Q_OVERFLOW:\n            log.write("overflow %d\\n" % time.monotonic_ns())\n            continue\n        entry = watched.get(wd)\n        if entry is None:\n            continue\n        path, basename = entry\n        if name and name != basename:\n            continue\n        log.write("event %d %s 0x%x %s\\n" % (time.monotonic_ns(), path, mask, name))\n    return buffer\n\n\ndef main():\n    pid = int(sys.argv[1])\n    log_path = sys.argv[2]\n    pre_path = sys.argv[3]\n    write_fd = int(sys.argv[4])\n    with open(pre_path, encoding="utf-8") as handle:\n        pre = json.load(handle)\n\n    libc = ctypes.CDLL("libc.so.6", use_errno=True)\n    descriptor = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)\n    if descriptor < 0:\n        os.write(write_fd, b"-")\n        raise SystemExit(66)\n\n    watched = {}\n    for path in pre:\n        basename = os.path.basename(path)\n        watched[libc.inotify_add_watch(descriptor, os.fsencode(os.path.dirname(path)),\n                                       DIR_MASK)] = (path, basename)\n        if os.path.exists(path):\n            watched[libc.inotify_add_watch(descriptor, os.fsencode(path), FILE_MASK)] = (\n                path, basename)\n\n    # The child\'s exit is the boundary: pidfd_open wakes exactly when the process dies, so\n    # there is no poll interval in which the session\'s next prepare could be attributed to it.\n    pidfd = os.pidfd_open(pid)\n\n    log = open(log_path, "w", encoding="utf-8", buffering=1)\n    log.write("armed %d n=%d pid=%d\\n" % (time.monotonic_ns(), len(pre), pid))\n    for path in sorted(pre):\n        log.write("watch %s exists=%s\\n" % (path, pre[path].get("exists")))\n    os.write(write_fd, b"a")\n    os.close(write_fd)\n\n    poller = select.poll()\n    poller.register(descriptor, select.POLLIN)\n    poller.register(pidfd, select.POLLIN)\n    exited = False\n    while not exited:\n        for ready, _mask in poller.poll(1000):\n            if ready == descriptor:\n                try:\n                    buffer = os.read(descriptor, 65536)\n                except BlockingIOError:\n                    continue\n                events(log, buffer, watched)\n            elif ready == pidfd:\n                exited = True\n\n    # Drain what the kernel queued before the exit was reported.\n    while True:\n        try:\n            buffer = os.read(descriptor, 65536)\n        except BlockingIOError:\n            break\n        if not buffer:\n            break\n        events(log, buffer, watched)\n\n    log.write("exit %d\\n" % time.monotonic_ns())\n    log.write("post-exit %s\\n" % json.dumps(snapshot(pre.keys()), sort_keys=True))\n    log.write("done %d\\n" % time.monotonic_ns())\n    log.close()\n\n\nif __name__ == "__main__":\n    main()\n'
 
 
+CRASH_KILLER_SOURCE = '''# Kills the supervised frontend once the watched play_status row is committed. The wrapper
+# execs the frontend, so this process is its child and knows the supervisor-visible pid.
+import os
+import signal
+import sqlite3
+import sys
+import time
+import urllib.parse
+
+parent = int(sys.argv[1])
+database = sys.argv[2]
+system = sys.argv[3]
+record_type = sys.argv[4]
+record_path = sys.argv[5]
+favorite = sys.argv[6] == "1"
+timeout = float(sys.argv[7])
+
+uri = "file:" + urllib.parse.quote(database) + "?mode=ro"
+deadline = time.time() + timeout
+while time.time() < deadline:
+    connection = None
+    try:
+        connection = sqlite3.connect(uri, uri=True, timeout=1)
+        row = connection.execute(
+            "SELECT favorite FROM play_status WHERE system = ? AND record_type = ? "
+            "AND record_path = ?", (system, record_type, record_path)).fetchone()
+        if row is not None and bool(row[0]) == favorite:
+            os.kill(parent, signal.SIGKILL)
+            raise SystemExit(0)
+    except sqlite3.Error:
+        pass
+    finally:
+        if connection is not None:
+            connection.close()
+    time.sleep(0.05)
+'''
+
+
 def write_supervisor_wrapper(run_dir, binary, scenarios_dir, ledger_path, counters_dir,
                              start_failures, crash, watch_chooser, watch_profile_settings):
     """Writes the child entry point the supervisor runs instead of ES-DE.
@@ -2162,6 +2252,7 @@ BINARY = {binary!r}
 RUN = {run_dir!r}
 TOUCH = {touch_dir!r}
 MONITOR = {monitor!r}
+KILLER = {CRASH_KILLER_SOURCE!r}
 WATCH_PROFILE = {sorted(watch_profile_settings)!r}
 WATCH_CHOOSER = {sorted(watch_chooser)!r}
 START_FAILURES = {start_failures!r}
@@ -2283,50 +2374,23 @@ if fault != "crash":
     arm_touch(os.getpid(), TOUCH_PRE)
     os.execv(BINARY, command)
 
-# Crash fault: relay the readiness line, wait for the watched profile state, then die by signal.
-ready_fd = int(environment["NITROPIE_READY_FD"])
-read_fd, write_fd = os.pipe()
-environment["NITROPIE_READY_FD"] = str(write_fd)
-child = subprocess.Popen(command, env=environment, pass_fds=(write_fd,))
-arm_touch(os.getpid(), TOUCH_PRE)
-os.close(write_fd)
-line = b""
-while not line.endswith(b"\\n") and len(line) < 256:
-    chunk = os.read(read_fd, 1)
-    if not chunk:
-        break
-    line += chunk
-if line:
-    os.write(ready_fd, line)
-os.close(read_fd)
-
-# Crash fault: relay the readiness line, wait until the watched play_status row is committed,
-# then die by signal. The read-only connection follows the live WAL through its shared-memory
-# index; the frontend owns the write connection.
+# Crash fault: keep this pid, which the supervisor watches, and replace this process with the
+# frontend so its socket peer credentials name the live session child exactly as in production.
+# A helper watches the play_status row and kills this pid (now the frontend) once the favourite
+# is committed, which the supervisor sees as a crash. The frontend writes the readiness line
+# itself, so the supervisor's ready pipe is passed through unchanged.
 watch = CRASH["watch"]
 database = os.path.join(RUN, "P", CRASH["profileId"], "profile.db")
-uri = "file:" + urllib.parse.quote(database) + "?mode=ro"
-deadline = time.time() + CRASH["timeout"]
-committed = False
-while time.time() < deadline and not committed:
-    connection = None
-    try:
-        connection = sqlite3.connect(uri, uri=True, timeout=1)
-        row = connection.execute(
-            "SELECT favorite FROM play_status WHERE system = ? AND record_type = ? "
-            "AND record_path = ?",
-            (watch["system"], watch["recordType"], watch["recordPath"])).fetchone()
-        committed = row is not None and bool(row[0]) == watch["favorite"]
-    except sqlite3.Error:
-        committed = False
-    finally:
-        if connection is not None:
-            connection.close()
-    if not committed:
-        time.sleep(0.05)
-os.kill(child.pid, signal.SIGKILL)
-child.wait()
-os.kill(os.getpid(), signal.SIGKILL)
+killer = os.path.join(TOUCH, "crash-killer.py")
+with open(killer, "w", encoding="utf-8") as handle:
+    handle.write(KILLER)
+subprocess.Popen(
+    [sys.executable, killer, str(os.getpid()), database, watch["system"],
+     watch["recordType"], watch["recordPath"], "1" if watch["favorite"] else "0",
+     str(CRASH["timeout"])],
+    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+arm_touch(os.getpid(), TOUCH_PRE)
+os.execv(BINARY, command)
 """
     with open(wrapper, "w", encoding="utf-8") as handle:
         handle.write(body)

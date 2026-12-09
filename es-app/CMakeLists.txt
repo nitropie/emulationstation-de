@@ -623,6 +623,10 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSwitchUiTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSwitchTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/SessionActionTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/BluetoothCredentialTests.cpp
+                   # The Bluetooth manager tests use the same mock daemon, so the credential
+                   # case drives the production manager against the production protocol too.
+                   ${CMAKE_CURRENT_SOURCE_DIR}/../es-core/tests/BluetoothMockServer.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileChooserModelTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileChooserControllerTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/src/UiTestCapture.cpp

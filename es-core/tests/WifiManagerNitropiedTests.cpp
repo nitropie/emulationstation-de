@@ -484,7 +484,11 @@ TEST_CASE(nitropiedWifiManagerReconnectsAfterTheDaemonDrops)
         }));
         const std::uint64_t before {snapshotOf(*manager).sequence};
 
+        // The mock registers the subscriber before it sends the reply, so the moment the manager
+        // can observe the subscription the close below cannot miss it.
+        EXPECT(server.waitForSubscriber(std::chrono::milliseconds {0}));
         server.closeSubscriber();
+        EXPECT(server.waitForSubscriberClosed());
         EXPECT(waitFor(*manager, [](const WifiSnapshot& snapshot) {
             return !snapshot.available;
         }));

@@ -2271,7 +2271,9 @@ class WifiMockDaemon:
                 return
             self.scanning = True
             self._publish_locked()
-        self._schedule(300, self._finish_scan)
+        # The scenarios wait at most 300 ms for SCAN FOR NETWORKS to settle after a power-on
+        # scan; a 300 ms completion would tie that budget and leave SCANNING... on screen.
+        self._schedule(100, self._finish_scan)
 
     def _finish_scan(self):
         with self.lock:

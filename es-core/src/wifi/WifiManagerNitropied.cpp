@@ -742,7 +742,7 @@ private:
             if (mSocketFd < 0) {
                 std::string error;
                 if (!connectAndSubscribe(error)) {
-                        publishUnavailable(error);
+                    publishUnavailable(error);
                     waitBackoff();
                     continue;
                 }

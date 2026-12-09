@@ -42,9 +42,12 @@ GuiWifiSettings::GuiWifiSettings()
     if (snapshot != nullptr) {
         mLastError = snapshot->lastError;
         mErrorSequence = snapshot->errorSequence;
-        if (snapshot->available && snapshot->powered && !snapshot->scanning)
-            manager.startScan();
     }
+
+    // The daemon scans when it discovers the interface and when the radio is powered on, and the
+    // SCAN FOR NETWORKS row scans on demand. Starting a scan here raced the subscribe reply: when
+    // the worker had already published its first snapshot the screen emitted an unrequested
+    // wifi-start-scan, so the first request depended on thread timing.
 
     rebuild();
 }

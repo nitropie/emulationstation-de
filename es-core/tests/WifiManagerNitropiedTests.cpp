@@ -43,6 +43,14 @@ namespace
                             std::istreambuf_iterator<char> {}};
     }
 
+    std::string replaceOnce(std::string text, const std::string& from, const std::string& to)
+    {
+        const std::size_t at {text.find(from)};
+        if (at != std::string::npos)
+            text.replace(at, from.size(), to);
+        return text;
+    }
+
     struct SessionEnvironment {
         explicit SessionEnvironment(const std::string& socket)
         {
@@ -171,7 +179,9 @@ namespace
 
 TEST_CASE(nitropiedWifiManagerParsesTheGoldenSnapshot)
 {
-    WifiMockServer server {readFixture("wifi-snapshot.golden.json")};
+    const std::string served {replaceOnce(readFixture("wifi-snapshot.golden.json"),
+                                          R"("sequence": 1)", R"("sequence": 41)")};
+    WifiMockServer server {served};
     server.start();
     {
         SessionEnvironment session {server.socketPath()};
@@ -198,8 +208,8 @@ TEST_CASE(nitropiedWifiManagerParsesTheGoldenSnapshot)
         EXPECT(snapshot.failedSsid.empty());
         EXPECT(!snapshot.lastErrorNeedsPasswordRetry);
         EXPECT(snapshot.errorSequence == 0);
-        EXPECT(snapshot.sequence >= 1);
-        EXPECT(manager->getSequence() == snapshot.sequence);
+        EXPECT(snapshot.sequence == 41);
+        EXPECT(manager->getSequence() == 41);
         EXPECT(snapshot.networks.size() == 1);
         if (snapshot.networks.size() != 1)
             return;
@@ -226,7 +236,12 @@ TEST_CASE(nitropiedWifiManagerParsesTheGoldenSnapshot)
 
 TEST_CASE(nitropiedWifiManagerParsesTheUnavailableGoldenSnapshot)
 {
-    WifiMockServer server {readFixture("wifi-unavailable.golden.json")};
+    std::string served {readFixture("wifi-unavailable.golden.json")};
+    served = replaceOnce(served, R"("sequence": 0)", R"("sequence": 41)");
+    served = replaceOnce(served, R"("lastError": "")",
+                         R"("lastError": "subscribe fixture unavailable")");
+    served = replaceOnce(served, R"("errorSequence": 0)", R"("errorSequence": 7)");
+    WifiMockServer server {served};
     server.start();
     {
         SessionEnvironment session {server.socketPath()};
@@ -234,9 +249,9 @@ TEST_CASE(nitropiedWifiManagerParsesTheUnavailableGoldenSnapshot)
         EXPECT(manager != nullptr);
         if (manager == nullptr)
             return;
-        EXPECT(waitFor(*manager, [](const WifiSnapshot& snapshot) {
-            return snapshot.sequence > 0;
-        }));
+        EXPECT(server.waitForRequest("subscribe"));
+        EXPECT(waitFor(*manager,
+                       [](const WifiSnapshot& snapshot) { return snapshot.sequence == 41; }));
 
         const WifiSnapshot snapshot {snapshotOf(*manager)};
         EXPECT(!snapshot.available);
@@ -245,6 +260,10 @@ TEST_CASE(nitropiedWifiManagerParsesTheUnavailableGoldenSnapshot)
         EXPECT(snapshot.interfaceName.empty());
         EXPECT(!snapshot.connected);
         EXPECT(snapshot.networks.empty());
+        EXPECT(snapshot.lastError == "subscribe fixture unavailable");
+        EXPECT(snapshot.errorSequence == 7);
+        EXPECT(snapshot.sequence == 41);
+        EXPECT(manager->getSequence() == 41);
     }
 }
 

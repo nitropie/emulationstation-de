@@ -47,7 +47,7 @@ namespace
         return std::make_unique<NullWifiManager>();
     }
 
-}
+} // namespace
 
 std::unique_ptr<WifiManager> createWifiManagerForTesting()
 {

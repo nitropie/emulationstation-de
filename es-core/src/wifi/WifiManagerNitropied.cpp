@@ -559,7 +559,7 @@ namespace
         rapidjson::StringBuffer mBuffer;
         rapidjson::Writer<rapidjson::StringBuffer> mWriter {mBuffer};
     };
-}
+} // namespace
 
 
 class NitropiedWifiManager : public WifiManager
@@ -1021,4 +1021,4 @@ std::unique_ptr<WifiManager> createNitropiedWifiManager()
     return std::make_unique<NitropiedWifiManager>(credentials);
 }
 
-#endif
+#endif // WIFI_MANAGER_NITROPIED

@@ -22,7 +22,7 @@ namespace
         value.pending = pending;
         return value;
     }
-}
+} // namespace
 
 TEST_CASE(wifiActionGuardAnyPendingNetworkDisablesTheRacingActions)
 {

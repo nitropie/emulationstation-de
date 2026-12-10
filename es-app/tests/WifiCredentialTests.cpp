@@ -32,7 +32,7 @@ namespace
         R"("state":"disconnected","scanning":false,"connected":false,"activeSsid":"",)"
         R"("ipAddress":"","lastError":"","failedSsid":"","lastErrorNeedsPasswordRetry":false,)"
         R"("errorSequence":0,"sequence":1,"networks":[]})"};
-}
+} // namespace
 
 TEST_CASE(wifiManagerConnectsAfterSessionActionScrubbedTheCredentials)
 {
@@ -89,4 +89,4 @@ TEST_CASE(wifiManagerWithoutABackendIgnoresTheScrubbedSession)
     SessionAction::resetForTesting();
 }
 
-#endif
+#endif // WIFI_MANAGER_NITROPIED

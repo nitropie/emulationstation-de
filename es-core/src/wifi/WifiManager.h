@@ -134,4 +134,4 @@ protected:
 
 std::unique_ptr<WifiManager> createWifiManagerForTesting();
 
-#endif
+#endif // ES_CORE_WIFI_MANAGER_H

@@ -21,6 +21,6 @@ public:
     }
 };
 
-#endif
+#endif // BLUETOOTH_MANAGER_NITROPIED
 
-#endif
+#endif // ES_CORE_TESTS_BLUETOOTH_MOCK_SERVER_H

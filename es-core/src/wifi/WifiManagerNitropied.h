@@ -11,6 +11,6 @@
 
 std::unique_ptr<WifiManager> createNitropiedWifiManager();
 
-#endif
+#endif // WIFI_MANAGER_NITROPIED
 
-#endif
+#endif // ES_CORE_WIFI_MANAGER_NITROPIED_H

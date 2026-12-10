@@ -15,6 +15,6 @@ namespace WifiActionGuard
     };
 
     Actions resolve(const WifiSnapshot& snapshot, const WifiNetwork& network);
-}
+} // namespace WifiActionGuard
 
-#endif
+#endif // ES_APP_WIFI_WIFI_ACTION_GUARD_H

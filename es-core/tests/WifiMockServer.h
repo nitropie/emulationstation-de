@@ -21,6 +21,6 @@ public:
     }
 };
 
-#endif
+#endif // WIFI_MANAGER_NITROPIED
 
-#endif
+#endif // ES_CORE_TESTS_WIFI_MOCK_SERVER_H

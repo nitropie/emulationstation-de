@@ -23,7 +23,7 @@ namespace WifiSecret
                 wipe(bytes.data(), bytes.capacity());
             bytes.clear();
         }
-    }
+    } // namespace
 
     Buffer::Buffer(const std::string& bytes)
         : mBytes {bytes}
@@ -60,4 +60,4 @@ namespace WifiSecret
     {
         wipeStorage(mBytes);
     }
-}
+} // namespace WifiSecret

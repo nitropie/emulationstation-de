@@ -32,6 +32,6 @@ namespace WifiSecret
 
         std::string mBytes;
     };
-}
+} // namespace WifiSecret
 
-#endif
+#endif // ES_CORE_WIFI_SECRET_BUFFER_H

@@ -113,7 +113,7 @@ namespace
         json += R"(,"networks":[]})";
         return json;
     }
-}
+} // namespace
 
 TEST_CASE(nitropiedWifiManagerParsesTheGoldenSnapshot)
 {
@@ -505,4 +505,4 @@ TEST_CASE(nitropiedWifiManagerStopsCleanly)
     EXPECT(server.waitForSubscriberClosed());
 }
 
-#endif
+#endif // WIFI_MANAGER_NITROPIED

@@ -2,6 +2,7 @@
 
 #include "TestHarness.h"
 
+#include "ManagerTestSupport.h"
 #include "WifiMockServer.h"
 #include "profiles/DaemonRpcSession.h"
 #include "profiles/SessionAction.h"
@@ -31,19 +32,6 @@ namespace
         R"("state":"disconnected","scanning":false,"connected":false,"activeSsid":"",)"
         R"("ipAddress":"","lastError":"","failedSsid":"","lastErrorNeedsPasswordRetry":false,)"
         R"("errorSequence":0,"sequence":1,"networks":[]})"};
-
-    bool waitForAvailable(const WifiManager& manager,
-                          const std::chrono::milliseconds timeout = std::chrono::milliseconds {3000})
-    {
-        const auto deadline {std::chrono::steady_clock::now() + timeout};
-        while (std::chrono::steady_clock::now() < deadline) {
-            const std::shared_ptr<const WifiSnapshot> snapshot {manager.getSnapshot()};
-            if (snapshot != nullptr && snapshot->available)
-                return true;
-            std::this_thread::yield();
-        }
-        return false;
-    }
 }
 
 TEST_CASE(wifiManagerConnectsAfterSessionActionScrubbedTheCredentials)
@@ -68,7 +56,7 @@ TEST_CASE(wifiManagerConnectsAfterSessionActionScrubbedTheCredentials)
         EXPECT(manager != nullptr);
         if (manager == nullptr)
             return;
-        EXPECT(waitForAvailable(*manager));
+        EXPECT(waitFor(*manager, [](const WifiSnapshot& snapshot) { return snapshot.available; }));
 
         manager->connectWithPassword("Cafe", sPassphrase);
         EXPECT(server.waitForRequest("wifi-connect-with-password"));

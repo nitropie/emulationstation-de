@@ -14,6 +14,7 @@
 
 #else
 
+#include "ManagerTestSupport.h"
 #include "SystemStatus.h"
 #include "WifiMockServer.h"
 #include "profiles/DaemonRpcSession.h"
@@ -74,21 +75,6 @@ namespace
         SessionEnvironment& operator=(const SessionEnvironment&) = delete;
     };
 
-    template <typename Predicate>
-    bool waitFor(const WifiManager& manager,
-                 Predicate predicate,
-                 const std::chrono::milliseconds timeout = std::chrono::milliseconds {3000})
-    {
-        const auto deadline {std::chrono::steady_clock::now() + timeout};
-        while (std::chrono::steady_clock::now() < deadline) {
-            const std::shared_ptr<const WifiSnapshot> snapshot {manager.getSnapshot()};
-            if (snapshot != nullptr && predicate(*snapshot))
-                return true;
-            std::this_thread::yield();
-        }
-        return false;
-    }
-
     WifiSnapshot snapshotOf(const WifiManager& manager)
     {
         const std::shared_ptr<const WifiSnapshot> snapshot {manager.getSnapshot()};
@@ -127,54 +113,6 @@ namespace
         json += R"(,"networks":[]})";
         return json;
     }
-
-    class StderrCapture
-    {
-    public:
-        StderrCapture()
-        {
-            char pattern[] {"/tmp/es-de-wifi-stderr-XXXXXX"};
-            const int fd {mkstemp(pattern)};
-            if (fd < 0)
-                return;
-            mPath = pattern;
-            mSaved = dup(STDERR_FILENO);
-            if (mSaved >= 0 && dup2(fd, STDERR_FILENO) >= 0)
-                mActive = true;
-            ::close(fd);
-        }
-
-        ~StderrCapture()
-        {
-            restore();
-            if (!mPath.empty())
-                ::unlink(mPath.c_str());
-        }
-
-        void restore()
-        {
-            if (!mActive)
-                return;
-            ::dup2(mSaved, STDERR_FILENO);
-            ::close(mSaved);
-            mSaved = -1;
-            mActive = false;
-        }
-
-        std::string read()
-        {
-            std::ifstream file {mPath, std::ios::binary};
-            if (!file.is_open())
-                return "";
-            return std::string {std::istreambuf_iterator<char> {file},
-                                std::istreambuf_iterator<char> {}};
-        }
-
-    private:
-        std::string mPath;
-        int mSaved {-1};
-        bool mActive {false};
-    };
 }
 
 TEST_CASE(nitropiedWifiManagerParsesTheGoldenSnapshot)
@@ -282,7 +220,7 @@ TEST_CASE(nitropiedWifiManagerPublishesTheGoldenEvent)
         }));
         const std::uint64_t initial {snapshotOf(*manager).sequence};
 
-        server.pushEvent(readFixture("wifi-event.golden.json"));
+        EXPECT(server.pushEvent(readFixture("wifi-event.golden.json")));
         EXPECT(waitFor(*manager, [](const WifiSnapshot& snapshot) {
             return !snapshot.available;
         }));
@@ -439,7 +377,7 @@ TEST_CASE(nitropiedWifiManagerRecoversFromMalformedReplies)
                        [](const WifiSnapshot& snapshot) { return snapshot.available; },
                        std::chrono::milliseconds {5000}));
 
-        server.pushMalformedEvent();
+        EXPECT(server.pushMalformedEvent());
         EXPECT(waitFor(*manager, [](const WifiSnapshot& snapshot) {
             return !snapshot.available &&
                    snapshot.lastError.find("malformed JSON") != std::string::npos;
@@ -453,7 +391,7 @@ TEST_CASE(nitropiedWifiManagerRecoversFromMalformedReplies)
         EXPECT(server.waitForRequest("wifi-start-scan"));
         server.setMalformedReply(false);
         const std::uint64_t before {snapshotOf(*manager).sequence};
-        server.pushSnapshot(snapshotWithSequence(9, false, "", "after malformed command"));
+        EXPECT(server.pushSnapshot(snapshotWithSequence(9, false, "", "after malformed command")));
         EXPECT(waitFor(*manager, [before](const WifiSnapshot& snapshot) {
             return snapshot.sequence > before &&
                    snapshot.lastError == "after malformed command";
@@ -477,7 +415,7 @@ TEST_CASE(nitropiedWifiManagerReconnectsAfterTheDaemonDrops)
         const std::uint64_t before {snapshotOf(*manager).sequence};
 
         EXPECT(server.waitForSubscriber(std::chrono::milliseconds {0}));
-        server.closeSubscriber();
+        EXPECT(server.closeSubscriber());
         EXPECT(server.waitForSubscriberClosed());
         EXPECT(waitFor(*manager, [](const WifiSnapshot& snapshot) {
             return !snapshot.available;
@@ -526,21 +464,21 @@ TEST_CASE(nitropiedWifiManagerSetsPollImmediatelyOnConnectOrSsidChange)
         SystemStatus::getInstance().setPollImmediately(false);
         EXPECT(!SystemStatus::getInstance().getPollImmediately());
 
-        server.pushSnapshot(snapshotWithSequence(3, true, "Cafe", ""));
+        EXPECT(server.pushSnapshot(snapshotWithSequence(3, true, "Cafe", "")));
         EXPECT(waitFor(*manager, [](const WifiSnapshot& snapshot) {
             return snapshot.connected && snapshot.activeSsid == "Cafe";
         }));
         EXPECT(SystemStatus::getInstance().getPollImmediately());
 
         SystemStatus::getInstance().setPollImmediately(false);
-        server.pushSnapshot(snapshotWithSequence(4, true, "Cafe", "same state"));
+        EXPECT(server.pushSnapshot(snapshotWithSequence(4, true, "Cafe", "same state")));
         EXPECT(waitFor(*manager, [](const WifiSnapshot& snapshot) {
             return snapshot.lastError == "same state";
         }));
         EXPECT(!SystemStatus::getInstance().getPollImmediately());
 
         SystemStatus::getInstance().setPollImmediately(false);
-        server.pushSnapshot(snapshotWithSequence(5, true, "Home", ""));
+        EXPECT(server.pushSnapshot(snapshotWithSequence(5, true, "Home", "")));
         EXPECT(waitFor(*manager, [](const WifiSnapshot& snapshot) {
             return snapshot.activeSsid == "Home";
         }));

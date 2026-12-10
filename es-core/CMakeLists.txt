@@ -283,11 +283,10 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/AudioRecoveryTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/AudioSinkListTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/BluetoothManagerTests.cpp
-                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/BluetoothMockServer.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/NitropiedMockServer.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/FileSystemUtilTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ImageIOTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/WifiManagerNitropiedTests.cpp
-                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/WifiMockServer.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/StringUtilTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/SystemStatusEthernetTests.cpp)
     target_include_directories(es-core-tests PRIVATE

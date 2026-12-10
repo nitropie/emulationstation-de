@@ -48,6 +48,7 @@ TEST_CASE(bluetoothManagerWithoutABackendIsNull)
 #else
 
 #include "BluetoothMockServer.h"
+#include "ManagerTestSupport.h"
 #include "bluetooth/BluetoothManagerNitropied.h"
 #include "profiles/DaemonRpcSession.h"
 
@@ -96,23 +97,6 @@ namespace
         SessionEnvironment(const SessionEnvironment&) = delete;
         SessionEnvironment& operator=(const SessionEnvironment&) = delete;
     };
-
-    template <typename Predicate>
-    bool waitFor(const BluetoothManager& manager,
-                 Predicate predicate,
-                 const std::chrono::milliseconds timeout = std::chrono::milliseconds {3000})
-    {
-        const auto deadline {std::chrono::steady_clock::now() + timeout};
-        while (std::chrono::steady_clock::now() < deadline) {
-            const std::shared_ptr<const BluetoothSnapshot> snapshot {manager.getSnapshot()};
-            if (snapshot != nullptr && predicate(*snapshot))
-                return true;
-            // Yield instead of sleeping: the predicate is polled against the real published
-            // snapshot and the wait is bounded by the deadline.
-            std::this_thread::yield();
-        }
-        return false;
-    }
 
     BluetoothSnapshot snapshotOf(const BluetoothManager& manager)
     {
@@ -222,7 +206,7 @@ TEST_CASE(nitropiedManagerPublishesEventsMonotonically)
         }));
         const std::uint64_t initial {snapshotOf(*manager).sequence};
 
-        server.pushEvent(readFixture("bluetooth-event.golden.json"));
+        EXPECT(server.pushEvent(readFixture("bluetooth-event.golden.json")));
         EXPECT(waitFor(*manager, [](const BluetoothSnapshot& snapshot) {
             return !snapshot.available;
         }));
@@ -231,7 +215,7 @@ TEST_CASE(nitropiedManagerPublishesEventsMonotonically)
         EXPECT(unavailable.adapterPath.empty());
         EXPECT(unavailable.devices.empty());
 
-        server.pushSnapshot(pushedUpdate());
+        EXPECT(server.pushSnapshot(pushedUpdate()));
         EXPECT(waitFor(*manager, [](const BluetoothSnapshot& snapshot) {
             return snapshot.available && snapshot.devices.size() == 1;
         }));
@@ -342,7 +326,7 @@ TEST_CASE(nitropiedManagerRecoversFromMalformedReplies)
 
         // A malformed pushed event is a broken stream, not a snapshot: the manager drops the
         // subscription, publishes the reason and reconnects.
-        server.pushMalformedEvent();
+        EXPECT(server.pushMalformedEvent());
         EXPECT(waitFor(*manager, [](const BluetoothSnapshot& snapshot) {
             return !snapshot.available &&
                    snapshot.lastError.find("malformed JSON") != std::string::npos;
@@ -350,6 +334,64 @@ TEST_CASE(nitropiedManagerRecoversFromMalformedReplies)
         EXPECT(waitFor(*manager,
                        [](const BluetoothSnapshot& snapshot) { return snapshot.available; },
                        std::chrono::milliseconds {5000}));
+    }
+}
+
+TEST_CASE(nitropiedManagerKeepsTheSubscriptionAfterARefusedCommand)
+{
+    BluetoothMockServer server {readFixture("bluetooth-snapshot.golden.json")};
+    server.setCommandRefusal("the Bluetooth command was refused");
+    server.start();
+    {
+        SessionEnvironment session {server.socketPath()};
+        StderrCapture capture;
+        const std::unique_ptr<BluetoothManager> manager {createBluetoothManagerForTesting()};
+        EXPECT(manager != nullptr);
+        if (manager == nullptr)
+            return;
+        EXPECT(waitFor(*manager,
+                       [](const BluetoothSnapshot& snapshot) { return snapshot.available; }));
+
+        manager->setPowered(true);
+        EXPECT(server.waitForRequest("bluetooth-set-powered"));
+        const auto deadline {std::chrono::steady_clock::now() + std::chrono::milliseconds {2000}};
+        while (std::chrono::steady_clock::now() < deadline &&
+               capture.read().find("the Bluetooth command was refused") == std::string::npos)
+            std::this_thread::yield();
+        EXPECT(capture.read().find("the Bluetooth command was refused") != std::string::npos);
+
+        EXPECT(server.pushSnapshot(pushedUpdate()));
+        EXPECT(waitFor(*manager, [](const BluetoothSnapshot& snapshot) {
+            return snapshot.lastError == "pushed update";
+        }));
+    }
+}
+
+TEST_CASE(nitropiedManagerKeepsTheSubscriptionAfterAMalformedCommandReply)
+{
+    BluetoothMockServer server {readFixture("bluetooth-snapshot.golden.json")};
+    server.start();
+    {
+        SessionEnvironment session {server.socketPath()};
+        const std::unique_ptr<BluetoothManager> manager {createBluetoothManagerForTesting()};
+        EXPECT(manager != nullptr);
+        if (manager == nullptr)
+            return;
+        EXPECT(waitFor(*manager,
+                       [](const BluetoothSnapshot& snapshot) { return snapshot.available; }));
+
+        server.setMalformedReply(true);
+        manager->setPowered(true);
+        EXPECT(server.waitForRequest("bluetooth-set-powered"));
+        const std::string reply {server.lastCommandReply()};
+        EXPECT(!reply.empty());
+        EXPECT(reply.find("nitropie.rpc-response") == std::string::npos);
+        server.setMalformedReply(false);
+
+        EXPECT(server.pushSnapshot(pushedUpdate()));
+        EXPECT(waitFor(*manager, [](const BluetoothSnapshot& snapshot) {
+            return snapshot.lastError == "pushed update";
+        }));
     }
 }
 
@@ -366,7 +408,7 @@ TEST_CASE(nitropiedManagerReconnectsAfterTheDaemonDrops)
         const std::uint64_t before {snapshotOf(*manager).sequence};
 
         EXPECT(server.waitForSubscriber(std::chrono::milliseconds {0}));
-        server.closeSubscriber();
+        EXPECT(server.closeSubscriber());
         EXPECT(server.waitForSubscriberClosed());
         EXPECT(waitFor(*manager, [](const BluetoothSnapshot& snapshot) {
             return !snapshot.available;

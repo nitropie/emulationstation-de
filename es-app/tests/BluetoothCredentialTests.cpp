@@ -12,6 +12,7 @@
 #include "TestHarness.h"
 
 #include "BluetoothMockServer.h"
+#include "ManagerTestSupport.h"
 #include "bluetooth/BluetoothManager.h"
 #include "profiles/DaemonRpcSession.h"
 #include "profiles/SessionAction.h"
@@ -32,19 +33,6 @@ namespace
         R"({"available":true,"powered":true,"adapterPath":"/org/bluez/hci0",)"
         R"("adapterName":"amalthea","adapterAddress":"10:20:30:40:50:60",)"
         R"("discovering":false,"lastError":"","sequence":3,"devices":[]})"};
-
-    bool waitForAvailable(const BluetoothManager& manager,
-                          const std::chrono::milliseconds timeout = std::chrono::milliseconds {3000})
-    {
-        const auto deadline {std::chrono::steady_clock::now() + timeout};
-        while (std::chrono::steady_clock::now() < deadline) {
-            const std::shared_ptr<const BluetoothSnapshot> snapshot {manager.getSnapshot()};
-            if (snapshot != nullptr && snapshot->available)
-                return true;
-            std::this_thread::yield();
-        }
-        return false;
-    }
 } // namespace
 
 TEST_CASE(bluetoothManagerConnectsAfterSessionActionScrubbedTheCredentials)
@@ -69,7 +57,8 @@ TEST_CASE(bluetoothManagerConnectsAfterSessionActionScrubbedTheCredentials)
     {
         const std::unique_ptr<BluetoothManager> manager {createBluetoothManagerForTesting()};
         EXPECT(manager != nullptr);
-        EXPECT(waitForAvailable(*manager));
+        EXPECT(waitFor(*manager,
+                       [](const BluetoothSnapshot& snapshot) { return snapshot.available; }));
 
         manager->startDiscovery();
         EXPECT(server.waitForRequest("bluetooth-start-discovery"));

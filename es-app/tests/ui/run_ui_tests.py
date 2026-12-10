@@ -1752,13 +1752,14 @@ def check_request(run_dir, fixture_root, request, nonce):
     return {"expect": "bytes", "bytes": normalized}
 
 
-def start_daemon_server(path, refusal=None):
+def start_daemon_server(path, refusal=None, defaults=None, revisions=None, head=None):
     """A nitropied stand-in for a non-supervised launch that performs a live action.
 
     The frontend opens the persistent Bluetooth subscribe at startup, so the stand-in speaks the
     real protocol: it answers subscribe with an unavailable canonical snapshot and keeps that
-    connection open, then records the one live-action request for the golden and returns the
-    fixture's reply. The UI test driver never talks to it; only the frontend client does.
+    connection open, answers device-settings reads from the scenario fixture, then records the one
+    live-action request for the golden and returns the fixture's reply. The UI test driver never
+    talks to it; only the frontend client does.
     """
     captured = {}
     ready = threading.Event()
@@ -1795,7 +1796,8 @@ def start_daemon_server(path, refusal=None):
         header = recv_exact(connection, 4)
         body = recv_exact(connection, int.from_bytes(header, "big"))
         request = json.loads(body)
-        if request.get("action") == "subscribe":
+        action = request.get("action")
+        if action == "subscribe":
             send_response(connection, {
                 "schema": "nitropie.rpc-response",
                 "version": 1,
@@ -1808,6 +1810,33 @@ def start_daemon_server(path, refusal=None):
             })
             with subscriber_lock:
                 subscribers.append(connection)
+            return
+        if action is not None and action.startswith("device-settings-"):
+            scope = (request.get("payload") or {}).get("scope", "defaults")
+            if action == "device-settings-scope":
+                result = {"scope": scope, "settings": defaults or []}
+            elif action == "device-settings-revisions":
+                result = {"scope": scope, "revisions": revisions or []}
+            elif head is None:
+                send_response(connection, {
+                    "schema": "nitropie.rpc-response",
+                    "version": 1,
+                    "requestId": request["requestId"],
+                    "status": "refused",
+                    "error": f"the {scope} scope has no head",
+                })
+                connection.close()
+                return
+            else:
+                result = {"scope": scope, "revision": head}
+            send_response(connection, {
+                "schema": "nitropie.rpc-response",
+                "version": 1,
+                "requestId": request["requestId"],
+                "status": "ok",
+                "result": result,
+            })
+            connection.close()
             return
         captured["body"] = body
         response = {
@@ -5073,8 +5102,10 @@ def main():
                     daemon_request = expectations.get("daemonRequest")
                     if daemon_request is not None:
                         if (not isinstance(daemon_request, dict) or "golden" not in daemon_request
-                                or set(daemon_request) - {"golden", "refusal", "defaults"}):
-                            fail(f"{name}: daemonRequest needs golden and only accepts refusal and defaults")
+                                or set(daemon_request) -
+                                {"golden", "refusal", "defaults", "revisions", "head"}):
+                            fail(f"{name}: daemonRequest needs golden and only accepts refusal, "
+                                 "defaults, revisions and head")
                         socket_path = os.path.join(
                             tempfile.gettempdir(),
                             f"esde-daemon-{os.getpid()}-{index}.sock")
@@ -5082,19 +5113,13 @@ def main():
                             os.unlink(socket_path)
                         except FileNotFoundError:
                             pass
-                        daemon_server = start_daemon_server(socket_path, daemon_request.get("refusal"))
+                        daemon_server = start_daemon_server(
+                            socket_path,
+                            daemon_request.get("refusal"),
+                            daemon_request.get("defaults"),
+                            daemon_request.get("revisions"),
+                            daemon_request.get("head"))
                         env["NITROPIE_DAEMON_SOCKET"] = socket_path
-                        if "defaults" in daemon_request:
-                            database = os.path.join(run_dir, "device.db")
-                            with sqlite3.connect(database) as connection:
-                                connection.execute(
-                                    "CREATE TABLE global_settings (scope TEXT, key TEXT, "
-                                    "value_type TEXT, value_text TEXT, enforced INTEGER)")
-                                connection.executemany(
-                                    "INSERT INTO global_settings VALUES ('defaults', ?, ?, ?, ?)",
-                                    [(row["name"], row["type"], row["value"], row["enforced"])
-                                     for row in daemon_request["defaults"]])
-                            env["NITROPIE_DEVICE_DB"] = database
                     for script_name in script_names:
                         script = os.path.join(args.scenarios, script_name)
                         if not os.path.isfile(script):

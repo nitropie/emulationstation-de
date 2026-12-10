@@ -243,16 +243,31 @@ GuiSettingScopeDialog::GuiSettingScopeDialog(std::string key,
     const std::string currentText {ProfileSettings::formatValueText(current)};
     mFactoryValue = ProfileSettings::formatValueText(compiled);
     mType = type;
+    const auto* store {ProfileMode::settingsStore()};
+    const bool canManageDefaults {ProfileRbac::canManageGlobalPrivileged(ProfileRbac::current())};
     std::optional<DeviceSettings::Setting> committed;
     std::string error;
-    const bool haveDefaults {readDefault(mKey, committed, error)};
-    const bool admin {ProfileRbac::canManageGlobalPrivileged(ProfileRbac::current()) &&
-                      haveDefaults};
-    mDeviceInitial = committed ? committed->value : mFactoryValue;
-    mEnforced = committed && committed->enforced;
+    bool haveDefaults {false};
+    if (canManageDefaults)
+        haveDefaults = readDefault(mKey, committed, error);
+    const bool admin {canManageDefaults && haveDefaults};
+    if (canManageDefaults) {
+        mDeviceInitial = committed ? committed->value : mFactoryValue;
+        mEnforced = committed && committed->enforced;
+    }
+    else {
+        ProfileSettings::DeviceDefault deviceDefault;
+        if (store != nullptr && store->deviceDefault(mKey, deviceDefault)) {
+            mDeviceInitial = ProfileSettings::formatValueText(deviceDefault.value);
+            mEnforced = deviceDefault.enforced;
+        }
+        else {
+            mDeviceInitial = mFactoryValue;
+            mEnforced = false;
+        }
+    }
     std::string defaultText {mDeviceInitial};
-    const auto* store {ProfileMode::settingsStore()};
-    if (!haveDefaults) {
+    if (canManageDefaults && !haveDefaults) {
         Settings::Value seeded;
         if (store != nullptr && store->seedValue(mKey, seeded))
             defaultText = ProfileSettings::formatValueText(seeded);

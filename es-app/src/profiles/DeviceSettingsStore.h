@@ -3,11 +3,6 @@
 //  ES-DE Frontend
 //  DeviceSettingsStore.h
 //
-//  Read-only view of R/device.db for the DEVICE SETTINGS screens. The supervisor
-//  is the only writer; every mutation and rollback is a supervisor action. The
-//  path is captured at startup and NITROPIE_DEVICE_DB is removed from the
-//  environment before any emulator child can inherit it.
-//
 
 #ifndef ES_APP_PROFILES_DEVICE_SETTINGS_STORE_H
 #define ES_APP_PROFILES_DEVICE_SETTINGS_STORE_H
@@ -34,10 +29,8 @@ namespace DeviceSettings
         std::string createdAt;
     };
 
-    // Captures NITROPIE_DEVICE_DB once and removes it from the environment.
     void initialize();
     bool active();
-    const std::string& path();
 
     // Read-only scope rows, ordered by key. False with a reason on any error.
     bool readScope(const std::string& scope, std::vector<Setting>& settings, std::string& error);

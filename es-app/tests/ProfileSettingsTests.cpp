@@ -920,6 +920,43 @@ TEST_CASE(settingsAdminPolicyPreservesTheHiddenProfileOverride)
     }
 }
 
+TEST_CASE(settingsDeviceDefaultUsesAdminPolicyThenSeed)
+{
+    resetSettings();
+    DatabaseFixture fixture {"device-default"};
+    ProfileSettings::Bundle bundle;
+    bundle.seed = {{"ThemeFontSize", "string", "medium"}};
+    std::string error;
+    {
+        ProfileSettings::Store store {*fixture.database, *fixture.revisions};
+        EXPECT(store.initialize(bundle, error));
+        ProfileSettings::DeviceDefault value;
+        EXPECT(store.deviceDefault("ThemeFontSize", value));
+        EXPECT(!value.enforced);
+        EXPECT(ProfileSettings::formatValueText(value.value) == "medium");
+    }
+    {
+        resetSettings();
+        ProfileSettings::Bundle enforced {bundle};
+        enforced.adminPolicy = {{"ThemeFontSize", "string", "large"}};
+        ProfileSettings::Store store {*fixture.database, *fixture.revisions};
+        EXPECT(store.initialize(enforced, error));
+        ProfileSettings::DeviceDefault value;
+        EXPECT(store.deviceDefault("ThemeFontSize", value));
+        EXPECT(value.enforced);
+        EXPECT(ProfileSettings::formatValueText(value.value) == "large");
+    }
+    {
+        resetSettings();
+        ProfileSettings::Bundle policy {bundle};
+        policy.policy = {{"ThemeFontSize", "string", "small"}};
+        ProfileSettings::Store store {*fixture.database, *fixture.revisions};
+        EXPECT(store.initialize(policy, error));
+        ProfileSettings::DeviceDefault value;
+        EXPECT(!store.deviceDefault("ThemeFontSize", value));
+    }
+}
+
 TEST_CASE(accountSwitchRestoresTheCommittedValueOnRefusal)
 {
     // Accepted: show the requested state.

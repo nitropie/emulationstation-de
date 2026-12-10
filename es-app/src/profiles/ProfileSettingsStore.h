@@ -30,6 +30,11 @@ namespace ProfileSettings
         std::string value;
     };
 
+    struct DeviceDefault {
+        bool enforced {false};
+        Settings::Value value;
+    };
+
     // Canonical non-default payload. The runtime store and the migration converter call
     // this one function; no serializer is duplicated.
     std::string buildCanonicalPayload(const Settings& settings,
@@ -82,6 +87,7 @@ namespace ProfileSettings
         void inheritKey(const std::string& key);
         // The factory preset of the current bundle, used by RESET TO FACTORY DEFAULT.
         bool seedValue(const std::string& key, Settings::Value& value) const;
+        bool deviceDefault(const std::string& key, DeviceDefault& value) const;
         // Re-reads the authorization bundle and re-applies changed live defaults to every
         // inherited key. Explicit overrides and pending (not-yet-seeded) values are untouched.
         // `changed` receives the keys whose effective value moved.

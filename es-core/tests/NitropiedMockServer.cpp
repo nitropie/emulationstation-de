@@ -205,20 +205,25 @@ std::string NitropiedMockServer::subscribeReply(const std::string& requestId) co
     return replyEnvelope(requestId, result);
 }
 
-std::string NitropiedMockServer::commandReply(const std::string& requestId) const
+std::string NitropiedMockServer::commandReply(const std::string& requestId,
+                                              const std::string& action) const
 {
     std::string error;
+    std::string result {"{\"accepted\":true}"};
     bool malformed {false};
     {
         std::lock_guard<std::mutex> lock {mConfigMutex};
         error = mCommandRefusal;
         malformed = mMalformedReply;
+        const auto configured {mActionResults.find(action)};
+        if (configured != mActionResults.end())
+            result = configured->second;
     }
     if (malformed)
         return "{\"schema\":";
     if (!error.empty())
         return refusedEnvelope(requestId, error);
-    return replyEnvelope(requestId, "{\"accepted\":true}");
+    return replyEnvelope(requestId, result);
 }
 
 void NitropiedMockServer::setInitialSnapshot(std::string snapshot)
@@ -243,6 +248,12 @@ void NitropiedMockServer::setCommandRefusal(std::string error)
 {
     std::lock_guard<std::mutex> lock {mConfigMutex};
     mCommandRefusal = std::move(error);
+}
+
+void NitropiedMockServer::setActionResult(std::string action, std::string result)
+{
+    std::lock_guard<std::mutex> lock {mConfigMutex};
+    mActionResults[std::move(action)] = std::move(result);
 }
 
 void NitropiedMockServer::handleConnection(const int fd)
@@ -324,7 +335,7 @@ void NitropiedMockServer::handleConnection(const int fd)
         return;
     }
 
-    const std::string reply {commandReply(id)};
+    const std::string reply {commandReply(id, request.action)};
     {
         std::lock_guard<std::mutex> lock {mMutex};
         mLastCommandReply = reply;

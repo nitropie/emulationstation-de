@@ -786,6 +786,31 @@ namespace ProfileSettings
         return false;
     }
 
+    bool Store::deviceDefault(const std::string& key, DeviceDefault& value) const
+    {
+        value = DeviceDefault {};
+        if (isAdminPolicy(key)) {
+            const auto matches = [&key](const BundleEntry& entry) { return entry.name == key; };
+            const auto entry {
+                std::find_if(mBundle.adminPolicy.begin(), mBundle.adminPolicy.end(), matches)};
+            if (entry == mBundle.adminPolicy.end())
+                return false;
+            Settings::Type bundleType;
+            std::string error;
+            if (!typeFromName(entry->type, bundleType) ||
+                !parseValueText(bundleType, entry->value, value.value, error))
+                return false;
+            value.enforced = true;
+            return true;
+        }
+        if (Settings::getInstance()->isPolicyKey(key))
+            return false;
+        if (!seedValue(key, value.value))
+            return false;
+        value.enforced = false;
+        return true;
+    }
+
     void Store::loadOverrideKeys(const std::string& payload)
     {
         mOverrideKeys.clear();

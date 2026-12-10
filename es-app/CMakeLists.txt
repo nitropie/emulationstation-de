@@ -87,6 +87,7 @@ set(ES_HEADERS
     # Profiles
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/AccountSwitch.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/AvatarManifest.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DaemonRpcClient.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DeviceSettingsStore.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/GuestExit.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/KioskExit.h
@@ -213,6 +214,7 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileStateSqliteStore.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileInfoDraft.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/GuestExit.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DaemonRpcClient.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DeviceSettingsStore.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/KioskExit.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSwitch.cpp
@@ -641,6 +643,7 @@ if(BUILD_TESTS)
                                ${CMAKE_CURRENT_SOURCE_DIR}/../es-core/tests)
     target_compile_definitions(es-app-tests PRIVATE
                                ES_APP_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data"
+                               ES_CORE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../es-core/tests/data"
                                ES_APP_UI_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/ui"
                                ES_APP_RESOURCES_DIR="${CMAKE_SOURCE_DIR}/resources")
     # Same link line as es-app, as linking es-core pulls in the static LunaSVG library. The

@@ -6,77 +6,231 @@
 
 #include "profiles/DeviceSettingsStore.h"
 
-#include "Log.h"
+#include "profiles/DaemonRpcClient.h"
+#include "profiles/DaemonRpcSession.h"
+#include "profiles/ProfileSession.h"
 
-#include <sqlite3.h>
+#include "rapidjson/document.h"
+#include "rapidjson/stringbuffer.h"
+#include "rapidjson/writer.h"
 
-#include <cstdlib>
+#include <cstdint>
+#include <limits>
+#include <random>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace
 {
+    constexpr const char* sRequestSchema {"nitropie.rpc-request"};
+    constexpr const char* sResponseSchema {"nitropie.rpc-response"};
+    constexpr int sVersion {1};
+
     bool sInitialized {false};
     bool sActive {false};
-    std::string sPath;
 
-    constexpr int sBusyTimeoutMs {5000};
-
-    class ReadOnlyDatabase
+    bool isPermanentSource(const std::string& source)
     {
-    public:
-        ReadOnlyDatabase(const std::string& path, std::string& error)
-        {
-            const int status {
-                sqlite3_open_v2(path.c_str(), &mDatabase,
-                                SQLITE_OPEN_READONLY | SQLITE_OPEN_NOFOLLOW, nullptr)};
-            if (status != SQLITE_OK) {
-                error = mDatabase != nullptr ? sqlite3_errmsg(mDatabase) : "open failed";
-                if (mDatabase != nullptr) {
-                    sqlite3_close(mDatabase);
-                    mDatabase = nullptr;
-                }
-                return;
-            }
-            sqlite3_busy_timeout(mDatabase, sBusyTimeoutMs);
-        }
+        return !source.empty() && source != "chooser" && source != "onboarding" &&
+               source != ProfileSession::GUEST_PROFILE_ID;
+    }
 
-        ~ReadOnlyDatabase()
-        {
-            if (mDatabase != nullptr)
-                sqlite3_close(mDatabase);
-        }
-
-        ReadOnlyDatabase(const ReadOnlyDatabase&) = delete;
-        ReadOnlyDatabase& operator=(const ReadOnlyDatabase&) = delete;
-
-        sqlite3* handle() const { return mDatabase; }
-        bool resolved() const { return mDatabase != nullptr; }
-
-    private:
-        sqlite3* mDatabase {nullptr};
-    };
-
-    bool prepare(sqlite3* database, const char* sql, sqlite3_stmt** statement, std::string& error)
+    std::string randomRequestId()
     {
-        if (sqlite3_prepare_v2(database, sql, -1, statement, nullptr) != SQLITE_OK) {
-            error = sqlite3_errmsg(database);
+        std::random_device device;
+        constexpr const char* digits {"0123456789abcdef"};
+        std::string id;
+        id.reserve(32);
+        for (int index {0}; index < 32; ++index)
+            id.push_back(digits[device() % 16]);
+        return id;
+    }
+
+    bool stringMember(const rapidjson::Value& object,
+                      const char* name,
+                      std::string& value,
+                      std::string& error)
+    {
+        const auto member {object.FindMember(name)};
+        if (member == object.MemberEnd()) {
+            error = std::string {"the session daemon reply is missing "} + name;
             return false;
         }
+        if (!member->value.IsString()) {
+            error = std::string {"the session daemon reply has an invalid "} + name;
+            return false;
+        }
+        value = member->value.GetString();
         return true;
     }
 
-    bool readRevisionRow(sqlite3_stmt* statement, DeviceSettings::Revision& revision)
+    bool int64Member(const rapidjson::Value& object,
+                     const char* name,
+                     long long& value,
+                     std::string& error)
     {
-        revision.id = sqlite3_column_int64(statement, 0);
-        const unsigned char* scope = sqlite3_column_text(statement, 1);
-        revision.scope = scope != nullptr ? reinterpret_cast<const char*>(scope) : "";
-        revision.hasParent = sqlite3_column_type(statement, 2) != SQLITE_NULL;
-        revision.parentId = revision.hasParent ? sqlite3_column_int64(statement, 2) : 0;
-        const unsigned char* actor = sqlite3_column_text(statement, 3);
-        revision.actorId = actor != nullptr ? reinterpret_cast<const char*>(actor) : "";
-        const unsigned char* summary = sqlite3_column_text(statement, 4);
-        revision.summary = summary != nullptr ? reinterpret_cast<const char*>(summary) : "";
-        const unsigned char* created = sqlite3_column_text(statement, 5);
-        revision.createdAt = created != nullptr ? reinterpret_cast<const char*>(created) : "";
+        const auto member {object.FindMember(name)};
+        if (member == object.MemberEnd()) {
+            error = std::string {"the session daemon reply is missing "} + name;
+            return false;
+        }
+        if (member->value.IsInt64()) {
+            value = member->value.GetInt64();
+            return true;
+        }
+        if (member->value.IsUint64() &&
+            member->value.GetUint64() <=
+                static_cast<std::uint64_t>(std::numeric_limits<long long>::max())) {
+            value = static_cast<long long>(member->value.GetUint64());
+            return true;
+        }
+        error = std::string {"the session daemon reply has an invalid "} + name;
+        return false;
+    }
+
+    bool boolMember(const rapidjson::Value& object,
+                    const char* name,
+                    bool& value,
+                    std::string& error)
+    {
+        const auto member {object.FindMember(name)};
+        if (member == object.MemberEnd()) {
+            error = std::string {"the session daemon reply is missing "} + name;
+            return false;
+        }
+        if (!member->value.IsBool()) {
+            error = std::string {"the session daemon reply has an invalid "} + name;
+            return false;
+        }
+        value = member->value.GetBool();
+        return true;
+    }
+
+    bool parseRevision(const rapidjson::Value& object,
+                       DeviceSettings::Revision& revision,
+                       std::string& error)
+    {
+        if (!object.IsObject()) {
+            error = "the session daemon reply has an invalid revision";
+            return false;
+        }
+        DeviceSettings::Revision parsed;
+        if (!int64Member(object, "id", parsed.id, error) ||
+            !stringMember(object, "scope", parsed.scope, error))
+            return false;
+        const auto parent {object.FindMember("parentId")};
+        if (parent == object.MemberEnd()) {
+            error = "the session daemon reply is missing parentId";
+            return false;
+        }
+        if (parent->value.IsNull()) {
+            parsed.hasParent = false;
+            parsed.parentId = 0;
+        }
+        else {
+            std::string parentError;
+            if (!int64Member(object, "parentId", parsed.parentId, parentError)) {
+                error = "the session daemon reply has an invalid parentId";
+                return false;
+            }
+            parsed.hasParent = true;
+        }
+        if (!stringMember(object, "actorId", parsed.actorId, error) ||
+            !stringMember(object, "summary", parsed.summary, error) ||
+            !stringMember(object, "createdAt", parsed.createdAt, error))
+            return false;
+        revision = std::move(parsed);
+        return true;
+    }
+
+    bool call(const std::string& action,
+              const std::string& scope,
+              rapidjson::Document& result,
+              std::string& error)
+    {
+        DeviceSettings::initialize();
+        if (!sActive) {
+            error = "the session daemon is not available";
+            return false;
+        }
+        const DaemonRpcSession::Credentials& credentials {DaemonRpcSession::capture()};
+        const std::string requestId {randomRequestId()};
+
+        rapidjson::StringBuffer buffer;
+        rapidjson::Writer<rapidjson::StringBuffer> writer {buffer};
+        writer.StartObject();
+        writer.Key("schema");
+        writer.String(sRequestSchema);
+        writer.Key("version");
+        writer.Int(sVersion);
+        writer.Key("requestId");
+        writer.String(requestId.c_str());
+        writer.Key("action");
+        writer.String(action.c_str());
+        if (!credentials.source.empty()) {
+            writer.Key("sourceProfileId");
+            writer.String(credentials.source.c_str());
+        }
+        if (!credentials.nonce.empty()) {
+            writer.Key("sessionNonce");
+            writer.String(credentials.nonce.c_str());
+        }
+        writer.Key("payload");
+        writer.StartObject();
+        writer.Key("scope");
+        writer.String(scope.c_str(), static_cast<rapidjson::SizeType>(scope.size()));
+        writer.EndObject();
+        writer.EndObject();
+        const std::string body {buffer.GetString(), buffer.GetSize()};
+
+        std::string reply;
+        if (!DaemonRpcClient::send(credentials.socketPath, body, reply, error))
+            return false;
+
+        rapidjson::Document document;
+        document.Parse(reply.c_str(), reply.size());
+        if (document.HasParseError() || !document.IsObject()) {
+            error = "the session daemon returned an unreadable reply";
+            return false;
+        }
+        std::string schema;
+        long long version {0};
+        if (!stringMember(document, "schema", schema, error) ||
+            !int64Member(document, "version", version, error))
+            return false;
+        if (schema != sResponseSchema || version != sVersion) {
+            error = "the session daemon reply has an unexpected schema or version";
+            return false;
+        }
+        std::string actualId;
+        if (!stringMember(document, "requestId", actualId, error))
+            return false;
+        if (actualId != requestId) {
+            error = "the session daemon reply does not match the request";
+            return false;
+        }
+        std::string status;
+        if (!stringMember(document, "status", status, error))
+            return false;
+        if (status == "refused") {
+            std::string message;
+            if (!stringMember(document, "error", message, error))
+                error = "the session daemon refused the request";
+            else
+                error = message;
+            return false;
+        }
+        if (status != "ok") {
+            error = "the session daemon returned status " + status;
+            return false;
+        }
+        const auto resultMember {document.FindMember("result")};
+        if (resultMember == document.MemberEnd() || !resultMember->value.IsObject()) {
+            error = "the session daemon reply has no result object";
+            return false;
+        }
+        result.CopyFrom(resultMember->value, result.GetAllocator());
         return true;
     }
 } // namespace
@@ -88,14 +242,9 @@ namespace DeviceSettings
         if (sInitialized)
             return;
         sInitialized = true;
-
-        const char* path {std::getenv("NITROPIE_DEVICE_DB")};
-        if (path != nullptr && *path != '\0') {
-            sPath = path;
-            sActive = true;
-        }
-        // No emulator child may inherit the device database.
-        unsetenv("NITROPIE_DEVICE_DB");
+        const DaemonRpcSession::Credentials& credentials {DaemonRpcSession::capture()};
+        sActive = !credentials.socketPath.empty() && !credentials.nonce.empty() &&
+                  isPermanentSource(credentials.source);
     }
 
     bool active()
@@ -104,46 +253,40 @@ namespace DeviceSettings
         return sActive;
     }
 
-    const std::string& path()
-    {
-        initialize();
-        return sPath;
-    }
-
     bool readScope(const std::string& scope, std::vector<Setting>& settings, std::string& error)
     {
-        initialize();
         settings.clear();
-        if (!sActive) {
-            error = "the device database is not available";
+        rapidjson::Document result;
+        if (!call("device-settings-scope", scope, result, error))
+            return false;
+        std::string actualScope;
+        if (!stringMember(result, "scope", actualScope, error))
+            return false;
+        if (actualScope != scope) {
+            error = "the session daemon replied with a different scope";
             return false;
         }
-        ReadOnlyDatabase database {sPath, error};
-        if (!database.resolved())
+        const auto rows {result.FindMember("settings")};
+        if (rows == result.MemberEnd() || !rows->value.IsArray()) {
+            error = "the session daemon reply has an invalid settings list";
             return false;
-        sqlite3_stmt* statement {nullptr};
-        if (!prepare(database.handle(),
-                     "SELECT key, value_type, value_text, enforced FROM global_settings "
-                     "WHERE scope = ?1 ORDER BY key",
-                     &statement, error))
-            return false;
-        sqlite3_bind_text(statement, 1, scope.c_str(), -1, SQLITE_TRANSIENT);
-        while (sqlite3_step(statement) == SQLITE_ROW) {
+        }
+        std::vector<Setting> parsed;
+        parsed.reserve(rows->value.Size());
+        for (const rapidjson::Value& row : rows->value.GetArray()) {
+            if (!row.IsObject()) {
+                error = "the session daemon reply has an invalid setting";
+                return false;
+            }
             Setting setting;
-            const unsigned char* name = sqlite3_column_text(statement, 0);
-            const unsigned char* type = sqlite3_column_text(statement, 1);
-            const unsigned char* value = sqlite3_column_text(statement, 2);
-            setting.name = name != nullptr ? reinterpret_cast<const char*>(name) : "";
-            setting.type = type != nullptr ? reinterpret_cast<const char*>(type) : "";
-            setting.value = value != nullptr ? reinterpret_cast<const char*>(value) : "";
-            setting.enforced = sqlite3_column_int(statement, 3) != 0;
-            settings.emplace_back(std::move(setting));
+            if (!stringMember(row, "name", setting.name, error) ||
+                !stringMember(row, "type", setting.type, error) ||
+                !stringMember(row, "value", setting.value, error) ||
+                !boolMember(row, "enforced", setting.enforced, error))
+                return false;
+            parsed.push_back(std::move(setting));
         }
-        const int status {sqlite3_finalize(statement)};
-        if (status != SQLITE_OK) {
-            error = sqlite3_errmsg(database.handle());
-            return false;
-        }
+        settings = std::move(parsed);
         return true;
     }
 
@@ -151,71 +294,57 @@ namespace DeviceSettings
                        std::vector<Revision>& revisions,
                        std::string& error)
     {
-        initialize();
         revisions.clear();
-        if (!sActive) {
-            error = "the device database is not available";
+        rapidjson::Document result;
+        if (!call("device-settings-revisions", scope, result, error))
+            return false;
+        std::string actualScope;
+        if (!stringMember(result, "scope", actualScope, error))
+            return false;
+        if (actualScope != scope) {
+            error = "the session daemon replied with a different scope";
             return false;
         }
-        ReadOnlyDatabase database {sPath, error};
-        if (!database.resolved())
+        const auto rows {result.FindMember("revisions")};
+        if (rows == result.MemberEnd() || !rows->value.IsArray()) {
+            error = "the session daemon reply has an invalid revisions list";
             return false;
-        sqlite3_stmt* statement {nullptr};
-        if (!prepare(database.handle(),
-                     "SELECT id, scope, parent_id, actor_id, summary, created_at "
-                     "FROM revisions WHERE scope = ?1 ORDER BY id DESC",
-                     &statement, error))
-            return false;
-        sqlite3_bind_text(statement, 1, scope.c_str(), -1, SQLITE_TRANSIENT);
-        while (sqlite3_step(statement) == SQLITE_ROW) {
+        }
+        std::vector<Revision> parsed;
+        parsed.reserve(rows->value.Size());
+        for (const rapidjson::Value& row : rows->value.GetArray()) {
             Revision revision;
-            readRevisionRow(statement, revision);
-            revisions.emplace_back(std::move(revision));
+            if (!parseRevision(row, revision, error))
+                return false;
+            parsed.push_back(std::move(revision));
         }
-        const int status {sqlite3_finalize(statement)};
-        if (status != SQLITE_OK) {
-            error = sqlite3_errmsg(database.handle());
-            return false;
-        }
+        revisions = std::move(parsed);
         return true;
     }
 
     bool readHead(const std::string& scope, Revision& revision, std::string& error)
     {
-        initialize();
-        if (!sActive) {
-            error = "the device database is not available";
+        rapidjson::Document result;
+        if (!call("device-settings-head", scope, result, error))
+            return false;
+        std::string actualScope;
+        if (!stringMember(result, "scope", actualScope, error))
+            return false;
+        if (actualScope != scope) {
+            error = "the session daemon replied with a different scope";
             return false;
         }
-        ReadOnlyDatabase database {sPath, error};
-        if (!database.resolved())
-            return false;
-        sqlite3_stmt* statement {nullptr};
-        if (!prepare(database.handle(),
-                     "SELECT r.id, r.scope, r.parent_id, r.actor_id, r.summary, r.created_at "
-                     "FROM scope_heads AS h JOIN revisions AS r ON r.id = h.revision_id "
-                     "WHERE h.scope = ?1",
-                     &statement, error))
-            return false;
-        sqlite3_bind_text(statement, 1, scope.c_str(), -1, SQLITE_TRANSIENT);
-        const int status {sqlite3_step(statement)};
-        if (status != SQLITE_ROW) {
-            error = status == SQLITE_DONE ? "the scope has no head" : sqlite3_errmsg(database.handle());
-            sqlite3_finalize(statement);
+        const auto head {result.FindMember("revision")};
+        if (head == result.MemberEnd() || !head->value.IsObject()) {
+            error = "the session daemon reply has an invalid head revision";
             return false;
         }
-        readRevisionRow(statement, revision);
-        if (sqlite3_finalize(statement) != SQLITE_OK) {
-            error = sqlite3_errmsg(database.handle());
-            return false;
-        }
-        return true;
+        return parseRevision(head->value, revision, error);
     }
 
     void resetForTesting()
     {
         sInitialized = false;
         sActive = false;
-        sPath.clear();
     }
 } // namespace DeviceSettings

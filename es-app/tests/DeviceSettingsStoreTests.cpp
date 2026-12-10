@@ -3,150 +3,217 @@
 //  ES-DE Frontend
 //  DeviceSettingsStoreTests.cpp
 //
-//  The DEVICE SETTINGS screens only read R/device.db. The store captures the
-//  path once, removes NITROPIE_DEVICE_DB from the environment, and reads the
-//  supervisor-written scopes and revisions through a read-only connection.
-//
 
 #include "TestHarness.h"
 
+#include "NitropiedMockServer.h"
+#include "profiles/DaemonRpcSession.h"
 #include "profiles/DeviceSettingsStore.h"
-
-#include <sqlite3.h>
+#include "profiles/ProfileSession.h"
 
 #include <cstdlib>
-#include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
 namespace
 {
-    namespace fs = std::filesystem;
+    constexpr const char* sNonce {"ffffffffffffffffffffffffffffffff"};
+    constexpr const char* sProfileId {"11111111-1111-4111-8111-111111111111"};
 
-    fs::path scratch(const std::string& name)
+    std::string readFixture(const char* name)
     {
-        const fs::path root {fs::temp_directory_path() / ("es-de-device-settings-" + name)};
-        fs::remove_all(root);
-        fs::create_directories(root);
-        return root;
-    }
-
-    void exec(sqlite3* database, const char* sql)
-    {
-        EXPECT(sqlite3_exec(database, sql, nullptr, nullptr, nullptr) == SQLITE_OK);
-    }
-
-    void seed(const fs::path& path)
-    {
-        sqlite3* database {nullptr};
-        EXPECT(sqlite3_open(path.c_str(), &database) == SQLITE_OK);
-        exec(database,
-             "PRAGMA user_version = 3;"
-             "CREATE TABLE global_settings ("
-             " scope TEXT NOT NULL, key TEXT NOT NULL, value_type TEXT NOT NULL,"
-             " value_text TEXT NOT NULL, enforced INTEGER NOT NULL DEFAULT 0,"
-             " PRIMARY KEY (scope, key));"
-             "CREATE TABLE revisions ("
-             " id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL,"
-             " parent_id INTEGER, actor_id TEXT, summary TEXT NOT NULL,"
-             " created_at TEXT NOT NULL, snapshot TEXT NOT NULL);"
-             "CREATE TABLE scope_heads (scope TEXT PRIMARY KEY, revision_id INTEGER NOT NULL);"
-             "INSERT INTO global_settings (scope, key, value_type, value_text) VALUES"
-             " ('global_unprivileged', 'DisplayBrightness', 'int', '50'),"
-             " ('global_privileged', 'EnableGuestProfile', 'bool', 'false');"
-             "INSERT INTO revisions (id, scope, parent_id, actor_id, summary, created_at, snapshot)"
-             " VALUES (1, 'global_unprivileged', NULL, 'system', 'factory defaults',"
-             " '2026-12-01T00:00:00Z', '{}'),"
-             " (2, 'global_unprivileged', 1, 'admin', 'brightness',"
-             " '2026-12-02T00:00:00Z', '{}'),"
-             " (3, 'global_privileged', NULL, 'system', 'factory defaults',"
-             " '2026-12-01T00:00:00Z', '{}');"
-             "INSERT INTO scope_heads VALUES"
-             " ('global_unprivileged', 2), ('global_privileged', 3);");
-        sqlite3_close(database);
+        std::ifstream file {std::string {ES_CORE_TEST_DATA_DIR} + "/" + name};
+        if (!file.is_open())
+            return "";
+        return std::string {std::istreambuf_iterator<char> {file},
+                            std::istreambuf_iterator<char> {}};
     }
 
     class Environment
     {
     public:
-        Environment(const std::string& path)
+        Environment(const std::string& socket, const std::string& source = "profile")
         {
-            if (!path.empty())
-                setenv("NITROPIE_DEVICE_DB", path.c_str(), 1);
+            if (socket.empty())
+                unsetenv("NITROPIE_DAEMON_SOCKET");
             else
-                unsetenv("NITROPIE_DEVICE_DB");
+                setenv("NITROPIE_DAEMON_SOCKET", socket.c_str(), 1);
+            setenv("NITROPIE_SESSION_NONCE", sNonce, 1);
+            unsetenv("NITROPIE_ONBOARDING");
+            unsetenv("NITROPIE_SESSION_MODE");
+            if (source == "chooser")
+                setenv("NITROPIE_SESSION_MODE", "chooser", 1);
+            else if (source == "onboarding")
+                setenv("NITROPIE_ONBOARDING", "1", 1);
+            else if (source == "guest")
+                setenv("NITROPIE_PROFILE_ID", ProfileSession::GUEST_PROFILE_ID, 1);
+            else
+                setenv("NITROPIE_PROFILE_ID", sProfileId, 1);
+            DaemonRpcSession::resetForTesting();
             DeviceSettings::resetForTesting();
         }
 
         ~Environment()
         {
-            unsetenv("NITROPIE_DEVICE_DB");
+            unsetenv("NITROPIE_DAEMON_SOCKET");
+            unsetenv("NITROPIE_SESSION_NONCE");
+            unsetenv("NITROPIE_PROFILE_ID");
+            unsetenv("NITROPIE_ONBOARDING");
+            unsetenv("NITROPIE_SESSION_MODE");
+            DaemonRpcSession::resetForTesting();
             DeviceSettings::resetForTesting();
         }
     };
 } // namespace
 
-TEST_CASE(deviceSettingsStoreReadsScopesAndRemovesTheEnvironment)
+TEST_CASE(deviceSettingsStoreReadsGoldenScope)
 {
-    const fs::path root {scratch("read")};
-    const fs::path database {root / "device.db"};
-    seed(database);
-    Environment environment {database.string()};
-
-    DeviceSettings::initialize();
-    EXPECT(DeviceSettings::active());
-    EXPECT(DeviceSettings::path() == database.string());
-    EXPECT(getenv("NITROPIE_DEVICE_DB") == nullptr);
-
+    NitropiedMockServer server {"device-settings", "{}"};
+    server.setActionResult("device-settings-scope",
+                           readFixture("device-settings-scope.golden.json"));
+    server.start();
+    Environment environment {server.socketPath()};
     std::vector<DeviceSettings::Setting> settings;
     std::string error;
-    EXPECT(DeviceSettings::readScope("global_unprivileged", settings, error));
+    EXPECT(DeviceSettings::active());
+    EXPECT(DeviceSettings::readScope("global_privileged", settings, error));
     EXPECT(error.empty());
-    EXPECT(settings.size() == 1);
-    EXPECT(settings[0].name == "DisplayBrightness");
-    EXPECT(settings[0].type == "int");
-    EXPECT(settings[0].value == "50");
-
-    // A later read observes a supervisor write; nothing is cached between calls.
-    {
-        sqlite3* writer {nullptr};
-        EXPECT(sqlite3_open(database.c_str(), &writer) == SQLITE_OK);
-        exec(writer, "UPDATE global_settings SET value_text = '60' "
-                    "WHERE scope = 'global_unprivileged' AND key = 'DisplayBrightness';");
-        sqlite3_close(writer);
-        std::vector<DeviceSettings::Setting> fresh;
-        EXPECT(DeviceSettings::readScope("global_unprivileged", fresh, error));
-        EXPECT(fresh.size() == 1);
-        EXPECT(fresh[0].value == "60");
-    }
-
-    std::vector<DeviceSettings::Setting> privileged;
-    EXPECT(DeviceSettings::readScope("global_privileged", privileged, error));
-    EXPECT(privileged.size() == 1);
-    EXPECT(privileged[0].name == "EnableGuestProfile");
-    EXPECT(privileged[0].value == "false");
-
-    std::vector<DeviceSettings::Revision> revisions;
-    EXPECT(DeviceSettings::readRevisions("global_unprivileged", revisions, error));
-    EXPECT(revisions.size() == 2);
-    EXPECT(revisions[0].id == 2);
-    EXPECT(revisions[0].summary == "brightness");
-    EXPECT(revisions[1].id == 1);
-
-    DeviceSettings::Revision head;
-    EXPECT(DeviceSettings::readHead("global_unprivileged", head, error));
-    EXPECT(head.id == 2);
-    fs::remove_all(root);
+    EXPECT(settings.size() == 3);
+    EXPECT(settings[0].name == "AllowSelfSignup");
+    EXPECT(settings[0].type == "bool");
+    EXPECT(settings[0].value == "true");
+    EXPECT(!settings[0].enforced);
+    EXPECT(settings[1].name == "EnableGuestProfile");
+    EXPECT(settings[2].name == "GuestRequirePasscode");
 }
 
-TEST_CASE(deviceSettingsStoreIsInactiveWithoutTheDatabase)
+TEST_CASE(deviceSettingsStoreReadsGoldenRevisions)
+{
+    NitropiedMockServer server {"device-settings", "{}"};
+    server.setActionResult("device-settings-revisions",
+                           readFixture("device-settings-revisions.golden.json"));
+    server.start();
+    Environment environment {server.socketPath()};
+    std::vector<DeviceSettings::Revision> revisions;
+    std::string error;
+    EXPECT(DeviceSettings::readRevisions("defaults", revisions, error));
+    EXPECT(error.empty());
+    EXPECT(revisions.size() == 2);
+    EXPECT(revisions[0].id == 4);
+    EXPECT(revisions[0].scope == "defaults");
+    EXPECT(revisions[0].hasParent);
+    EXPECT(revisions[0].parentId == 3);
+    EXPECT(revisions[0].actorId == "11111111-1111-4111-8111-111111111111");
+    EXPECT(revisions[0].summary == "Changed the theme");
+    EXPECT(revisions[0].createdAt == "2026-12-01T01:00:00Z");
+    EXPECT(revisions[1].id == 3);
+    EXPECT(!revisions[1].hasParent);
+    EXPECT(revisions[1].parentId == 0);
+    EXPECT(revisions[1].actorId == "system");
+}
+
+TEST_CASE(deviceSettingsStoreReadsGoldenHead)
+{
+    NitropiedMockServer server {"device-settings", "{}"};
+    server.setActionResult("device-settings-head", readFixture("device-settings-head.golden.json"));
+    server.start();
+    Environment environment {server.socketPath()};
+    DeviceSettings::Revision head;
+    std::string error;
+    EXPECT(DeviceSettings::readHead("defaults", head, error));
+    EXPECT(error.empty());
+    EXPECT(head.id == 4);
+    EXPECT(head.scope == "defaults");
+    EXPECT(head.hasParent);
+    EXPECT(head.parentId == 3);
+    EXPECT(head.actorId == "11111111-1111-4111-8111-111111111111");
+    EXPECT(head.summary == "Changed the theme");
+    EXPECT(head.createdAt == "2026-12-01T01:00:00Z");
+}
+
+TEST_CASE(deviceSettingsStorePropagatesRefusedHead)
+{
+    NitropiedMockServer server {"device-settings", "{}"};
+    server.setCommandRefusal("the defaults scope has no head");
+    server.start();
+    Environment environment {server.socketPath()};
+    DeviceSettings::Revision head;
+    std::string error;
+    EXPECT(!DeviceSettings::readHead("defaults", head, error));
+    EXPECT(error == "the defaults scope has no head");
+}
+
+TEST_CASE(deviceSettingsStoreRejectsMalformedReply)
+{
+    NitropiedMockServer server {"device-settings", "{}"};
+    server.setMalformedReply(true);
+    server.start();
+    Environment environment {server.socketPath()};
+    std::vector<DeviceSettings::Setting> settings;
+    std::string error;
+    EXPECT(!DeviceSettings::readScope("defaults", settings, error));
+    EXPECT(!error.empty());
+}
+
+TEST_CASE(deviceSettingsStoreReadsEnforcedFlag)
+{
+    NitropiedMockServer server {"device-settings", "{}"};
+    server.setActionResult(
+        "device-settings-scope",
+        R"({"scope":"defaults","settings":[{"name":"Theme","type":"string","value":"dark","enforced":true}]})");
+    server.start();
+    Environment environment {server.socketPath()};
+    std::vector<DeviceSettings::Setting> settings;
+    std::string error;
+    EXPECT(DeviceSettings::readScope("defaults", settings, error));
+    EXPECT(settings.size() == 1);
+    EXPECT(settings[0].enforced);
+}
+
+TEST_CASE(deviceSettingsStoreRejectsMissingFields)
+{
+    NitropiedMockServer server {"device-settings", "{}"};
+    server.setActionResult(
+        "device-settings-scope",
+        R"({"scope":"defaults","settings":[{"name":"Theme","type":"string","enforced":false}]})");
+    server.start();
+    Environment environment {server.socketPath()};
+    std::vector<DeviceSettings::Setting> settings;
+    std::string error;
+    EXPECT(!DeviceSettings::readScope("defaults", settings, error));
+    EXPECT(error.find("missing value") != std::string::npos);
+}
+
+TEST_CASE(deviceSettingsStoreRejectsWrongFieldTypes)
+{
+    NitropiedMockServer server {"device-settings", "{}"};
+    server.setActionResult(
+        "device-settings-scope",
+        R"({"scope":"defaults","settings":[{"name":"Theme","type":"string","value":"dark","enforced":"yes"}]})");
+    server.start();
+    Environment environment {server.socketPath()};
+    std::vector<DeviceSettings::Setting> settings;
+    std::string error;
+    EXPECT(!DeviceSettings::readScope("defaults", settings, error));
+    EXPECT(error.find("invalid enforced") != std::string::npos);
+}
+
+TEST_CASE(deviceSettingsStoreIsInactiveWithoutASession)
 {
     Environment environment {""};
     EXPECT(!DeviceSettings::active());
-    EXPECT(DeviceSettings::path().empty());
     std::vector<DeviceSettings::Setting> settings;
     std::string error;
-    EXPECT(!DeviceSettings::readScope("global_unprivileged", settings, error));
-    EXPECT(!error.empty());
+    EXPECT(!DeviceSettings::readScope("defaults", settings, error));
+    EXPECT(error == "the session daemon is not available");
+}
+
+TEST_CASE(deviceSettingsStoreIsInactiveForNonPermanentSources)
+{
+    for (const char* source : {"chooser", "onboarding", "guest"}) {
+        Environment environment {"/tmp/device-settings-unused.sock", source};
+        EXPECT(!DeviceSettings::active());
+    }
 }

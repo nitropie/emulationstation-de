@@ -7,6 +7,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
+#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -43,6 +44,7 @@ public:
     void setSubscribeError(std::string error);
     void setMalformedReply(bool malformed);
     void setCommandRefusal(std::string error);
+    void setActionResult(std::string action, std::string result);
 
     bool pushSnapshot(const std::string& snapshot);
     bool pushEvent(const std::string& eventDocument);
@@ -66,7 +68,7 @@ private:
     void handleConnection(const int fd);
     bool writeFrame(const int fd, const std::string& body);
     std::string subscribeReply(const std::string& requestId) const;
-    std::string commandReply(const std::string& requestId) const;
+    std::string commandReply(const std::string& requestId, const std::string& action) const;
     void acceptLoop();
 
     std::string mTopic;
@@ -90,6 +92,7 @@ private:
     std::string mInitialSnapshot;
     std::string mSubscribeError;
     std::string mCommandRefusal;
+    std::map<std::string, std::string> mActionResults;
     bool mMalformedReply {false};
 };
 

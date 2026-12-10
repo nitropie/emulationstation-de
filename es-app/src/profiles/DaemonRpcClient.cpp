@@ -9,8 +9,56 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
+
+namespace
+{
+    constexpr auto sTransportBudget {std::chrono::seconds {1}};
+    constexpr const char* sTimeoutError {"the session daemon did not answer within 1 second"};
+
+    bool budget_ok(const std::chrono::steady_clock::time_point deadline, std::string& error)
+    {
+        if (std::chrono::steady_clock::now() >= deadline) {
+            error = sTimeoutError;
+            return false;
+        }
+        return true;
+    }
+
+    bool wait_ready(const int fd,
+                    const short events,
+                    const std::chrono::steady_clock::time_point deadline,
+                    std::string& error)
+    {
+        for (;;) {
+            if (!budget_ok(deadline, error))
+                return false;
+            const auto remaining {std::chrono::duration_cast<std::chrono::milliseconds>(
+                deadline - std::chrono::steady_clock::now())};
+            if (remaining.count() <= 0) {
+                error = sTimeoutError;
+                return false;
+            }
+            pollfd descriptor {fd, events, 0};
+            const int timeout {static_cast<int>(
+                remaining.count() > 2147483647LL ? 2147483647LL : remaining.count())};
+            const int ready {::poll(&descriptor, 1, timeout)};
+            if (ready < 0) {
+                if (errno == EINTR)
+                    continue;
+                error = "cannot wait for the session daemon";
+                return false;
+            }
+            if (ready == 0) {
+                error = sTimeoutError;
+                return false;
+            }
+            return true;
+        }
+    }
+} // namespace
 
 namespace DaemonRpcClient
 {
@@ -23,6 +71,7 @@ namespace DaemonRpcClient
             error = "the session daemon socket is not set";
             return false;
         }
+        const auto deadline {std::chrono::steady_clock::now() + sTransportBudget};
         sockaddr_un address {};
         address.sun_family = AF_UNIX;
 #if defined(__APPLE__)
@@ -43,21 +92,25 @@ namespace DaemonRpcClient
             int fd;
             ~CloseFd() { ::close(fd); }
         } guard {fd};
-        ::fcntl(fd, F_SETFD, FD_CLOEXEC);
+        if (::fcntl(fd, F_SETFD, FD_CLOEXEC) < 0) {
+            error = "cannot prepare the session client socket";
+            return false;
+        }
 
         const int flags {::fcntl(fd, F_GETFL, 0)};
-        ::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
-        int status {::connect(fd, reinterpret_cast<const sockaddr*>(&address), sizeof(address))};
-        if (status != 0 && errno != EINPROGRESS) {
+        if (flags < 0 || ::fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) {
+            error = "cannot prepare the session client socket";
+            return false;
+        }
+        const int status {
+            ::connect(fd, reinterpret_cast<const sockaddr*>(&address), sizeof(address))};
+        if (status != 0 && errno != EINPROGRESS && errno != EINTR) {
             error = "cannot connect to the session daemon";
             return false;
         }
         if (status != 0) {
-            pollfd descriptor {fd, POLLOUT, 0};
-            if (::poll(&descriptor, 1, 3000) <= 0) {
-                error = "the session daemon did not answer within 3 seconds";
+            if (!wait_ready(fd, POLLOUT, deadline, error))
                 return false;
-            }
             int socketError {0};
             socklen_t length {sizeof(socketError)};
             if (::getsockopt(fd, SOL_SOCKET, SO_ERROR, &socketError, &length) != 0 ||
@@ -66,10 +119,8 @@ namespace DaemonRpcClient
                 return false;
             }
         }
-        ::fcntl(fd, F_SETFL, flags);
-        const timeval timeout {3, 0};
-        ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
-        ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
+        if (!budget_ok(deadline, error))
+            return false;
 
         const std::uint32_t length {static_cast<std::uint32_t>(body.size())};
         std::string frame;
@@ -80,38 +131,52 @@ namespace DaemonRpcClient
 
         std::size_t sent {0};
         while (sent < frame.size()) {
+            if (!budget_ok(deadline, error))
+                return false;
             const ssize_t written {
                 ::send(fd, frame.data() + sent, frame.size() - sent, MSG_NOSIGNAL)};
-            if (written < 0) {
-                if (errno == EINTR)
-                    continue;
-                error = (errno == EAGAIN || errno == EWOULDBLOCK) ?
-                            "the session daemon did not answer within 3 seconds" :
-                            "cannot send the session request";
-                return false;
+            if (written > 0) {
+                sent += static_cast<std::size_t>(written);
+                continue;
             }
-            sent += static_cast<std::size_t>(written);
+            if (written < 0 && errno == EINTR)
+                continue;
+            if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                if (!wait_ready(fd, POLLOUT, deadline, error))
+                    return false;
+                continue;
+            }
+            error = "cannot send the session request";
+            return false;
         }
+        if (!budget_ok(deadline, error))
+            return false;
 
         const auto receive = [&](char* into, const std::size_t count) {
             std::size_t got {0};
             while (got < count) {
+                if (!budget_ok(deadline, error))
+                    return false;
                 const ssize_t read {::recv(fd, into + got, count - got, 0)};
+                if (read > 0) {
+                    got += static_cast<std::size_t>(read);
+                    continue;
+                }
                 if (read == 0) {
                     error = "the session daemon closed the connection";
                     return false;
                 }
-                if (read < 0) {
-                    if (errno == EINTR)
-                        continue;
-                    error = (errno == EAGAIN || errno == EWOULDBLOCK) ?
-                                "the session daemon did not answer within 3 seconds" :
-                                "cannot read the session reply";
-                    return false;
+                if (errno == EINTR)
+                    continue;
+                if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                    if (!wait_ready(fd, POLLIN, deadline, error))
+                        return false;
+                    continue;
                 }
-                got += static_cast<std::size_t>(read);
+                error = "cannot read the session reply";
+                return false;
             }
-            return true;
+            return budget_ok(deadline, error);
         };
 
         unsigned char header[4] {};

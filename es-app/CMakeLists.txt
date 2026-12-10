@@ -623,6 +623,7 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/GuestExitTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/KioskExitTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/DeviceSettingsStoreTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/DaemonRpcClientTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileRbacTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSwitchUiTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/WifiActionGuardTests.cpp

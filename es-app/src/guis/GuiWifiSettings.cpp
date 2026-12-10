@@ -36,18 +36,11 @@ GuiWifiSettings::GuiWifiSettings()
 {
     WifiManager& manager {WifiManager::getInstance()};
 
-    // An error that predates the screen belongs to an earlier attempt. Seeding the mirror keeps
-    // update() from showing it again when the screen is opened.
     const std::shared_ptr<const WifiSnapshot> snapshot {manager.getSnapshot()};
     if (snapshot != nullptr) {
         mLastError = snapshot->lastError;
         mErrorSequence = snapshot->errorSequence;
     }
-
-    // The daemon scans when it discovers the interface and when the radio is powered on, and the
-    // SCAN FOR NETWORKS row scans on demand. Starting a scan here raced the subscribe reply: when
-    // the worker had already published its first snapshot the screen emitted an unrequested
-    // wifi-start-scan, so the first request depended on thread timing.
 
     rebuild();
 }
@@ -264,12 +257,7 @@ void GuiWifiSettings::openNetworkActions(const std::string& ssid)
     const WifiNetwork selected {*network};
     const WifiActionGuard::Actions actions {WifiActionGuard::resolve(*snapshot, selected)};
 
-    // CONNECT joins a network that already has credentials, and asks for a password for an
-    // unsaved personal one. The submenu is removed before the prompt is pushed so the prompt is
-    // never deleted with it.
     addAction(_("CONNECT"), actions.connect, [this, settings, selected] {
-        // The action runs before the submenu is deleted: the handler closure keeps its
-        // captures in the row, so they must not be read after the row is gone.
         if (selected.security == WifiSecurity::personal && !selected.saved)
             openPasswordPrompt(selected.ssid);
         else

@@ -628,9 +628,6 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/SessionActionTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/BluetoothCredentialTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/WifiCredentialTests.cpp
-                   # The Bluetooth and Wi-Fi manager tests use the same mock daemon, so the
-                   # credential cases drive the production managers against the production
-                   # protocol too.
                    ${CMAKE_CURRENT_SOURCE_DIR}/../es-core/tests/BluetoothMockServer.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/../es-core/tests/WifiMockServer.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileChooserModelTests.cpp

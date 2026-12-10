@@ -1,12 +1,4 @@
 //  SPDX-License-Identifier: MIT
-//
-//  ES-DE Frontend
-//  WifiActionGuardTests.cpp
-//
-//  Test cases for the per-network action screen rules: a pending operation anywhere in the list
-//  disables the actions that would race it for every network, while DISCONNECT keeps its
-//  per-network guard.
-//
 
 #include "TestHarness.h"
 
@@ -30,7 +22,7 @@ namespace
         value.pending = pending;
         return value;
     }
-} // namespace
+}
 
 TEST_CASE(wifiActionGuardAnyPendingNetworkDisablesTheRacingActions)
 {
@@ -43,7 +35,6 @@ TEST_CASE(wifiActionGuardAnyPendingNetworkDisablesTheRacingActions)
         network("Office", WifiSecurity::personal, true, true, true),
     };
 
-    // The idle open network would otherwise offer CONNECT; the global busy state disables it.
     const WifiActionGuard::Actions home {
         WifiActionGuard::resolve(snapshot, snapshot.networks[1])};
     EXPECT(!home.connect);
@@ -51,8 +42,6 @@ TEST_CASE(wifiActionGuardAnyPendingNetworkDisablesTheRacingActions)
     EXPECT(!home.disconnect);
     EXPECT(!home.forget);
 
-    // Every action that changes the saved networks is off for an idle network too, but the
-    // per-network DISCONNECT is not about the saved state and stays available.
     const WifiActionGuard::Actions office {
         WifiActionGuard::resolve(snapshot, snapshot.networks[2])};
     EXPECT(!office.connect);
@@ -60,8 +49,6 @@ TEST_CASE(wifiActionGuardAnyPendingNetworkDisablesTheRacingActions)
     EXPECT(office.disconnect);
     EXPECT(!office.forget);
 
-    // DISCONNECT is the one exception: it is only about the selected network, so a connected
-    // network keeps offering it while another one connects.
     snapshot.networks[1].connected = true;
     const WifiActionGuard::Actions connectedHome {
         WifiActionGuard::resolve(snapshot, snapshot.networks[1])};
@@ -123,6 +110,5 @@ TEST_CASE(wifiActionGuardOwnPendingNetworkKeepsOnlyDisconnectAvailable)
     EXPECT(!actions.connect);
     EXPECT(!actions.enterPassword);
     EXPECT(!actions.forget);
-    // A network that is being forgotten is not connected, so even its own DISCONNECT is off.
     EXPECT(!actions.disconnect);
 }

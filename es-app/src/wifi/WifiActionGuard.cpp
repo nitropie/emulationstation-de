@@ -1,8 +1,4 @@
 //  SPDX-License-Identifier: MIT
-//
-//  ES-DE Frontend
-//  WifiActionGuard.cpp
-//
 
 #include "wifi/WifiActionGuard.h"
 
@@ -28,4 +24,4 @@ namespace WifiActionGuard
         actions.forget = !anyBusy && (network.saved || network.connected);
         return actions;
     }
-} // namespace WifiActionGuard
+}

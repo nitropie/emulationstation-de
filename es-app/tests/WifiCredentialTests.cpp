@@ -1,13 +1,4 @@
 //  SPDX-License-Identifier: MIT
-//
-//  ES-DE Frontend
-//  WifiCredentialTests.cpp
-//
-//  The Wi-Fi thin client is initialized lazily, long after FileData::launchGame() has called
-//  SessionAction::scrubForEmulators() for an emulator. The shared DaemonRpcSession cache must
-//  still carry the socket, nonce and source, so the manager connects and sends commands after the
-//  environment variables are gone.
-//
 
 #include "TestHarness.h"
 
@@ -53,7 +44,7 @@ namespace
         }
         return false;
     }
-} // namespace
+}
 
 TEST_CASE(wifiManagerConnectsAfterSessionActionScrubbedTheCredentials)
 {
@@ -68,8 +59,6 @@ TEST_CASE(wifiManagerConnectsAfterSessionActionScrubbedTheCredentials)
     unsetenv("NITROPIE_PROFILE_ID");
     SessionAction::resetForTesting();
 
-    // FileData::launchGame() runs this before every emulator. The manager is initialized only
-    // when the Wi-Fi screen is opened afterwards, which may be after the game has exited.
     SessionAction::scrubForEmulators();
     EXPECT(std::getenv("NITROPIE_DAEMON_SOCKET") == nullptr);
     EXPECT(std::getenv("NITROPIE_SESSION_NONCE") == nullptr);
@@ -104,8 +93,6 @@ TEST_CASE(wifiManagerConnectsAfterSessionActionScrubbedTheCredentials)
 
 TEST_CASE(wifiManagerWithoutABackendIgnoresTheScrubbedSession)
 {
-    // A build without a Wi-Fi backend has nothing to connect; the null manager stays available
-    // to the UI as unavailable and every action is a no-op.
     EXPECT(!WifiManager::hasBackend());
     SessionAction::scrubForEmulators();
     WifiManager& manager {WifiManager::getInstance()};
@@ -114,4 +101,4 @@ TEST_CASE(wifiManagerWithoutABackendIgnoresTheScrubbedSession)
     SessionAction::resetForTesting();
 }
 
-#endif // WIFI_MANAGER_NITROPIED
+#endif

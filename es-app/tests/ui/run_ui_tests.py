@@ -1943,7 +1943,6 @@ class WifiMockDaemon:
         self.pending = {}
         self.sequence = 0
 
-    # ------------------------------------------------------------------ protocol
 
     def start(self):
         self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -2006,8 +2005,6 @@ class WifiMockDaemon:
             request = json.loads(body)
             action = request.get("action")
             if action == "subscribe":
-                # The same daemon socket serves Bluetooth; answer that topic with an unavailable
-                # canonical snapshot so the Bluetooth thin client settles instead of retrying.
                 topics = (request.get("payload") or {}).get("topics") or []
                 with self.lock:
                     wifi_snapshot = self._snapshot_locked()
@@ -2038,9 +2035,6 @@ class WifiMockDaemon:
                             "error": "the mock daemon serves the wifi and bluetooth topics",
                         })
                         return
-                    # The reply has to be the first frame on the connection. A publish from a
-                    # command thread that started at the same time must not overtake it, so the
-                    # reply is written under the same lock the publishers take.
                     self._send(connection, {
                         "schema": "nitropie.rpc-response",
                         "version": 1,
@@ -2050,8 +2044,6 @@ class WifiMockDaemon:
                     })
                     if "wifi" in topics:
                         self.subscribers.append(connection)
-                # The subscription lives on this connection; it is closed by stop() or when a
-                # publish finds it broken, not by the request handler.
                 keep_open = True
                 return
             self._record(request)
@@ -2077,7 +2069,6 @@ class WifiMockDaemon:
                 except OSError:
                     pass
 
-    # ------------------------------------------------------------------ state
 
     @staticmethod
     def _valid_passphrase(passphrase):
@@ -2150,7 +2141,6 @@ class WifiMockDaemon:
         return rows
 
     def _snapshot_locked(self):
-        # A published snapshot always carries a sequence the client has not seen yet.
         self.sequence += 1
         return {
             "available": True,
@@ -2219,7 +2209,6 @@ class WifiMockDaemon:
             "powered": payload.get("powered"),
         })
 
-    # ------------------------------------------------------------------ commands
 
     def _apply(self, request):
         action = request.get("action")
@@ -2271,8 +2260,6 @@ class WifiMockDaemon:
                 return
             self.scanning = True
             self._publish_locked()
-        # The scenarios wait at most 300 ms for SCAN FOR NETWORKS to settle after a power-on
-        # scan; a 300 ms completion would tie that budget and leave SCANNING... on screen.
         self._schedule(100, self._finish_scan)
 
     def _finish_scan(self):
@@ -2350,7 +2337,6 @@ class WifiMockDaemon:
                 self.connected_ssid = None
             self._publish_locked()
 
-    # ------------------------------------------------------------------ checks
 
     def state(self):
         with self.lock:
@@ -3414,8 +3400,6 @@ def parse_supervisor_events(path, allow_partial_tail=False):
         lines = handle.readlines()
     for number, line in enumerate(lines, start=1):
         if allow_partial_tail and number == len(lines) and not line.endswith("\n"):
-            # The writer may still be completing this line; it is not an event
-            # the reader can judge yet and the next poll will see the newline.
             continue
         text = line.strip()
         if not text.startswith("{"):
@@ -3429,8 +3413,6 @@ def parse_supervisor_events(path, allow_partial_tail=False):
         if isinstance(event.get("event"), str):
             events.append(event)
             continue
-        # A refusal is a JSON diagnostic without an event name; its effect is the process
-        # exit status, which the scenario asserts, so it is not part of the event order.
         if event.get("status") == "refused":
             continue
         fail(f"the supervisor wrote a JSON line without an event name on stderr "
@@ -4725,7 +4707,6 @@ def run_parallel(args, scenarios):
     """
     ordered = ([name for name in scenarios if name == "chooser-boot"] +
                [name for name in scenarios if name != "chooser-boot"])
-    # chooser-boot already ran once as the baseline; it must not be submitted a second time.
     parallel = parallel_order([name for name in ordered if name != "chooser-boot"])
     results = {}
     failures = []
@@ -4799,17 +4780,9 @@ def main():
     parser.add_argument("--scenario-group", choices=("legacy", "codec"))
     parser.add_argument("--discard-passed-frames", action="store_true")
     parser.add_argument("--timeout", type=int, default=180)
-    # The compiled session supervisor. Supervised scenarios never skip: without it they fail.
-    # ctest owns the command line of the packaged check, so it supplies the path through the
-    # environment instead.
     parser.add_argument("--supervisor", default=os.environ.get("NITROPIE_DAEMON_BIN"))
-    # Bounded parallel execution for independent scenarios. Every Wi-Fi scenario owns a private
-    # nitropied.sock under its run directory, so it does not contend with the others.
     parser.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1))
-    # Opt-in PNG dump. Each scenario gets <capture-dir>/<scenario>/<NAME>.png from the frontend;
-    # the write happens only when this option is given, so ordinary runs are unaffected.
     parser.add_argument("--capture-dir")
-    # Used by run_worker to hand a child the short root its parent will clean up or preserve.
     parser.add_argument("--temp-root", help=argparse.SUPPRESS)
     args = parser.parse_args()
 
@@ -5064,7 +5037,6 @@ def main():
                 wifi_daemon = WifiMockDaemon(socket_path, mock_config).start()
                 env["NITROPIE_DAEMON_SOCKET"] = socket_path
             else:
-                # The null manager is the intended backendless mode: no socket at all.
                 env.pop("NITROPIE_DAEMON_SOCKET", None)
 
             launch_captures = []
@@ -5201,8 +5173,6 @@ def main():
                            for request in wifi_state["requests"]):
                     fail(f"{name}: the frontend never contacted the Wi-Fi daemon")
 
-            # Profile mode never modifies the staged settings file: the profile database owns the
-            # settings. This is the harness proof for the "neither created nor modified" rule.
             if profile is not None or switch is not None:
                 staged_settings = os.path.join(fixture_root, "settings", "es_settings.xml")
                 live_settings = os.path.join(appdata, "settings", "es_settings.xml")

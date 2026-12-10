@@ -1,13 +1,4 @@
 //  SPDX-License-Identifier: MIT
-//
-//  ES-DE Frontend
-//  WifiManagerNitropied.cpp
-//
-//  Thin-client Wi-Fi implementation. One background thread owns a persistent subscribe(["wifi"])
-//  connection to nitropied.sock and publishes every snapshot it receives. The UI thread only reads
-//  the published snapshot and posts commands into a queue that an eventfd wakes up; it never
-//  touches the socket.
-//
 
 #include "wifi/WifiManager.h"
 
@@ -54,7 +45,6 @@ namespace
     constexpr int sVersion {1};
     constexpr const char* sWifiTopic {"wifi"};
     constexpr const char* sSubscribeAction {"subscribe"};
-    // Requests and replies are small; the daemon caps a frame at 1 MiB.
     constexpr std::uint32_t sMaxFrameBytes {1024U * 1024U};
     constexpr int sConnectTimeoutMs {1000};
     constexpr int sHandshakeTimeoutMs {3000};
@@ -65,8 +55,6 @@ namespace
 
     enum class FrameResult { frame, idle, closed };
 
-    //------------------------------------------------------------------------------------------
-    // Wire helpers.
 
     bool sendAll(const int fd, const std::string& frame, const int timeoutMs, std::string& error)
     {
@@ -142,8 +130,6 @@ namespace
             const auto remaining {std::chrono::duration_cast<std::chrono::milliseconds>(
                                       deadline - std::chrono::steady_clock::now())
                                       .count()};
-            // A zero timeout still gets one non-blocking poll: the caller saw POLLIN and the
-            // frame may be complete in the kernel buffer.
             pollfd descriptor {fd, POLLIN, 0};
             const int ready {
                 ::poll(&descriptor, 1, remaining < 0 ? 0 : static_cast<int>(remaining))};
@@ -177,8 +163,6 @@ namespace
         }
     }
 
-    // Sends the four-byte big-endian length followed by the body. The body is sent from the
-    // caller's buffer, so no extra copy of a passphrase is made here.
     bool sendFrame(const int fd, const std::string& body, const int timeoutMs, std::string& error)
     {
         const std::uint32_t length {static_cast<std::uint32_t>(body.size())};
@@ -257,8 +241,6 @@ namespace
         return id;
     }
 
-    //------------------------------------------------------------------------------------------
-    // Snapshot parsing.
 
     bool getString(const rapidjson::Value& object,
                    const char* name,
@@ -481,8 +463,6 @@ namespace
         return true;
     }
 
-    //------------------------------------------------------------------------------------------
-    // Request building.
 
     class RequestBuilder
     {
@@ -562,7 +542,6 @@ namespace
             return std::string {mBuffer.GetString(), mBuffer.GetSize()};
         }
 
-        // The writer's backing buffer holds a copy of the passphrase for a password request.
         void wipe()
         {
             WifiSecret::wipe(const_cast<char*>(mBuffer.GetString()), mBuffer.GetSize());
@@ -580,10 +559,8 @@ namespace
         rapidjson::StringBuffer mBuffer;
         rapidjson::Writer<rapidjson::StringBuffer> mWriter {mBuffer};
     };
-} // namespace
+}
 
-//----------------------------------------------------------------------------------------------
-// The manager.
 
 class NitropiedWifiManager : public WifiManager
 {
@@ -650,7 +627,6 @@ private:
         forget
     };
 
-    // Move-only: the passphrase buffer wipes what it owns as soon as this command is destroyed.
     struct Command {
         Type type;
         std::string ssid;
@@ -687,8 +663,6 @@ private:
         wake();
     }
 
-    //------------------------------------------------------------------------------------------
-    // Publication.
 
     void publish(WifiSnapshot snapshot)
     {
@@ -724,17 +698,11 @@ private:
         mPublishedConnected = snapshot.connected;
         mPublishedActiveSsid = snapshot.activeSsid;
         mLastPublishedError = snapshot.lastError;
-        // The system status icon belongs to the same connection state the snapshot reports, so it
-        // must not wait for its own poll interval when the network changes. The request is
-        // raised before the snapshot becomes visible, so a reader that sees the transition also
-        // sees the request.
         if (connectedTransition || ssidChange)
             SystemStatus::getInstance().setPollImmediately(true);
         publish(std::move(snapshot));
     }
 
-    //------------------------------------------------------------------------------------------
-    // Worker.
 
     void run()
     {
@@ -938,8 +906,6 @@ private:
                 builder.ssidAndPassphrase(command.ssid, command.passphrase);
                 break;
         }
-        // The serialized request carries a copy of the passphrase next to the command buffer;
-        // both are wiped after the attempt, on every path.
         std::string body {builder.finish()};
         builder.wipe();
         const bool sent {sendFrame(fd, body, sConnectTimeoutMs, error)};
@@ -1038,7 +1004,6 @@ private:
     std::shared_ptr<const WifiSnapshot> mSnapshot;
     std::atomic<std::uint64_t> mSequence {0};
 
-    // Only the worker thread touches the publication bookkeeping.
     bool mPublishedAvailable {true};
     bool mPublishedConnected {false};
     std::string mPublishedActiveSsid;
@@ -1056,4 +1021,4 @@ std::unique_ptr<WifiManager> createNitropiedWifiManager()
     return std::make_unique<NitropiedWifiManager>(credentials);
 }
 
-#endif // WIFI_MANAGER_NITROPIED
+#endif

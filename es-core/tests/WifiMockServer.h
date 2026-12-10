@@ -1,13 +1,4 @@
 //  SPDX-License-Identifier: MIT
-//
-//  ES-DE Frontend
-//  WifiMockServer.h
-//
-//  A nitropied.sock server for the Wi-Fi manager tests. It speaks the real line protocol:
-//  length-prefixed nitropie.rpc-request frames, a subscribe reply carrying a snapshot, pushed
-//  nitropie.rpc-event frames, and one-shot command replies. The manager under test connects with
-//  the production code; nothing here is mocked above the socket.
-//
 
 #ifndef ES_CORE_TESTS_WIFI_MOCK_SERVER_H
 #define ES_CORE_TESTS_WIFI_MOCK_SERVER_H
@@ -43,24 +34,19 @@ public:
     WifiMockServer(const WifiMockServer&) = delete;
     WifiMockServer& operator=(const WifiMockServer&) = delete;
 
-    // Binds the socket and starts the accept thread.
     void start();
 
     const std::string& socketPath() const { return mSocketPath; }
 
-    // The snapshot every subscribe reply carries, and the refusal/malformation applied to it.
     void setInitialSnapshot(std::string snapshot);
     void setSubscribeError(std::string error);
     void setMalformedReply(bool malformed);
     void setCommandRefusal(std::string error);
 
-    // Pushes one event. pushSnapshot takes the snapshot object; pushEvent takes a complete
-    // canonical event document, which is how the golden fixture is replayed.
     void pushSnapshot(const std::string& snapshot);
     void pushEvent(const std::string& eventDocument);
     void pushMalformedEvent();
 
-    // Drops the subscriber as a daemon restart would; the manager must reconnect.
     void closeSubscriber();
 
     std::size_t requestCount();
@@ -97,7 +83,6 @@ private:
     bool mSubscriberConnected {false};
     bool mSubscriberClosed {false};
 
-    // Guarded by mConfigMutex: tests may change the reply between reconnects.
     mutable std::mutex mConfigMutex;
     std::string mInitialSnapshot;
     std::string mSubscribeError;
@@ -105,6 +90,6 @@ private:
     bool mMalformedReply {false};
 };
 
-#endif // WIFI_MANAGER_NITROPIED
+#endif
 
-#endif // ES_CORE_TESTS_WIFI_MOCK_SERVER_H
+#endif

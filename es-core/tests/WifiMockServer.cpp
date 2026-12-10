@@ -1,8 +1,4 @@
 //  SPDX-License-Identifier: MIT
-//
-//  ES-DE Frontend
-//  WifiMockServer.cpp
-//
 
 #include "WifiMockServer.h"
 
@@ -124,7 +120,7 @@ namespace
         }
         return true;
     }
-} // namespace
+}
 
 WifiMockServer::WifiMockServer(std::string initialSnapshot)
     : mInitialSnapshot {std::move(initialSnapshot)}
@@ -322,11 +318,6 @@ void WifiMockServer::handleConnection(const int fd)
 
     {
         std::lock_guard<std::mutex> lock {mMutex};
-        // Register the subscriber before the reply leaves the server. The client publishes
-        // available as soon as it reads this reply, and a daemon restart (or a test) may close
-        // the subscriber immediately; registering afterwards loses that close and the manager
-        // never sees the disconnect. The reply also stays under the mutex so a pushed event
-        // cannot interleave with it.
         if (mSubscriberFd >= 0)
             ::close(mSubscriberFd);
         mSubscriberFd = fd;
@@ -471,4 +462,4 @@ bool WifiMockServer::waitForSubscriberClosed(const std::chrono::milliseconds tim
     return mSubscriberCondition.wait_for(lock, timeout, [&]() { return mSubscriberClosed; });
 }
 
-#endif // WIFI_MANAGER_NITROPIED
+#endif

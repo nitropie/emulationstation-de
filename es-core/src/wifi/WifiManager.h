@@ -101,9 +101,6 @@ public:
     WifiManager(const WifiManager&) = delete;
     WifiManager& operator=(const WifiManager&) = delete;
 
-    // True when the build has a real backend, which is a compile time property and not something
-    // that changes: the null implementation never has one. A UI uses this to decide whether to
-    // offer a feature at all, while isAvailable() reports whether the service can be reached now.
     static constexpr bool hasBackend()
     {
 #if defined(WIFI_MANAGER_NITROPIED)
@@ -124,32 +121,17 @@ public:
     // The sequence number of the current snapshot, a cheap way to detect that it changed.
     virtual std::uint64_t getSequence() const = 0;
 
-    // The actions below return immediately. Their progress and outcome are reported through the
-    // snapshot: WifiNetwork::pending on the network that is being worked on, and
-    // WifiSnapshot::lastError for failures.
     virtual void setPowered(const bool powered) = 0;
     virtual void startScan() = 0;
-    // Ignored while any network is in flight (a network whose `pending` is not `WifiOp::none`)
-    // or while a forget is running: the blocks and the configuration are owned by that operation
-    // until it completes, and a second attempt would race it. The refusal is logged, never shown
-    // as a snapshot error.
     virtual void connect(const std::string& ssid) = 0;
-    // Same ignore contract as connect(). The passphrase is copied into the command queue and
-    // wiped there; it is never logged.
     virtual void connectWithPassword(const std::string& ssid, const std::string& passphrase) = 0;
     virtual void disconnect() = 0;
-    // Removes every saved block of the SSID. Ignored while another operation on the manager is in
-    // flight (a network whose `pending` is not `WifiOp::none`) or while a forget is already
-    // running: the blocks and the configuration are owned by that operation until it completes.
     virtual void forget(const std::string& ssid) = 0;
 
 protected:
     WifiManager() = default;
 };
 
-// Test seam: the same backend selection as getInstance(), without the process-wide singleton, so
-// a test can cover the NullWifiManager fallback and the thin client side by side. The frontend
-// never calls this.
 std::unique_ptr<WifiManager> createWifiManagerForTesting();
 
-#endif // ES_CORE_WIFI_MANAGER_H
+#endif

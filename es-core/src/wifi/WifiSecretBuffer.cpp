@@ -1,8 +1,4 @@
 //  SPDX-License-Identifier: MIT
-//
-//  ES-DE Frontend
-//  WifiSecretBuffer.cpp
-//
 
 #include "wifi/WifiSecretBuffer.h"
 
@@ -23,13 +19,11 @@ namespace WifiSecret
     {
         void wipeStorage(std::string& bytes)
         {
-            // Wipe the complete allocation, including the inline buffer of a small string and the
-            // unused tail of a heap buffer, so no earlier value survives a move or clear.
             if (bytes.capacity() > 0)
                 wipe(bytes.data(), bytes.capacity());
             bytes.clear();
         }
-    } // namespace
+    }
 
     Buffer::Buffer(const std::string& bytes)
         : mBytes {bytes}
@@ -66,4 +60,4 @@ namespace WifiSecret
     {
         wipeStorage(mBytes);
     }
-} // namespace WifiSecret
+}

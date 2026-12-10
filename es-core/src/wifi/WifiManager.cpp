@@ -15,8 +15,6 @@
 
 namespace
 {
-    // Reports the service as unavailable and ignores all actions. This is what every platform
-    // without a backend, every build without WIFI_MANAGER, and an unsupervised desktop run gets.
     class NullWifiManager : public WifiManager
     {
     public:
@@ -40,19 +38,16 @@ namespace
         std::shared_ptr<const WifiSnapshot> mSnapshot;
     };
 
-    // The backend is chosen here, at build time.
     std::unique_ptr<WifiManager> createWifiManager()
     {
 #if defined(WIFI_MANAGER_NITROPIED)
-        // The thin client needs a session socket; without one, an unsupervised desktop run gets
-        // the null implementation.
         if (std::unique_ptr<WifiManager> manager {createNitropiedWifiManager()})
             return manager;
 #endif
         return std::make_unique<NullWifiManager>();
     }
 
-} // namespace
+}
 
 std::unique_ptr<WifiManager> createWifiManagerForTesting()
 {

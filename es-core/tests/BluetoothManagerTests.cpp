@@ -338,8 +338,6 @@ TEST_CASE(nitropiedManagerRecoversFromMalformedReplies)
                        [](const BluetoothSnapshot& snapshot) { return snapshot.available; },
                        std::chrono::milliseconds {5000}));
 
-        // The mock registers the subscriber before it sends the reply, so a pushed event cannot
-        // race the subscription reply.
         EXPECT(server.waitForSubscriber(std::chrono::milliseconds {0}));
 
         // A malformed pushed event is a broken stream, not a snapshot: the manager drops the
@@ -367,8 +365,6 @@ TEST_CASE(nitropiedManagerReconnectsAfterTheDaemonDrops)
         }));
         const std::uint64_t before {snapshotOf(*manager).sequence};
 
-        // The mock registers the subscriber before it sends the reply, so the moment the manager
-        // can observe the subscription the close below cannot miss it.
         EXPECT(server.waitForSubscriber(std::chrono::milliseconds {0}));
         server.closeSubscriber();
         EXPECT(server.waitForSubscriberClosed());

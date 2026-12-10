@@ -1,11 +1,4 @@
 //  SPDX-License-Identifier: MIT
-//
-//  ES-DE Frontend
-//  WifiManagerNitropied.h
-//
-//  The nitropied thin-client Wi-Fi backend. The factory is separate from the generic WifiManager
-//  selection so the manager tests can run against a private mock daemon socket.
-//
 
 #ifndef ES_CORE_WIFI_MANAGER_NITROPIED_H
 #define ES_CORE_WIFI_MANAGER_NITROPIED_H
@@ -16,10 +9,8 @@
 
 #include <memory>
 
-// Creates the thin client from the captured daemon session credentials. Returns null when no
-// socket was captured; WifiManager.cpp owns the NullWifiManager fallback.
 std::unique_ptr<WifiManager> createNitropiedWifiManager();
 
-#endif // WIFI_MANAGER_NITROPIED
+#endif
 
-#endif // ES_CORE_WIFI_MANAGER_NITROPIED_H
+#endif

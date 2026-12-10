@@ -1,14 +1,4 @@
 //  SPDX-License-Identifier: MIT
-//
-//  ES-DE Frontend
-//  WifiManagerNitropiedTests.cpp
-//
-//  The Wi-Fi manager against a real nitropied.sock protocol on a private Unix socket: the
-//  canonical golden snapshots, pushed events with monotonic sequences, every one-shot command,
-//  passphrase wiping and non-logging, refused and malformed replies, reconnect, the poll trigger
-//  and clean shutdown. The mock daemon lives in WifiMockServer; the manager under test is the
-//  production implementation.
-//
 
 #include "TestHarness.h"
 
@@ -21,8 +11,6 @@
 
 #if !defined(WIFI_MANAGER_NITROPIED)
 
-// The backend tests only exist in a build that compiles a real Wi-Fi manager. A build without
-// one gets the null manager and is covered by the no-backend branch of the credential test.
 
 #else
 
@@ -55,8 +43,6 @@ namespace
                             std::istreambuf_iterator<char> {}};
     }
 
-    // The launcher environment for one test. Capturing is reset so each case starts from its own
-    // variables, exactly as a fresh process would.
     struct SessionEnvironment {
         explicit SessionEnvironment(const std::string& socket)
         {
@@ -90,8 +76,6 @@ namespace
             const std::shared_ptr<const WifiSnapshot> snapshot {manager.getSnapshot()};
             if (snapshot != nullptr && predicate(*snapshot))
                 return true;
-            // Yield instead of sleeping: the predicate is polled against the real published
-            // snapshot and the wait is bounded by the deadline.
             std::this_thread::yield();
         }
         return false;
@@ -136,8 +120,6 @@ namespace
         return json;
     }
 
-    // Captures everything the process writes to file descriptor 2 for one scope. The log is
-    // stderr until Log::open(), which is exactly what these tests exercise.
     class StderrCapture
     {
     public:
@@ -185,7 +167,7 @@ namespace
         int mSaved {-1};
         bool mActive {false};
     };
-} // namespace
+}
 
 TEST_CASE(nitropiedWifiManagerParsesTheGoldenSnapshot)
 {
@@ -216,8 +198,6 @@ TEST_CASE(nitropiedWifiManagerParsesTheGoldenSnapshot)
         EXPECT(snapshot.failedSsid.empty());
         EXPECT(!snapshot.lastErrorNeedsPasswordRetry);
         EXPECT(snapshot.errorSequence == 0);
-        // The manager publishes an unavailable snapshot before the subscription, so the
-        // sequence is at least the fixture value and always matches the manager's own counter.
         EXPECT(snapshot.sequence >= 1);
         EXPECT(manager->getSequence() == snapshot.sequence);
         EXPECT(snapshot.networks.size() == 1);
@@ -338,7 +318,6 @@ TEST_CASE(nitropiedWifiManagerSendsEveryCommand)
         EXPECT(server.waitForRequest("wifi-forget"));
         EXPECT(server.requestAt("wifi-forget").ssid == "Cafe");
 
-        // Every command carries the live child's session identity.
         const WifiMockServer::Request command {server.requestAt("wifi-forget")};
         EXPECT(command.sourceProfileId == "chooser");
         EXPECT(command.sessionNonce == sNonce);
@@ -384,7 +363,6 @@ TEST_CASE(nitropiedWifiManagerNeverLogsThePassphrase)
         EXPECT(server.waitForRequest("wifi-connect-with-password"));
         EXPECT(server.requestAt("wifi-connect-with-password").passphrase == sPassphrase);
 
-        // The refusal is logged after the reply; give the worker a bounded moment to write it.
         const auto deadline {std::chrono::steady_clock::now() + std::chrono::milliseconds {2000}};
         while (std::chrono::steady_clock::now() < deadline &&
                capture.read().find("rejected") == std::string::npos)
@@ -413,7 +391,6 @@ TEST_CASE(nitropiedWifiManagerRecoversFromARefusedSubscription)
                        std::string::npos;
         }));
 
-        // The denial is permanent only while the source is invalid; a later reconnect succeeds.
         server.setSubscribeError("");
         EXPECT(waitFor(*manager,
                        [](const WifiSnapshot& snapshot) { return snapshot.available; },
@@ -443,8 +420,6 @@ TEST_CASE(nitropiedWifiManagerRecoversFromMalformedReplies)
                        [](const WifiSnapshot& snapshot) { return snapshot.available; },
                        std::chrono::milliseconds {5000}));
 
-        // A malformed pushed event is a broken stream, not a snapshot: the manager drops the
-        // subscription, publishes the reason and reconnects.
         server.pushMalformedEvent();
         EXPECT(waitFor(*manager, [](const WifiSnapshot& snapshot) {
             return !snapshot.available &&
@@ -454,8 +429,6 @@ TEST_CASE(nitropiedWifiManagerRecoversFromMalformedReplies)
                        [](const WifiSnapshot& snapshot) { return snapshot.available; },
                        std::chrono::milliseconds {5000}));
 
-        // A malformed command reply is logged as a failed command. It is not a broken stream:
-        // the subscription keeps delivering events.
         server.setMalformedReply(true);
         manager->startScan();
         EXPECT(server.waitForRequest("wifi-start-scan"));
@@ -484,8 +457,6 @@ TEST_CASE(nitropiedWifiManagerReconnectsAfterTheDaemonDrops)
         }));
         const std::uint64_t before {snapshotOf(*manager).sequence};
 
-        // The mock registers the subscriber before it sends the reply, so the moment the manager
-        // can observe the subscription the close below cannot miss it.
         EXPECT(server.waitForSubscriber(std::chrono::milliseconds {0}));
         server.closeSubscriber();
         EXPECT(server.waitForSubscriberClosed());
@@ -506,13 +477,10 @@ TEST_CASE(nitropiedWifiManagerWithoutASessionSocketIsNull)
     unsetenv("NITROPIE_SESSION_NONCE");
     DaemonRpcSession::resetForTesting();
 
-    // The build has a backend; without a launcher socket the thin-client factory declines and
-    // the generic factory would fall back to the null implementation.
     EXPECT(WifiManager::hasBackend());
     EXPECT(createNitropiedWifiManager() == nullptr);
 
 #if defined(WIFI_MANAGER_NITROPIED)
-    // The production selection falls back to the null manager when there is no socket.
     const std::unique_ptr<WifiManager> fallback {createWifiManagerForTesting()};
     EXPECT(fallback != nullptr);
     EXPECT(!fallback->isAvailable());
@@ -539,14 +507,12 @@ TEST_CASE(nitropiedWifiManagerSetsPollImmediatelyOnConnectOrSsidChange)
         SystemStatus::getInstance().setPollImmediately(false);
         EXPECT(!SystemStatus::getInstance().getPollImmediately());
 
-        // Connected false -> true is a transition.
         server.pushSnapshot(snapshotWithSequence(3, true, "Cafe", ""));
         EXPECT(waitFor(*manager, [](const WifiSnapshot& snapshot) {
             return snapshot.connected && snapshot.activeSsid == "Cafe";
         }));
         EXPECT(SystemStatus::getInstance().getPollImmediately());
 
-        // Another publication of the same connection state does not repeat the request.
         SystemStatus::getInstance().setPollImmediately(false);
         server.pushSnapshot(snapshotWithSequence(4, true, "Cafe", "same state"));
         EXPECT(waitFor(*manager, [](const WifiSnapshot& snapshot) {
@@ -554,7 +520,6 @@ TEST_CASE(nitropiedWifiManagerSetsPollImmediatelyOnConnectOrSsidChange)
         }));
         EXPECT(!SystemStatus::getInstance().getPollImmediately());
 
-        // Changing the active network is a transition even while staying connected.
         SystemStatus::getInstance().setPollImmediately(false);
         server.pushSnapshot(snapshotWithSequence(5, true, "Home", ""));
         EXPECT(waitFor(*manager, [](const WifiSnapshot& snapshot) {
@@ -583,4 +548,4 @@ TEST_CASE(nitropiedWifiManagerStopsCleanly)
     EXPECT(server.waitForSubscriberClosed());
 }
 
-#endif // WIFI_MANAGER_NITROPIED
+#endif

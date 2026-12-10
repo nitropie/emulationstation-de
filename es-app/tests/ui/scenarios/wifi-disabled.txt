@@ -3,8 +3,6 @@ key escape down
 key escape up
 wait-text "MAIN MENU" 200
 
-# No NITROPIE_DAEMON_SOCKET is set, so the thin client falls back to the null manager. The build
-# still offers the entry, and the screen reports that the service cannot be reached.
 controller down down
 controller down up
 controller down down

@@ -15,8 +15,8 @@
 
 namespace
 {
-    constexpr auto sTransportBudget {std::chrono::seconds {1}};
-    constexpr const char* sTimeoutError {"the session daemon did not answer within 1 second"};
+    constexpr auto sTransportBudget {std::chrono::seconds {3}};
+    constexpr const char* sTimeoutError {"the session daemon did not answer within 3 seconds"};
 
     bool budget_ok(const std::chrono::steady_clock::time_point deadline, std::string& error)
     {

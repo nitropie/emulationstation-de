@@ -4,17 +4,22 @@
 
 #include "profiles/DaemonRpcClient.h"
 
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
 
+#include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <functional>
+#include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace
 {
@@ -136,6 +141,87 @@ namespace
         std::thread mThread;
     };
 
+    class CountingServer
+    {
+    public:
+        CountingServer()
+        {
+            mRoot = fs::path {"/tmp"} /
+                    ("esde-rpc-count-" + std::to_string(::getpid()) + "-" +
+                     std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+            fs::create_directories(mRoot);
+            mPath = (mRoot / "socket").string();
+            mListen = ::socket(AF_UNIX, SOCK_STREAM, 0);
+            sockaddr_un address {};
+            address.sun_family = AF_UNIX;
+#if defined(__APPLE__)
+            address.sun_len = static_cast<unsigned char>(sizeof(address));
+#endif
+            std::memcpy(address.sun_path, mPath.c_str(), mPath.size() + 1);
+            EXPECT(::bind(mListen, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) ==
+                   0);
+            EXPECT(::listen(mListen, 8) == 0);
+            mThread = std::thread([this] { acceptLoop(); });
+        }
+
+        ~CountingServer()
+        {
+            mStop.store(true);
+            ::shutdown(mListen, SHUT_RDWR);
+            ::close(mListen);
+            if (mThread.joinable())
+                mThread.join();
+            std::vector<std::thread> handlers;
+            {
+                std::lock_guard<std::mutex> lock {mMutex};
+                handlers.swap(mHandlers);
+            }
+            for (std::thread& handler : handlers) {
+                if (handler.joinable())
+                    handler.join();
+            }
+            fs::remove_all(mRoot);
+        }
+
+        CountingServer(const CountingServer&) = delete;
+        CountingServer& operator=(const CountingServer&) = delete;
+
+        const std::string& path() const { return mPath; }
+        int connectionCount() const { return mCount.load(); }
+
+    private:
+        void acceptLoop()
+        {
+            while (!mStop.load()) {
+                pollfd descriptor {mListen, POLLIN, 0};
+                const int ready {::poll(&descriptor, 1, 50)};
+                if (ready < 0 && errno == EINTR)
+                    continue;
+                if (ready <= 0)
+                    continue;
+                const int connection {::accept(mListen, nullptr, nullptr)};
+                if (connection < 0)
+                    continue;
+                mCount.fetch_add(1);
+                std::lock_guard<std::mutex> lock {mMutex};
+                mHandlers.emplace_back([this, connection] {
+                    while (!mStop.load())
+                        std::this_thread::sleep_for(20ms);
+                    ::close(connection);
+                });
+            }
+        }
+
+        fs::path mRoot;
+        std::string mPath;
+        int mListen {-1};
+        std::atomic<bool> mStop {false};
+        std::atomic<int> mCount {0};
+        std::mutex mMutex;
+        std::vector<std::thread> mHandlers;
+        std::thread mThread;
+    };
+
     std::chrono::milliseconds elapsed(const std::chrono::steady_clock::time_point started)
     {
         return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -166,58 +252,63 @@ TEST_CASE(daemonRpcClientFailsAStalledPeerWithinTheBudget)
     std::string reply;
     std::string error;
     EXPECT(!DaemonRpcClient::send(server.path(), "{}", reply, error));
-    EXPECT(error.find("1 second") != std::string::npos);
-    EXPECT(elapsed(started) < 2500ms);
+    EXPECT(error.find("3 seconds") != std::string::npos);
+    EXPECT(elapsed(started) >= 2800ms);
+    EXPECT(elapsed(started) < 4500ms);
 }
 
 TEST_CASE(daemonRpcClientSharesTheBudgetAcrossATrickledHeader)
 {
     SocketServer server {[](const int fd) {
         read_request(fd);
-        const std::string body {"{\"status\":\"ok\"}"};
-        trickle(fd, frame(body).substr(0, 4), 300ms);
-        trickle(fd, body, 10ms);
+        const std::string body {"ok!"};
+        const std::string bytes {frame(body)};
+        trickle(fd, bytes.substr(0, 4), 600ms);
+        trickle(fd, bytes.substr(4), 400ms);
     }};
     const auto started {std::chrono::steady_clock::now()};
     std::string reply;
     std::string error;
     EXPECT(!DaemonRpcClient::send(server.path(), "{}", reply, error));
-    EXPECT(error.find("1 second") != std::string::npos);
-    EXPECT(elapsed(started) < 2500ms);
+    EXPECT(error.find("3 seconds") != std::string::npos);
+    EXPECT(elapsed(started) >= 2800ms);
+    EXPECT(elapsed(started) < 4500ms);
 }
 
 TEST_CASE(daemonRpcClientFailsContinuedProgressPastTheBudget)
 {
     SocketServer server {[](const int fd) {
         read_request(fd);
-        const std::string body {"ok"};
+        const std::string body {"okay!"};
         const std::string bytes {frame(body)};
-        trickle(fd, bytes.substr(0, 4), 200ms);
-        trickle(fd, bytes.substr(4), 200ms);
+        trickle(fd, bytes.substr(0, 4), 400ms);
+        trickle(fd, bytes.substr(4), 400ms);
     }};
     const auto started {std::chrono::steady_clock::now()};
     std::string reply;
     std::string error;
     EXPECT(!DaemonRpcClient::send(server.path(), "{}", reply, error));
-    EXPECT(error.find("1 second") != std::string::npos);
-    EXPECT(elapsed(started) < 2500ms);
+    EXPECT(error.find("3 seconds") != std::string::npos);
+    EXPECT(elapsed(started) >= 2800ms);
+    EXPECT(elapsed(started) < 4500ms);
 }
 
 TEST_CASE(daemonRpcClientSharesTheBudgetAcrossATrickledBody)
 {
     SocketServer server {[](const int fd) {
         read_request(fd);
-        const std::string body {R"({"status":"ok","padding":"0123456789"})"};
+        const std::string body {"1234567890"};
         const std::string bytes {frame(body)};
-        EXPECT(send_all(fd, bytes.data(), 4));
-        trickle(fd, bytes.substr(4), 200ms);
+        trickle(fd, bytes.substr(0, 4), 100ms);
+        trickle(fd, bytes.substr(4), 300ms);
     }};
     const auto started {std::chrono::steady_clock::now()};
     std::string reply;
     std::string error;
     EXPECT(!DaemonRpcClient::send(server.path(), "{}", reply, error));
-    EXPECT(error.find("1 second") != std::string::npos);
-    EXPECT(elapsed(started) < 2500ms);
+    EXPECT(error.find("3 seconds") != std::string::npos);
+    EXPECT(elapsed(started) >= 2800ms);
+    EXPECT(elapsed(started) < 4500ms);
 }
 
 TEST_CASE(daemonRpcClientBudgetsAStalledSend)
@@ -228,6 +319,22 @@ TEST_CASE(daemonRpcClientBudgetsAStalledSend)
     std::string reply;
     std::string error;
     EXPECT(!DaemonRpcClient::send(server.path(), body, reply, error));
-    EXPECT(error.find("1 second") != std::string::npos);
-    EXPECT(elapsed(started) < 2500ms);
+    EXPECT(error.find("3 seconds") != std::string::npos);
+    EXPECT(elapsed(started) >= 2800ms);
+    EXPECT(elapsed(started) < 4500ms);
+}
+
+TEST_CASE(daemonRpcClientDoesNotRetryAStalledSend)
+{
+    CountingServer server;
+    const std::string body(32U * 1024U * 1024U, 'x');
+    const auto started {std::chrono::steady_clock::now()};
+    std::string reply;
+    std::string error;
+    EXPECT(!DaemonRpcClient::send(server.path(), body, reply, error));
+    EXPECT(error.find("3 seconds") != std::string::npos);
+    EXPECT(elapsed(started) >= 2800ms);
+    EXPECT(elapsed(started) < 4500ms);
+    std::this_thread::sleep_for(300ms);
+    EXPECT(server.connectionCount() == 1);
 }

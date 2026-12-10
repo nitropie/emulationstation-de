@@ -3396,36 +3396,45 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
     }
 
 
-def parse_supervisor_events(path):
+def parse_supervisor_events(path, allow_partial_tail=False):
     """Parses the supervisor's event log from its stderr.
 
     The supervisor writes one JSON object per line. The children inherit the same stderr, so the
     frontend's own log lines are interleaved with the events; every line that looks like a JSON
     object must be a well-formed event, and everything else is child output.
+
+    While the supervisor is still running, `allow_partial_tail` drops a final line that has not
+    received its terminating newline yet. Once the process has exited the tail is parsed strictly,
+    because the writer must have completed every line.
     """
     events = []
     if not os.path.isfile(path):
         return events
     with open(path, encoding="utf-8", errors="replace") as handle:
-        for number, line in enumerate(handle, start=1):
-            text = line.strip()
-            if not text.startswith("{"):
-                continue
-            try:
-                event = json.loads(text)
-            except json.JSONDecodeError:
-                fail(f"the supervisor wrote a malformed JSON stderr line {number}: {text!r}")
-            if not isinstance(event, dict):
-                fail(f"the supervisor wrote a non-object JSON line {number}: {text!r}")
-            if isinstance(event.get("event"), str):
-                events.append(event)
-                continue
-            # A refusal is a JSON diagnostic without an event name; its effect is the process
-            # exit status, which the scenario asserts, so it is not part of the event order.
-            if event.get("status") == "refused":
-                continue
-            fail(f"the supervisor wrote a JSON line without an event name on stderr "
-                 f"line {number}")
+        lines = handle.readlines()
+    for number, line in enumerate(lines, start=1):
+        if allow_partial_tail and number == len(lines) and not line.endswith("\n"):
+            # The writer may still be completing this line; it is not an event
+            # the reader can judge yet and the next poll will see the newline.
+            continue
+        text = line.strip()
+        if not text.startswith("{"):
+            continue
+        try:
+            event = json.loads(text)
+        except json.JSONDecodeError:
+            fail(f"the supervisor wrote a malformed JSON stderr line {number}: {text!r}")
+        if not isinstance(event, dict):
+            fail(f"the supervisor wrote a non-object JSON line {number}: {text!r}")
+        if isinstance(event.get("event"), str):
+            events.append(event)
+            continue
+        # A refusal is a JSON diagnostic without an event name; its effect is the process
+        # exit status, which the scenario asserts, so it is not part of the event order.
+        if event.get("status") == "refused":
+            continue
+        fail(f"the supervisor wrote a JSON line without an event name on stderr "
+             f"line {number}")
     return events
 
 
@@ -3501,7 +3510,7 @@ def run_supervised(staging, timeout, phase_index=0):
                 fail(f"the supervisor did not finish within {timeout} seconds")
             if lock_held is None:
                 if any(event["event"] == "child-started"
-                       for event in parse_supervisor_events(stderr_path)):
+                       for event in parse_supervisor_events(stderr_path, allow_partial_tail=True)):
                     lock_held = session_lock_held(lock_path)
             time.sleep(0.05)
         status = process.wait()

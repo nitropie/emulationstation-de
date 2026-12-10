@@ -82,6 +82,27 @@ def check_worker_root_left_to_parent(runner, root):
         "a worker child must not preserve a root it does not own"
 
 
+def check_supervisor_partial_tail_live(runner, root):
+    path = os.path.join(root, "supervisor-live.err")
+    write(path, '{"event":"child-started","detail":"first"}\n{"event":"')
+    try:
+        events = runner.parse_supervisor_events(path, allow_partial_tail=True)
+    except SystemExit as error:
+        raise AssertionError(f"live parsing rejected the partial tail: {error}") from error
+    assert [event["event"] for event in events] == ["child-started"], events
+
+
+def check_supervisor_partial_tail_eof(runner, root):
+    path = os.path.join(root, "supervisor-eof.err")
+    write(path, '{"event":"child-started"}\n{"event":"')
+    try:
+        runner.parse_supervisor_events(path)
+    except SystemExit as error:
+        assert error.code == 1, error.code
+    else:
+        raise AssertionError("an unterminated JSON tail must fail at EOF")
+
+
 def check_cli_options(runner, root):
     completed = subprocess.run([sys.executable, RUNNER, "--help"], capture_output=True, text=True)
     assert completed.returncode == 0, completed.stderr
@@ -96,6 +117,8 @@ def main():
         ("success_cleanup", check_success_cleanup),
         ("failure_preservation", check_failure_preservation),
         ("worker_root_left_to_parent", check_worker_root_left_to_parent),
+        ("supervisor_partial_tail_live", check_supervisor_partial_tail_live),
+        ("supervisor_partial_tail_eof", check_supervisor_partial_tail_eof),
         ("cli_options", check_cli_options),
     ]
     failures = 0

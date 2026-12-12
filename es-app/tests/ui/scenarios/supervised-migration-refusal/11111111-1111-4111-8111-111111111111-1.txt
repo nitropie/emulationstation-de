@@ -1,0 +1,9 @@
+# David's Phase 1 primary is corrupt and has a .bak: the migration CLI refuses it and never
+# repairs from the backup. Under the accepted migration permanence the profile starts unresolved
+# and offers only QUIT; it does not fall back to the chooser.
+wait-text "THE PROFILE STATE COULD NOT BE LOADED" 600
+assert-absent "First fixture game."
+capture refusal-david-unresolved
+expect-exit
+controller a down
+controller a up

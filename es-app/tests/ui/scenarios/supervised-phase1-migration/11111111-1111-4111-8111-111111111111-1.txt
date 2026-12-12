@@ -1,7 +1,52 @@
-# David was migrated from his Phase 1 files by the session; ES-DE resolves him and shows the
-# shared collection.
+# David was migrated from his Phase 1 files by the session before this spawn; ES-DE resolves him
+# and shows the shared collection. He logs out so the chooser can select Second.
 wait-text "Super Nintendo Entertainment System" 600
 assert-text "First fixture game."
 assert-text " 2   0"
 capture phase1-david
-quit
+
+key backspace down
+key backspace up
+wait-text "Super Nintendo Entertainment System" 300
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+assert-absent "SWITCH PROFILE"
+assert-absent "QUIT ES-DE"
+
+# QUIT is the last entry; extra Down presses clamp there.
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key return down
+key return up
+wait-text "LOGOUT" 300
+capture phase1-david-quit-menu
+key return down
+key return up
+wait-text "REALLY LOGOUT?" 300
+capture phase1-david-logout-confirm
+key return down
+key return up
+expect-exit

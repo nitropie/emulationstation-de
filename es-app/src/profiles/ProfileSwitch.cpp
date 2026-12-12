@@ -402,7 +402,10 @@ namespace ProfileSwitch
             return;
         sReadyAcknowledged = true;
 
-        const std::string expected {sChooser ? sChooserId : activeProfileId()};
+        const std::string plannedId {envOrEmpty("NITROPIE_PROFILE_ID")};
+        const std::string expected {
+            sChooser ? sChooserId :
+            (activeProfileId().empty() ? plannedId : activeProfileId())};
         const std::string line {"READY " + sNonce + " " + expected + "\n"};
 #if !defined(_WIN64)
         std::size_t written {0};

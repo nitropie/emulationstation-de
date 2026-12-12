@@ -3372,15 +3372,98 @@ def stage_supervised(fixture_root, run_dir, supervised, binary, supervisor, scen
                          guest_require_passcode=guest_require,
                          unprivileged=unprivileged)
 
-    command = [
-        supervisor,
-        "--config-file", config_path,
-        "--ready-timeout-secs", "60",
-        # A failing start is retried with this pause. The scenario forbids the notice events the
-        # retries produce, so any retry fails the scenario instead of slowing it down.
-        "--backoff-seconds", "0.05",
-        "--cgroup-procs-file", os.path.join(run_dir, "cgroup-procs"),
-    ]
+    cgroup_path = os.path.join(run_dir, "cgroup-procs")
+    facts_path = os.path.join(run_dir, "process-facts.json")
+    evidence_path = os.path.join(run_dir, "process-evidence.jsonl")
+    runner_path = os.path.join(run_dir, "run-session")
+    script = """#!/bin/sh
+set -u
+run_dir=@RUN_DIR@
+session_root=@SESSION_ROOT@
+facts=@FACTS@
+cgroup=@CGROUP@
+evidence=@EVIDENCE@
+supervisor=@SUPERVISOR@
+config=@CONFIG@
+daemon_pid=
+session_pid=
+now_ms() { date +%s%3N; }
+record() { printf '%s\\n' "$1" >> "$evidence"; }
+cleanup() {
+  [ -n "$session_pid" ] && kill "$session_pid" 2>/dev/null || true
+  [ -n "$daemon_pid" ] && kill "$daemon_pid" 2>/dev/null || true
+}
+trap 'cleanup; exit 1' TERM INT
+# Each phase owns its fixture facts: a stale MainPID from the previous phase would be read before
+# this phase's session publishes its own, and the daemon would refuse the peer.
+rm -f "$facts" "$cgroup" "$facts.tmp" "$cgroup.tmp"
+export NITROPIE_CHECK_PROCESS_FACTS="$facts"
+daemon_start=$(now_ms)
+"$supervisor" daemon --config-file "$config" --session-unit es-de.service \\
+  --session-uid "$(id -u)" --session-cgroup /check/session &
+daemon_pid=$!
+record "{\\"process\\":\\"daemon\\",\\"event\\":\\"started\\",\\"pid\\":$daemon_pid,\\"atMs\\":$daemon_start}"
+socket="$session_root/nitropied-session.sock"
+deadline=$((daemon_start + 30000))
+while [ ! -S "$socket" ]; do
+  if ! kill -0 "$daemon_pid" 2>/dev/null; then
+    wait "$daemon_pid"
+    dstatus=$?
+    record "{\\"process\\":\\"daemon\\",\\"event\\":\\"exited-before-ready\\",\\"pid\\":$daemon_pid,\\"status\\":$dstatus,\\"atMs\\":$(now_ms)}"
+    cleanup
+    exit 1
+  fi
+  if [ "$(now_ms)" -ge "$deadline" ]; then
+    record "{\\"process\\":\\"daemon\\",\\"event\\":\\"start-timeout\\",\\"pid\\":$daemon_pid,\\"atMs\\":$(now_ms)}"
+    cleanup
+    exit 1
+  fi
+  sleep 0.02
+done
+record "{\\"process\\":\\"daemon\\",\\"event\\":\\"ready\\",\\"pid\\":$daemon_pid,\\"atMs\\":$(now_ms)}"
+session_start=$(now_ms)
+"$supervisor" session --config-file "$config" --ready-timeout-secs 60 \\
+  --backoff-seconds 0.05 --cgroup-procs-file "$cgroup" &
+session_pid=$!
+printf '%s\\n' "$session_pid" > "$cgroup.tmp"
+mv "$cgroup.tmp" "$cgroup"
+printf '{"mainPid":%s,"cgroup":"/check/session","ppid":%s,"parentCgroup":"/check/runner"}\\n' \\
+  "$session_pid" "$$" > "$facts.tmp"
+mv "$facts.tmp" "$facts"
+record "{\\"process\\":\\"session\\",\\"event\\":\\"started\\",\\"pid\\":$session_pid,\\"atMs\\":$session_start}"
+wait "$session_pid"
+status=$?
+record "{\\"process\\":\\"session\\",\\"event\\":\\"exited\\",\\"pid\\":$session_pid,\\"status\\":$status,\\"atMs\\":$(now_ms)}"
+kill "$daemon_pid" 2>/dev/null || true
+teardown_deadline=$(( $(now_ms) + 10000 ))
+while kill -0 "$daemon_pid" 2>/dev/null; do
+  if [ "$(now_ms)" -ge "$teardown_deadline" ]; then
+    kill -9 "$daemon_pid" 2>/dev/null || true
+    record "{\\"process\\":\\"daemon\\",\\"event\\":\\"killed-after-timeout\\",\\"pid\\":$daemon_pid,\\"atMs\\":$(now_ms)}"
+    break
+  fi
+  sleep 0.02
+done
+wait "$daemon_pid" 2>/dev/null
+dstatus=$?
+record "{\\"process\\":\\"daemon\\",\\"event\\":\\"exited\\",\\"pid\\":$daemon_pid,\\"status\\":$dstatus,\\"atMs\\":$(now_ms)}"
+exit "$status"
+"""
+    replacements = {
+        "@RUN_DIR@": repr(run_dir),
+        "@SESSION_ROOT@": repr(session_root),
+        "@FACTS@": repr(facts_path),
+        "@CGROUP@": repr(cgroup_path),
+        "@EVIDENCE@": repr(evidence_path),
+        "@SUPERVISOR@": repr(supervisor),
+        "@CONFIG@": repr(config_path),
+    }
+    for placeholder, value in replacements.items():
+        script = script.replace(placeholder, value)
+    with open(runner_path, "w", encoding="utf-8") as handle:
+        handle.write(script)
+    os.chmod(runner_path, 0o755)
+    command = [runner_path]
 
     return {
         "profiles": profiles,
@@ -3483,48 +3566,56 @@ def read_ledger(path):
     return lines
 
 
-def run_supervised(staging, timeout, phase_index=0):
-    """Runs the supervisor once and returns its exit status, events, ledger and frame captures.
+def print_process_evidence(run_dir):
+    """Prints the wrapper's bounded daemon/session startup and teardown evidence."""
+    path = os.path.join(run_dir, "process-evidence.jsonl")
+    if not os.path.isfile(path):
+        return
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            text = line.strip()
+            if text:
+                print(f"[ui-runner] process {text}", file=sys.stderr)
 
-    Each phase writes its own supervisor stdout/stderr files, so the evidence of an earlier
-    supervisor start survives a later one.
+
+def run_supervised(staging, timeout, phase_index=0):
+    """Runs the check-only daemon and the real session once through the wrapper.
+
+    Each phase writes its own wrapper stdout/stderr files, so the evidence of an earlier
+    daemon/session start survives a later one. The wrapper owns the cgroup-procs file and the
+    file-backed process facts; the runner only bounds the whole run.
     """
     run_dir = staging["runDir"]
     stdout_path = os.path.join(run_dir, f"supervisor-{phase_index}.out")
     stderr_path = os.path.join(run_dir, f"supervisor-{phase_index}.err")
-    cgroup_path = os.path.join(run_dir, "cgroup-procs")
     lock_path = os.path.join(staging["sessionRoot"], "session.lock")
 
     started = time.time()
     with open(stdout_path, "wb") as stdout, open(stderr_path, "wb") as stderr:
         process = subprocess.Popen(staging["command"], env=staging["env"], cwd=run_dir,
                                    stdout=stdout, stderr=stderr)
-        # The supervisor reads this file when it decides whether the service cgroup is quiet. The
-        # harness runs the supervisor as an ordinary child of the test runner, whose own cgroup
-        # contains processes that are not part of the session, so the file stands in for the
-        # systemd cgroup and lists the supervisor alone.
-        with open(cgroup_path, "w", encoding="utf-8") as handle:
-            handle.write(f"{process.pid}\n")
 
         deadline = time.time() + timeout
         lock_held = None
         while process.poll() is None:
             if time.time() > deadline:
-                # SIGTERM lets the supervisor drive its own child shutdown; SIGKILL would leave
-                # an orphaned frontend behind.
+                # SIGTERM lets the wrapper drive its own daemon/session shutdown; SIGKILL would
+                # leave an orphaned daemon or frontend behind.
                 process.terminate()
                 try:
                     process.wait(timeout=30)
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait()
-                fail(f"the supervisor did not finish within {timeout} seconds")
+                print_process_evidence(run_dir)
+                fail(f"the supervised session did not finish within {timeout} seconds")
             if lock_held is None:
                 if any(event["event"] == "child-started"
                        for event in parse_supervisor_events(stderr_path, allow_partial_tail=True)):
                     lock_held = session_lock_held(lock_path)
             time.sleep(0.05)
         status = process.wait()
+    print_process_evidence(run_dir)
 
     with open(stdout_path, encoding="utf-8", errors="replace") as handle:
         stdout_text = handle.read()
@@ -4289,8 +4380,12 @@ def check_profile_meta_revisions(staging, expected):
     return result
 
 
-def check_final(staging, expect, before_manifest, after_manifest):
-    """Checks the committed session state and the staged trees after the last phase."""
+def check_final(staging, expect, before_manifest, after_manifest, started_ids):
+    """Checks the committed session state and the staged trees after the last phase.
+
+    The session migrates a profile on its first launch, not eagerly for the whole catalog, so a
+    migrated profile that the journey never selected must still have no database.
+    """
     keys = staging["keys"]
 
     state = read_json_file(os.path.join(staging["sessionRoot"], "session-state.json"),
@@ -4326,6 +4421,7 @@ def check_final(staging, expect, before_manifest, after_manifest):
     bundle_seed = check_bundle_seed(staging, expect.get("bundleSeed", {}))
 
     changes = manifest_changes(before_manifest, after_manifest)
+    before_paths = {entry[0] for entry in before_manifest}
     library_changes = [path for path in changes if path == "L" or path.startswith("L/")]
     if library_changes:
         fail(f"the shared library changed: {library_changes}")
@@ -4375,19 +4471,27 @@ def check_final(staging, expect, before_manifest, after_manifest):
             # Compare it with the harness-declared expectation, never with the session's bundle.
             # A profile the scenario declares corrupt is refused by the CLI and has no database.
             database_path = os.path.join(staging["runDir"], prefix, "profile.db")
-            if not os.path.isfile(database_path):
-                fail(f"{profile['key']} has no profile.db after migration")
-            connection = sqlite3.connect(f"file:{database_path}?mode=ro", uri=True)
-            try:
-                row = connection.execute(
-                    "SELECT display_name, avatar_id FROM profile_meta WHERE profile_id = ?",
-                    (profile["id"],)).fetchone()
-            finally:
-                connection.close()
-            expected = staging["expectedMetadata"][profile["id"]]
-            if row is None or row[0] != expected["displayName"] or row[1] != expected["avatar"]:
-                fail(f"{profile['key']}'s migrated profile_meta is {row}, expected "
-                     f"{(expected['displayName'], expected['avatar'])}")
+            database_relative = os.path.join(prefix, "profile.db")
+            if profile["id"] not in started_ids:
+                if database_relative in before_paths or os.path.isfile(database_path):
+                    fail(f"{profile['key']} has a profile.db before it was first selected")
+            else:
+                if database_relative in before_paths:
+                    fail(f"{profile['key']} already had a profile.db in the staged tree")
+                if not os.path.isfile(database_path):
+                    fail(f"{profile['key']} has no profile.db after its first launch")
+                connection = sqlite3.connect(f"file:{database_path}?mode=ro", uri=True)
+                try:
+                    row = connection.execute(
+                        "SELECT display_name, avatar_id FROM profile_meta WHERE profile_id = ?",
+                        (profile["id"],)).fetchone()
+                finally:
+                    connection.close()
+                expected = staging["expectedMetadata"][profile["id"]]
+                if (row is None or row[0] != expected["displayName"]
+                        or row[1] != expected["avatar"]):
+                    fail(f"{profile['key']}'s migrated profile_meta is {row}, expected "
+                         f"{(expected['displayName'], expected['avatar'])}")
         if "profile.json" in own:
             # The session's prepare::run_derived creates profile.json before the first spawn;
             # ES-DE must never touch it (the per-child monitor proves that separately). What is
@@ -5089,10 +5193,17 @@ def main():
                             captures[scene] = data
                     apply_scene_text_masks(captures, supervised.get("sceneTextMasks", {}), name)
                     launch_captures.append(captures)
+                    started_ids = set()
+                    for phase in phases:
+                        for start in phase.get("starts", []):
+                            if start.get("profileId") is not None:
+                                started_ids.add(resolve_profile_value(
+                                    start["profileId"], staging["keys"], "starts", staging))
                     supervised_state = {
                         "phases": phase_states,
                         "final": check_final(staging, phases[-1], manifest_before,
-                                             manifest_of_paths(run_dir, ["L", "P"])),
+                                             manifest_of_paths(run_dir, ["L", "P"]),
+                                             started_ids),
                     }
                 else:
                     expected_shutdown = expectations.get("shutdownCommand", "none")

@@ -22,63 +22,42 @@
       "exit": 0,
       "events": [
         {
-          "event": "migration-failed",
-          "profileId": "david"
-        },
-        {
           "event": "notice",
           "kind": "session-recovered",
           "profileId": "david"
         },
         {
-          "event": "migration-fallback-chooser"
+          "event": "migration-failed",
+          "profileId": "david"
         },
         {
           "event": "child-started",
-          "mode": "chooser"
+          "mode": "profile",
+          "profileId": "david"
         },
         {
           "event": "notice-cleared"
         },
         {
           "event": "child-ready",
-          "mode": "chooser"
-        },
-        {
-          "event": "action-accepted",
-          "source": "chooser",
-          "action": "select-profile"
-        },
-        {
-          "event": "child-started",
           "mode": "profile",
-          "profileId": "second"
-        },
-        {
-          "event": "child-ready",
-          "mode": "profile",
-          "profileId": "second"
+          "profileId": "david"
         }
       ],
       "starts": [
         {
-          "mode": "chooser",
-          "profileId": null,
-          "script": "chooser.txt"
-        },
-        {
           "mode": "profile",
-          "profileId": "second",
-          "script": "22222222-2222-4222-8222-222222222222-1.txt"
+          "profileId": "david",
+          "script": "11111111-1111-4111-8111-111111111111-1.txt"
         }
       ],
-      "lastProfile": "second",
+      "lastProfile": "david",
       "phase": "stopped",
       "changedPaths": {
-        "david": [],
-        "second": [
+        "david": [
           "home/ES-DE/collections",
           "home/ES-DE/controllers",
+          "home/ES-DE/downloaded_media",
           "home/ES-DE/gamelists",
           "home/ES-DE/logs",
           "home/ES-DE/logs/es_log.txt",
@@ -87,7 +66,8 @@
           "home/ES-DE/scripts",
           "home/ES-DE/themes",
           "profile.db"
-        ]
+        ],
+        "second": []
       }
     },
     "resume": "david"

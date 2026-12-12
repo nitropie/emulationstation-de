@@ -1,0 +1,7 @@
+# Second's first launch. The session migrated his Phase 1 files before this spawn, so ES-DE
+# resolves him and shows the shared collection with no personal favourite.
+wait-text "Super Nintendo Entertainment System" 600
+assert-text "First fixture game."
+assert-text " 2   0"
+capture phase1-second
+quit

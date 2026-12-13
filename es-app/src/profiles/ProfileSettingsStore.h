@@ -4,7 +4,7 @@
 //  ProfileSettingsStore.h
 //
 //  Profile mode's settings store: the ui_settings scope of the profile database. Load applies the
-//  Nix policy first (so a policy key can never be taken from a stored row), then the active
+//  device policy first (so a policy key can never be taken from a stored row), then the active
 //  revision's rows, or seeds an empty scope; the save handler commits the canonical non-default
 //  payload through the shared RevisionStore. Policy and command-line keys are never written.
 //

@@ -50,7 +50,6 @@ namespace GuiHistory
     // "YYYY-MM-DD HH:MM" from the stored "YYYY-MM-DDTHH:MM:SSZ" form. Every displayed row is a
     // seeded timestamp; a revision created during the session shows the current time.
     std::string formatTime(const std::string& createdAt);
-    // Nix defaults / Migrated / Changed / Restored.
     std::string sourceLabel(RevisionSource source);
 } // namespace GuiHistory
 

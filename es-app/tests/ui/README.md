@@ -35,7 +35,7 @@ Inside the es-de build directory:
 ctest -R '^es-(codec-)?ui-tests$' --output-on-failure
 ```
 
-Inside a nix build of the package, this is part of `checkPhase` together with `es-core-tests` and
+The package build's check phase runs this suite together with `es-core-tests` and
 `es-app-tests`.
 
 The check phase builds `es-de-ui-test`, the same frontend linked with the real
@@ -126,8 +126,8 @@ fixtures/<scenario>/
 ```
 
 The fixture sets `SaveGamelistsMode` to `on exit` so the persisted result is asserted after a real
-quit. The runner copies with `copyfile` and makes the gamelist writable, because fixture files in
-the nix store are read-only.
+quit. The runner copies with `copyfile` and makes the gamelist writable, because the source fixture files
+are read-only.
 
 `scenarios/<scenario>.json` declares the number of runs and the persisted values to check:
 

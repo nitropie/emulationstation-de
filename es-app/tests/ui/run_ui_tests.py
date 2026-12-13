@@ -830,7 +830,7 @@ def base_environment(home, appdata, run_dir):
 def remove_tree(path):
     """Removes a run directory after making every entry writable.
 
-    The fixtures are copied from the Nix store, and scenarios such as profileflushfail make parts
+    The fixture files can be read-only, and scenarios such as profileflushfail make parts
     of the staged tree read-only on purpose. A plain rmtree cannot descend into those directories,
     and ignoring the error would leave the next run of the scenario with a half-removed directory.
     """
@@ -893,7 +893,6 @@ def finish_temp_root(short_work, ok, owned, work_dir, name):
         preserve_failure_tree(work_dir, name, short_work)
 
 
-# The nine names modules/home/es-de/default.nix keeps out of the settings seed.
 POLICY_SETTING_NAMES = (
     "ROMDirectory",
     "MediaDirectory",
@@ -1010,7 +1009,7 @@ def seed_ui_settings(seed):
 
 
 def write_profile_settings_bundle(path, policy, profiles):
-    """Writes the Nix-owned bundle. `profiles` is a list of (id, seed, metadata)."""
+    """Writes the runtime profile settings bundle. `profiles` is a list of (id, seed, metadata)."""
     document = {
         "schema": "nitropie.profile-settings",
         "version": 1,
@@ -2991,7 +2990,7 @@ def seed_device_database(path, entries, seed_defaults, admin_id, guest_require_p
     The default profile is an admin (login required, passcode already set) and every other
     profile is a plain user, unless the scenario declares role/requireForLogin/requireForKiosk/
     mustSetPassword/passcodeHash. Seeds come from the scenario's non-policy settings, exactly
-    what the Nix factory seedDefaults preset carries.
+    what the device configuration's seedDefaults preset carries.
     """
     os.makedirs(os.path.dirname(path), exist_ok=True)
     connection = sqlite3.connect(path, isolation_level=None)

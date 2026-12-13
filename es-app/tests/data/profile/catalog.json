@@ -2,7 +2,7 @@
   "version": 1,
   "default": "bbb35f7a-a579-4721-8510-2f777c27225a",
   "libraryRoot": "/var/lib/nitropie/library",
-  "avatarManifest": "/nix/store/avatars/share/nitropie/avatars/avatars.json",
+  "avatarManifest": "/opt/nitropie/avatars/share/nitropie/avatars/avatars.json",
   "profiles": [
     {
       "id": "bbb35f7a-a579-4721-8510-2f777c27225a",

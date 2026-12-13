@@ -17,7 +17,6 @@ namespace RevisionSummary
 {
     // "Restored <scope summary> from <createdAt>".
     std::string rollback(const std::string& scopeSummary, const std::string& createdAt);
-    // "Reset to Nix seed defaults".
     std::string resetToSeed();
 
     // Changed ui_settings keys, up to three then ", and N more". A diff that only moves

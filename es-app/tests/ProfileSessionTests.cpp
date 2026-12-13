@@ -86,7 +86,7 @@ TEST_CASE(validCatalogResolvesTheProfile)
     EXPECT(context.profileId() == sProfileA);
     EXPECT(context.defaultProfileId() == sProfileA);
     EXPECT(context.avatarManifestPath() ==
-           "/nix/store/avatars/share/nitropie/avatars/avatars.json");
+           "/opt/nitropie/avatars/share/nitropie/avatars/avatars.json");
     EXPECT(context.metadataPath() ==
            "/var/lib/nitropie/profiles/bbb35f7a-a579-4721-8510-2f777c27225a/profile.json");
     EXPECT(context.entry().home ==

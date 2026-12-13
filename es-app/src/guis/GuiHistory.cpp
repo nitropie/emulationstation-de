@@ -76,7 +76,7 @@ namespace GuiHistory
     {
         switch (source) {
             case RevisionSource::seed:
-                return _("NIX DEFAULTS");
+                return _("DEVICE DEFAULTS");
             case RevisionSource::migration:
                 return _("MIGRATED");
             case RevisionSource::rollback:
@@ -137,9 +137,9 @@ void GuiSettingsHistory::buildRows()
             text += "  " + _("CURRENT");
         pushRow(text, [this, record, isHead]() { openActions(record.revId, isHead); });
     }
-    pushRow(_("RESET TO NIX DEFAULTS"), [this]() {
+    pushRow(_("RESET TO DEVICE DEFAULTS"), [this]() {
         mWindow->pushGui(new GuiMsgBox(
-            _("RESET EVERY UI SETTING TO THE NIX DEFAULTS?"), _("YES"),
+            _("RESET EVERY UI SETTING TO THE DEVICE DEFAULTS?"), _("YES"),
             [this]() { resetToSeed(); }, _("NO"), nullptr));
     });
     mHelpPrompts = getMenu().getHelpPrompts();
@@ -321,7 +321,7 @@ void GuiSettingsHistory::resetToSeed()
     }
     applyEffects(effects);
     discardParentSaves();
-    reopenWithMessage(effects, _("RESET TO NIX DEFAULTS"), false);
+    reopenWithMessage(effects, _("RESET TO DEVICE DEFAULTS"), false);
 }
 
 void GuiSettingsHistory::applyEffects(const ProfileHistory::Effects& effects)

@@ -24,7 +24,9 @@
 #endif
 
 #include <algorithm>
+#include <chrono>
 #include <iomanip>
+#include <random>
 #include <utility>
 
 #define CLOCK_BACKGROUND_CREATION false
@@ -137,6 +139,18 @@ bool Window::init(bool resized)
     mBackgroundOverlayOpacity = 0.0f;
     mProgressBarRectangles.clear();
 
+    const std::string splashScreenStyle {
+        Utils::String::trim(Settings::getInstance()->getString("SplashScreenStyle"))};
+    mSplashNeonMode = (splashScreenStyle == "nitropie-neon");
+
+    if (mSplashNeonMode) {
+        std::random_device rd;
+        const auto nowTicks {static_cast<std::uint64_t>(
+            std::chrono::steady_clock::now().time_since_epoch().count())};
+        mSplashNeonAnimation.reset(nowTicks ^ (static_cast<std::uint64_t>(rd()) << 32U) ^
+                                   static_cast<std::uint64_t>(rd()));
+    }
+
     // The user can customize the progress bar color in es_settings.xml.
     unsigned int progressBarColor {0x79010FFF};
     const std::string progressBarColorSetting {
@@ -172,40 +186,43 @@ bool Window::init(bool resized)
         mSplash->setResize(0.0f, glm::clamp(mRenderer->getScreenHeight() * 0.62f, 0.0f,
                                             mRenderer->getScreenWidth() * 0.42f));
 
-    mSplash->setImage(":/graphics/splash.svg");
+    mSplash->setImage(mSplashNeonMode ? ":/graphics/splash_nitropie_neon.svg"
+                                      : ":/graphics/splash.svg");
     mSplash->setPosition((mRenderer->getScreenWidth() - mSplash->getSize().x) / 2.0f,
                          (mRenderer->getScreenHeight() - mSplash->getSize().y) / 2.0f * 0.6f);
 
     updateSplashScreenText();
 
-    ProgressBarRectangle progressBarRect;
-    if (mRenderer->getIsVerticalOrientation())
-        progressBarRect.barWidth = mRenderer->getScreenWidth() * 0.53f;
-    else
-        progressBarRect.barWidth = mRenderer->getScreenHeight() * 0.53f;
+    if (!mSplashNeonMode) {
+        ProgressBarRectangle progressBarRect;
+        if (mRenderer->getIsVerticalOrientation())
+            progressBarRect.barWidth = mRenderer->getScreenWidth() * 0.53f;
+        else
+            progressBarRect.barWidth = mRenderer->getScreenHeight() * 0.53f;
 
-    progressBarRect.barHeight = mDefaultFonts.at(1)->getLetterHeight() * 1.1f;
-    progressBarRect.barPosX =
-        (mRenderer->getScreenWidth() / 2.0f) - (progressBarRect.barWidth / 2.0f);
-    progressBarRect.barPosY = mSplashTextPositions.y + (progressBarRect.barHeight * 2.0f);
-    progressBarRect.color = 0x777777FF;
-    mProgressBarRectangles.emplace_back(progressBarRect);
+        progressBarRect.barHeight = mDefaultFonts.at(1)->getLetterHeight() * 1.1f;
+        progressBarRect.barPosX =
+            (mRenderer->getScreenWidth() / 2.0f) - (progressBarRect.barWidth / 2.0f);
+        progressBarRect.barPosY = mSplashTextPositions.y + (progressBarRect.barHeight * 2.0f);
+        progressBarRect.color = 0x777777FF;
+        mProgressBarRectangles.emplace_back(progressBarRect);
 
-    const float borderThickness {std::ceil(2.0f * mRenderer->getScreenResolutionModifier())};
+        const float borderThickness {std::ceil(2.0f * mRenderer->getScreenResolutionModifier())};
 
-    progressBarRect.barWidth -= borderThickness * 2.0f;
-    progressBarRect.barHeight -= borderThickness * 2.0f;
-    progressBarRect.barPosX += borderThickness;
-    progressBarRect.barPosY += borderThickness;
-    progressBarRect.color = 0x000000FF;
-    mProgressBarRectangles.emplace_back(progressBarRect);
+        progressBarRect.barWidth -= borderThickness * 2.0f;
+        progressBarRect.barHeight -= borderThickness * 2.0f;
+        progressBarRect.barPosX += borderThickness;
+        progressBarRect.barPosY += borderThickness;
+        progressBarRect.color = 0x000000FF;
+        mProgressBarRectangles.emplace_back(progressBarRect);
 
-    progressBarRect.barWidth -= borderThickness * 2.0f;
-    progressBarRect.barHeight -= borderThickness * 2.0f;
-    progressBarRect.barPosX += borderThickness;
-    progressBarRect.barPosY += borderThickness;
-    progressBarRect.color = progressBarColor;
-    mProgressBarRectangles.emplace_back(progressBarRect);
+        progressBarRect.barWidth -= borderThickness * 2.0f;
+        progressBarRect.barHeight -= borderThickness * 2.0f;
+        progressBarRect.barPosX += borderThickness;
+        progressBarRect.barPosY += borderThickness;
+        progressBarRect.color = progressBarColor;
+        mProgressBarRectangles.emplace_back(progressBarRect);
+    }
 
     mBackgroundOverlay->setResize(mRenderer->getScreenWidth(), mRenderer->getScreenHeight());
     mPostprocessedBackground = TextureResource::get("", false, false, false, false, false);
@@ -824,18 +841,65 @@ void Window::renderSplashScreen(SplashScreenState state, float progress)
     mRenderer->setMatrix(trans);
     mRenderer->drawRect(0.0f, 0.0f, mRenderer->getScreenWidth(), mRenderer->getScreenHeight(),
                         0x000000FF, 0x000000FF);
-    mSplash->render(trans);
-    mRenderer->setMatrix(trans);
 
-    if (state != SplashScreenState::RELOADING) {
-        // We need to render three rectangles: border, black center and actual progress bar.
-        for (size_t i {0}; i < mProgressBarRectangles.size(); ++i) {
-            const float rectWidth {i == mProgressBarRectangles.size() - 1 ? progress : 1.0f};
-            mRenderer->drawRect(
-                mProgressBarRectangles.at(i).barPosX, mProgressBarRectangles.at(i).barPosY,
-                mProgressBarRectangles.at(i).barWidth * rectWidth,
-                mProgressBarRectangles.at(i).barHeight, mProgressBarRectangles.at(i).color,
-                mProgressBarRectangles.at(i).color);
+    if (mSplashNeonMode) {
+        const glm::vec2 splashSize {mSplash->getSize()};
+        const bool fullyLit {state == SplashScreenState::RELOADING || progress >= 1.0f};
+        const auto nowMs {static_cast<std::uint32_t>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now().time_since_epoch())
+                .count())};
+        const auto intensities {mSplashNeonAnimation.evaluate(progress, nowMs, fullyLit)};
+
+        if (fullyLit) {
+            mSplash->setClipRegion({0.0f, 0.0f, 0.0f, 0.0f});
+            mSplash->setSaturation(1.0f);
+            mSplash->setDimming(1.0f);
+            mSplash->setOpacity(1.0f);
+            mSplash->render(trans);
+        }
+        else {
+            // Render the unlit neon tube silhouette as a dim, desaturated base.
+            mSplash->setClipRegion({0.0f, 0.0f, 0.0f, 0.0f});
+            mSplash->setSaturation(0.15f);
+            mSplash->setDimming(0.18f);
+            mSplash->setOpacity(0.45f);
+            mSplash->render(trans);
+
+            // Overlay lit and flickering frontier segments left-to-right.
+            const auto& segments {SplashNeonAnimation::segments()};
+            mSplash->setSaturation(1.0f);
+            mSplash->setDimming(1.0f);
+            for (std::size_t i {0}; i < SplashNeonAnimation::kSegmentCount; ++i) {
+                if (intensities[i] <= 0.001f)
+                    continue;
+                const float x0 {segments[i].x0 * splashSize.x};
+                const float x1 {segments[i].x1 * splashSize.x};
+                mSplash->setClipRegion({x0, 0.0f, x1, splashSize.y});
+                mSplash->setOpacity(intensities[i]);
+                mSplash->render(trans);
+            }
+
+            mSplash->setClipRegion({0.0f, 0.0f, 0.0f, 0.0f});
+            mSplash->setOpacity(1.0f);
+        }
+
+        mRenderer->setMatrix(trans);
+    }
+    else {
+        mSplash->render(trans);
+        mRenderer->setMatrix(trans);
+
+        if (state != SplashScreenState::RELOADING) {
+            // We need to render three rectangles: border, black center and actual progress bar.
+            for (size_t i {0}; i < mProgressBarRectangles.size(); ++i) {
+                const float rectWidth {i == mProgressBarRectangles.size() - 1 ? progress : 1.0f};
+                mRenderer->drawRect(
+                    mProgressBarRectangles.at(i).barPosX, mProgressBarRectangles.at(i).barPosY,
+                    mProgressBarRectangles.at(i).barWidth * rectWidth,
+                    mProgressBarRectangles.at(i).barHeight, mProgressBarRectangles.at(i).color,
+                    mProgressBarRectangles.at(i).color);
+            }
         }
     }
 

@@ -26,6 +26,7 @@ set(CORE_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Sound.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/SystemStatus.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ThemeData.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/SplashNeonAnimation.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Window.h
 
     # Audio
@@ -133,6 +134,7 @@ set(CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Sound.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/SystemStatus.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ThemeData.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/SplashNeonAnimation.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Window.cpp
 
     # Audio
@@ -287,6 +289,7 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/FileSystemUtilTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ImageIOTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/WifiManagerNitropiedTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/SplashNeonAnimationTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/StringUtilTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/SystemStatusEthernetTests.cpp)
     target_include_directories(es-core-tests PRIVATE

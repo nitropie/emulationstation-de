@@ -14,6 +14,7 @@
 #include "HelpPrompt.h"
 #include "InputConfig.h"
 #include "Settings.h"
+#include "SplashNeonAnimation.h"
 #include "SystemStatus.h"
 #include "components/DateTimeComponent.h"
 #include "components/HelpComponent.h"
@@ -249,6 +250,8 @@ private:
 
     glm::vec4 mSplashTextPositions;
     std::vector<ProgressBarRectangle> mProgressBarRectangles;
+    bool mSplashNeonMode {false};
+    SplashNeonAnimation mSplashNeonAnimation;
 
     float mBackgroundOverlayOpacity;
     std::vector<GuiComponent*> mGuiStack;

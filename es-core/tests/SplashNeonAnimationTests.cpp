@@ -10,6 +10,7 @@
 
 #include "Settings.h"
 #include "SplashNeonAnimation.h"
+#include "Window.h"
 
 #include "lunasvg.h"
 
@@ -120,6 +121,13 @@ TEST_CASE(SplashNeonFlickeringSegmentFlashesWhileSteadySegmentDoesNot)
 TEST_CASE(SplashScreenStyleDefaultsToDefault)
 {
     EXPECT(Settings::getInstance()->getString("SplashScreenStyle") == "default");
+    EXPECT(Window::getSplashImagePath() == ":/graphics/splash.svg");
+
+    Settings::getInstance()->setString("SplashScreenStyle", "nitropie-neon");
+    EXPECT(Window::getSplashImagePath() == ":/graphics/splash_nitropie_neon.svg");
+
+    Settings::getInstance()->setString("SplashScreenStyle", "default");
+    EXPECT(Window::getSplashImagePath() == ":/graphics/splash.svg");
 }
 
 TEST_CASE(SplashNitropieNeonSvgRendersWithLunaSvg)

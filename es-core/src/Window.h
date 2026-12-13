@@ -122,6 +122,7 @@ public:
         DIR_CREATION
     };
 
+    static std::string getSplashImagePath();
     void updateSplashScreenText();
     void renderSplashScreen(SplashScreenState state, float progress);
     // The list scroll overlay is triggered from IList when the highest scrolling tier is reached.

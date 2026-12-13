@@ -36,7 +36,7 @@ GuiWelcome::GuiWelcome()
 
     const float s {scale()};
 
-    mLogo.setImage(":/graphics/nitropie.svg");
+    mLogo.setImage(Window::getSplashImagePath());
     mLogo.setResize(0.0f, sLogoHeight * s);
     mLogo.setPosition(0.0f, 174.0f * s);
     addChild(&mLogo);

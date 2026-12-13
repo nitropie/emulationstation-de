@@ -121,6 +121,14 @@ GuiComponent* Window::peekGui()
     return mGuiStack.back();
 }
 
+std::string Window::getSplashImagePath()
+{
+    const std::string splashScreenStyle {
+        Utils::String::trim(Settings::getInstance()->getString("SplashScreenStyle"))};
+    return splashScreenStyle == "nitropie-neon" ? ":/graphics/splash_nitropie_neon.svg"
+                                                : ":/graphics/splash.svg";
+}
+
 bool Window::init(bool resized)
 {
     if (!mRenderer->init()) {
@@ -186,8 +194,7 @@ bool Window::init(bool resized)
         mSplash->setResize(0.0f, glm::clamp(mRenderer->getScreenHeight() * 0.62f, 0.0f,
                                             mRenderer->getScreenWidth() * 0.42f));
 
-    mSplash->setImage(mSplashNeonMode ? ":/graphics/splash_nitropie_neon.svg"
-                                      : ":/graphics/splash.svg");
+    mSplash->setImage(getSplashImagePath());
     mSplash->setPosition((mRenderer->getScreenWidth() - mSplash->getSize().x) / 2.0f,
                          (mRenderer->getScreenHeight() - mSplash->getSize().y) / 2.0f * 0.6f);
 

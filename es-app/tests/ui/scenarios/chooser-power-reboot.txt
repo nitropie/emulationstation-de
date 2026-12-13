@@ -1,4 +1,4 @@
-# START opens the system menu; REBOOT SYSTEM asks and then asks the platform to reboot.
+# START opens the system menu; REBOOT SYSTEM asks and then publishes the supervised reboot request.
 wait-text "chooser focus=0" 300
 key escape down
 key escape up

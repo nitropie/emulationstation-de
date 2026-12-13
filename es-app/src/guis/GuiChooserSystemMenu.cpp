@@ -14,6 +14,7 @@
 #include "guis/GuiMsgBox.h"
 #include "guis/GuiSoundSettings.h"
 #include "guis/GuiWifiSettings.h"
+#include "profiles/SessionAction.h"
 #include "utils/LocalizationUtil.h"
 #include "utils/PlatformUtil.h"
 
@@ -67,19 +68,49 @@ GuiChooserSystemMenu::GuiChooserSystemMenu()
     // The list's own row separators keep the connectivity and power groups apart; an empty row
     // between them only wastes space.
 
-    addPowerRow(*this, _("REBOOT SYSTEM"), _("REALLY REBOOT?"), [] {
+    addPowerRow(*this, _("REBOOT SYSTEM"), _("REALLY REBOOT?"), [window] {
+        if (SessionAction::isAvailable()) {
+            SessionAction::Request request;
+            request.kind = SessionAction::Kind::Power;
+            request.powerAction = "reboot";
+            std::string error;
+            if (!SessionAction::publish(request, error))
+                window->pushGui(new GuiMsgBox(
+                    error.empty() ? _("COULDN'T REBOOT SYSTEM") : error));
+            return;
+        }
         if (Utils::Platform::quitES(Utils::Platform::QuitMode::REBOOT) != 0) {
             LOG(LogWarning) << "Couldn't reboot system";
         }
     }, mMenuColorPrimary);
-    addPowerRow(*this, _("POWER OFF"), _("REALLY POWER OFF?"), [] {
+    addPowerRow(*this, _("POWER OFF"), _("REALLY POWER OFF?"), [window] {
+        if (SessionAction::isAvailable()) {
+            SessionAction::Request request;
+            request.kind = SessionAction::Kind::Power;
+            request.powerAction = "poweroff";
+            std::string error;
+            if (!SessionAction::publish(request, error))
+                window->pushGui(new GuiMsgBox(
+                    error.empty() ? _("COULDN'T POWER OFF SYSTEM") : error));
+            return;
+        }
         if (Utils::Platform::quitES(Utils::Platform::QuitMode::POWEROFF) != 0) {
             LOG(LogWarning) << "Couldn't power off system";
         }
     }, mMenuColorPrimary);
 #if !defined(__HAIKU__)
-    addPowerRow(*this, _("SUSPEND"), _("REALLY SUSPEND?"), [] {
+    addPowerRow(*this, _("SUSPEND"), _("REALLY SUSPEND?"), [window] {
         Scripting::fireEvent("suspend");
+        if (SessionAction::isAvailable()) {
+            SessionAction::Request request;
+            request.kind = SessionAction::Kind::Power;
+            request.powerAction = "suspend";
+            std::string error;
+            if (!SessionAction::publish(request, error))
+                window->pushGui(new GuiMsgBox(
+                    error.empty() ? _("COULDN'T SUSPEND SYSTEM") : error));
+            return;
+        }
         if (Utils::Platform::runSuspendCommand() != 0) {
             LOG(LogWarning) << "Couldn't suspend system";
         }

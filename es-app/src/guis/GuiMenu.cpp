@@ -2533,11 +2533,21 @@ void GuiMenu::openQuitMenu()
             }
             window->pushGui(new GuiMsgBox(
                 _("REALLY REBOOT?"), _("YES"),
-                [] {
+                [window] {
                     // Re-check at the confirmation boundary: the dialog may outlive
                     // a session change (for example entering kiosk).
                     if (!ProfileRbac::canPowerAction(ProfileRbac::current())) {
                         LOG(LogWarning) << "Power actions are not available in this session";
+                        return;
+                    }
+                    if (SessionAction::isAvailable()) {
+                        SessionAction::Request request;
+                        request.kind = SessionAction::Kind::Power;
+                        request.powerAction = "reboot";
+                        std::string error;
+                        if (!SessionAction::publish(request, error))
+                            window->pushGui(new GuiMsgBox(
+                                error.empty() ? _("COULDN'T REBOOT SYSTEM") : error));
                         return;
                     }
                     if (Utils::Platform::quitES(Utils::Platform::QuitMode::REBOOT) != 0) {
@@ -2560,9 +2570,19 @@ void GuiMenu::openQuitMenu()
             }
             window->pushGui(new GuiMsgBox(
                 _("REALLY POWER OFF?"), _("YES"),
-                [] {
+                [window] {
                     if (!ProfileRbac::canPowerAction(ProfileRbac::current())) {
                         LOG(LogWarning) << "Power actions are not available in this session";
+                        return;
+                    }
+                    if (SessionAction::isAvailable()) {
+                        SessionAction::Request request;
+                        request.kind = SessionAction::Kind::Power;
+                        request.powerAction = "poweroff";
+                        std::string error;
+                        if (!SessionAction::publish(request, error))
+                            window->pushGui(new GuiMsgBox(
+                                error.empty() ? _("COULDN'T POWER OFF SYSTEM") : error));
                         return;
                     }
                     if (Utils::Platform::quitES(Utils::Platform::QuitMode::POWEROFF) != 0) {
@@ -2586,13 +2606,23 @@ void GuiMenu::openQuitMenu()
             }
             window->pushGui(new GuiMsgBox(
                 _("REALLY SUSPEND?"), _("YES"),
-                [this] {
+                [this, window] {
                     if (!ProfileRbac::canPowerAction(ProfileRbac::current())) {
                         LOG(LogWarning) << "Power actions are not available in this session";
                         return;
                     }
                     LOG(LogInfo) << "Suspending system";
                     Scripting::fireEvent("suspend");
+                    if (SessionAction::isAvailable()) {
+                        SessionAction::Request request;
+                        request.kind = SessionAction::Kind::Power;
+                        request.powerAction = "suspend";
+                        std::string error;
+                        if (!SessionAction::publish(request, error))
+                            window->pushGui(new GuiMsgBox(
+                                error.empty() ? _("COULDN'T SUSPEND SYSTEM") : error));
+                        return;
+                    }
                     if (Utils::Platform::runSuspendCommand() != 0) {
                         LOG(LogWarning) << "Couldn't suspend system";
                     }

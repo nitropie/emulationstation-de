@@ -6,10 +6,11 @@
   "launch": [
     "chooser-power-reboot.txt"
   ],
-  "exitStatus": 0,
-  "shutdownCommand": "reboot",
+  "exitStatus": 42,
+  "shutdownCommand": "none",
   "request": {
-    "expect": "absent"
+    "expect": "bytes",
+    "golden": "session-request-power-reboot.golden.json"
   },
   "unchanged": true
 }

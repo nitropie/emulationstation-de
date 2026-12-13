@@ -6,10 +6,11 @@
   "launch": [
     "chooser-power-shutdown.txt"
   ],
-  "exitStatus": 0,
-  "shutdownCommand": "poweroff",
+  "exitStatus": 42,
+  "shutdownCommand": "none",
   "request": {
-    "expect": "absent"
+    "expect": "bytes",
+    "golden": "session-request-power-poweroff.golden.json"
   },
   "unchanged": true
 }

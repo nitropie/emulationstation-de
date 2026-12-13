@@ -1,4 +1,4 @@
-# START opens the system menu; POWER OFF asks and then asks the platform to power off.
+# START opens the system menu; POWER OFF asks and then publishes the supervised poweroff request.
 wait-text "chooser focus=0" 300
 key escape down
 key escape up

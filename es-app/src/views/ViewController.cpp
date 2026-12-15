@@ -1179,13 +1179,18 @@ void ViewController::launch(FileData* game)
         doLaunch(game, "");
 }
 
-void ViewController::doLaunch(FileData* game, const std::string& label)
+void ViewController::doLaunch(FileData* game,
+                              const std::string& label,
+                              const FileData::LaunchSelection* selection)
 {
     mSplashActive = false;
     mSplashGame = nullptr;
 
     mWindow->setGameLaunched(game);
-    game->launchGame(label);
+    if (selection != nullptr)
+        game->launchGame(*selection);
+    else
+        game->launchGame(label);
 
 #if defined(__ANDROID__)
     AudioManager::getInstance().stop();
@@ -1211,6 +1216,18 @@ void ViewController::launchGameWithPreset(FileData* game, const std::string& lab
     mWindow->stopInfoPopup();
 
     doLaunch(game, label);
+}
+
+void ViewController::launchGameWithSelection(FileData* game,
+                                             const FileData::LaunchSelection& selection)
+{
+    mWindow->setAllowTextScrolling(false);
+    mWindow->setAllowFileAnimation(false);
+
+    stopAnimation(1);
+    mWindow->stopInfoPopup();
+
+    doLaunch(game, "", &selection);
 }
 
 void ViewController::removeGamelistView(SystemData* system)

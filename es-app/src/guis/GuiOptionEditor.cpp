@@ -27,6 +27,7 @@
 #include "resources/Font.h"
 #include "utils/LocalizationUtil.h"
 #include "utils/StringUtil.h"
+#include "views/ViewController.h"
 
 #include <algorithm>
 #include <utility>
@@ -52,6 +53,78 @@ namespace
     {
         if (Window::getInstance() != nullptr)
             Window::getInstance()->pushGui(new GuiMsgBox(message));
+    }
+
+    bool createAndPushEditor(FileData* game,
+                             const std::string& sourceUuid,
+                             const std::string& sourceName,
+                             const std::string& launcherLabel,
+                             const std::string& optionSetJson,
+                             std::string& error,
+                             std::function<void(const std::string&)> onLaunch)
+    {
+        SystemData* gameSystem {game->getSourceFileData()->getSystem()};
+        if (gameSystem == nullptr || gameSystem->getSystemEnvData() == nullptr) {
+            error = "the game system is not available for the option editor";
+            showMessage(error);
+            return false;
+        }
+        const std::string system {gameSystem->getName()};
+        SystemEnvironmentData* envData {gameSystem->getSystemEnvData()};
+        const LaunchCommand* integrated {nullptr};
+        for (const LaunchCommand& command : envData->mLaunchCommands) {
+            if (command.integrated &&
+                (command.system.empty() || command.system == system)) {
+                if (integrated == nullptr)
+                    integrated = &command;
+                if (launcherLabel.empty() || command.label == launcherLabel) {
+                    integrated = &command;
+                    break;
+                }
+            }
+        }
+        if (integrated == nullptr) {
+            error = "system \"" + system + "\" has no integrated launcher";
+            showMessage(error);
+            return false;
+        }
+
+        Configurator::Client client;
+        Configurator::OptionDescriptor descriptor;
+        Configurator::Error clientError;
+        if (!client.options(integrated->command, system, descriptor, clientError)) {
+            error = "cannot load the option descriptor: " + clientError.describe();
+            showMessage(error);
+            return false;
+        }
+
+        LaunchPresets::PresetEditor editor;
+        std::string loadError;
+        if (!editor.load(descriptor, system, sourceUuid, sourceName, launcherLabel, optionSetJson,
+                         loadError)) {
+            error = "cannot open the option set: " + loadError;
+            showMessage(error);
+            return false;
+        }
+
+        ProfilePresets::Store* store {ProfileMode::presetStore()};
+        const std::string sourceUuidCopy {editor.sourcePresetUuid()};
+        const std::string launcherLabelCopy {editor.launcherLabel()};
+        if (!onLaunch) {
+            onLaunch = [game, sourceUuidCopy, launcherLabelCopy](
+                           const std::string& editedOptionSetJson) {
+                FileData::LaunchSelection selection;
+                selection.adHoc = true;
+                selection.editedAdHoc = true;
+                selection.launcherLabel = launcherLabelCopy;
+                selection.presetUuid = sourceUuidCopy;
+                selection.optionSetJson = editedOptionSetJson;
+                ViewController::getInstance()->launchGameWithSelection(game, selection);
+            };
+        }
+        Window::getInstance()->pushGui(
+            new GuiOptionEditor(game, std::move(editor), store, std::move(onLaunch)));
+        return true;
     }
 } // namespace
 
@@ -318,20 +391,6 @@ namespace OptionEditor
             return false;
         }
         const std::string system {gameSystem->getName()};
-        SystemEnvironmentData* envData {gameSystem->getSystemEnvData()};
-        const LaunchCommand* integrated {nullptr};
-        for (const LaunchCommand& command : envData->mLaunchCommands) {
-            if (command.integrated &&
-                (command.system.empty() || command.system == system)) {
-                integrated = &command;
-                break;
-            }
-        }
-        if (integrated == nullptr) {
-            error = "system \"" + system + "\" has no integrated launcher";
-            showMessage(error);
-            return false;
-        }
 
         LaunchPresets::DevicePresetReader devices;
         std::string deviceError;
@@ -380,26 +439,57 @@ namespace OptionEditor
             return false;
         }
 
-        Configurator::Client client;
-        Configurator::OptionDescriptor descriptor;
-        Configurator::Error clientError;
-        if (!client.options(integrated->command, system, descriptor, clientError)) {
-            error = "cannot load the option descriptor: " + clientError.describe();
+        return createAndPushEditor(game, sourceUuid, sourceName, launcherLabel, optionSetJson,
+                                   error, std::move(onLaunch));
+    }
+
+    bool openAdHoc(FileData* game,
+                   const std::string& sourcePresetUuid,
+                   const std::string& launcherLabel,
+                   const std::string& optionSetJson,
+                   std::string& error)
+    {
+        error.clear();
+        if (!editingAllowed()) {
+            error = "the option editor is not available in kid or kiosk mode";
+            showMessage(std::string {_("OPTION EDITOR")} + "\n\n" +
+                        _("NOT AVAILABLE IN KID OR KIOSK MODE"));
+            return false;
+        }
+        if (game == nullptr || game->getType() != GAME) {
+            error = "no game is selected for the option editor";
             showMessage(error);
             return false;
         }
-
-        LaunchPresets::PresetEditor editor;
-        std::string loadError;
-        if (!editor.load(descriptor, system, sourceUuid, sourceName, launcherLabel, optionSetJson,
-                         loadError)) {
-            error = "cannot open the option set: " + loadError;
+        SystemData* gameSystem {game->getSourceFileData()->getSystem()};
+        if (gameSystem == nullptr || gameSystem->getSystemEnvData() == nullptr) {
+            error = "the game system is not available for the option editor";
             showMessage(error);
             return false;
         }
-
-        Window::getInstance()->pushGui(
-            new GuiOptionEditor(game, std::move(editor), store, std::move(onLaunch)));
-        return true;
+        const std::string system {gameSystem->getName()};
+        std::string sourceName;
+        LaunchPresets::DevicePresetReader devices;
+        std::string deviceError;
+        if (devices.loadFile(LaunchPresets::DevicePresetReader::defaultPresetsPath(),
+                             deviceError)) {
+            if (const LaunchPresets::DevicePreset* devicePreset {
+                    devices.findPreset(system, sourcePresetUuid)}) {
+                sourceName = devicePreset->name;
+            }
+        }
+        if (sourceName.empty()) {
+            if (ProfilePresets::Store* store {ProfileMode::presetStore()}) {
+                ProfilePresets::UserPreset preset;
+                bool found {false};
+                std::string storeError;
+                if (store->getUserPreset(sourcePresetUuid, preset, found, storeError) && found)
+                    sourceName = preset.name;
+            }
+        }
+        if (sourceName.empty())
+            sourceName = sourcePresetUuid;
+        return createAndPushEditor(game, sourcePresetUuid, sourceName, launcherLabel,
+                                   optionSetJson, error, nullptr);
     }
 } // namespace OptionEditor

@@ -41,6 +41,9 @@ namespace Configurator
         std::string describe() const;
     };
 
+    // Parses a configurator error document written to stderr on exit 78.
+    bool parseErrorText(const std::string& text, Error& error);
+
     enum class ValueKind {
         Bool,
         String,

@@ -1,0 +1,45 @@
+# Exit 78 from the configurator is reported as a configuration error naming its JSON message,
+# for both a resolved preset launch and an ad-hoc launch, and changes no default.
+wait-text "Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+capture error-78-before
+key return down
+key return up
+wait-text "CONFIGURATION ERROR" 600
+assert-text "gamegenie.nes not installed"
+assert-absent "AD-HOC LAUNCH FAILED"
+capture error-78-preset
+key return down
+key return up
+wait-frames 30
+assert-absent "CONFIGURATION ERROR"
+
+open-option-editor "22222222-2222-4222-8222-222222222222"
+wait-text "LAUNCH OPTIONS" 300
+key down down
+key down up
+wait-frames 3
+key return down
+key return up
+wait-text "retroarch.video_threaded[visible=1,available=1,value=false]" 120
+wait-frames 5
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "CONFIGURATION ERROR" 600
+assert-text "gamegenie.nes not installed"
+assert-absent "AD-HOC LAUNCH FAILED"
+capture error-78-adhoc
+key return down
+key return up
+wait-frames 30
+assert-absent "LAUNCH OPTIONS"
+assert-absent "CONFIGURATION ERROR"
+quit

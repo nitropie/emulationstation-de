@@ -1,0 +1,40 @@
+{
+  "runs": 2,
+  "profile": {
+    "fixture": "profilelaunchpreset",
+    "id": "bbb35f7a-a579-4721-8510-2f777c27225a",
+    "metadata": "profile.json",
+    "role": "user"
+  },
+  "launch": [
+    "adhoc-success.txt"
+  ],
+  "files": [
+    {
+      "path": "fake-configurator/run-log.json",
+      "golden": "run-log.adhoc-success.golden.json",
+      "mask": [
+        {
+          "pattern": "/[^\"]*",
+          "replace": "<PATH>"
+        }
+      ]
+    }
+  ],
+  "database": [
+    {
+      "path": "profile/profile.db",
+      "golden": "dump-adhoc-success.json",
+      "mask": [
+        {
+          "pattern": "\"lastplayed\": \"[0-9]{8}T[0-9]{6}\"",
+          "replace": "\"lastplayed\": \"<TS>\""
+        },
+        {
+          "pattern": "\"playtime_sec\": [01](?![0-9])",
+          "replace": "\"playtime_sec\": <PT>"
+        }
+      ]
+    }
+  ]
+}

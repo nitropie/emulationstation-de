@@ -1,0 +1,34 @@
+# Launching an edited ad-hoc configuration with exit status 0 persists the ad-hoc option
+# set and makes it the game default.
+wait-text "Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+open-option-editor "22222222-2222-4222-8222-222222222222"
+wait-text "LAUNCH OPTIONS" 300
+assert-text "option-editor system=nes source=22222222-2222-4222-8222-222222222222"
+assert-text "retroarch.video_threaded[visible=1,available=1,value=true]"
+
+# Threaded video is row 2; toggle it true -> false.
+key down down
+key down up
+wait-frames 3
+key return down
+key return up
+wait-text "retroarch.video_threaded[visible=1,available=1,value=false]" 120
+wait-frames 5
+capture adhoc-success-edited
+
+# Cursor stays on Threaded video: down -> Lock-on Game Genie, down -> LAUNCH.
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-frames 120
+assert-absent "LAUNCH OPTIONS"
+assert-absent "AD-HOC LAUNCH FAILED"
+quit

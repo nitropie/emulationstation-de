@@ -331,8 +331,19 @@ void GuiLaunchPresets::executeAction(const LaunchPresets::PickerActionKind kind,
 
     const LaunchPresets::PickerPreset selected {*preset};
     if (kind == LaunchPresets::PickerActionKind::Launch) {
-        const std::string label {selected.launcherLabel};
-        ViewController::getInstance()->launchGameWithPreset(mGame, label);
+        if (selected.integrated && selected.kind != LaunchPresets::PickerPresetKind::Naked) {
+            FileData::LaunchSelection selection;
+            selection.adHoc = false;
+            selection.editedAdHoc = false;
+            selection.launcherLabel = selected.launcherLabel;
+            selection.presetUuid = selected.uuid;
+            selection.optionSetJson = selected.optionSetJson;
+            ViewController::getInstance()->launchGameWithSelection(mGame, selection);
+        }
+        else {
+            const std::string label {selected.launcherLabel};
+            ViewController::getInstance()->launchGameWithPreset(mGame, label);
+        }
         delete this;
         return;
     }

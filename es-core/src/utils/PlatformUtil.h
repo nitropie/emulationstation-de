@@ -49,6 +49,12 @@ namespace Utils
         int launchGameUnix(const std::string& cmdUtf8,
                            const std::string& startDirectory,
                            bool runInBackground);
+        // Runs a launch command in the foreground and returns its exit status, capturing
+        // standard error separately. The launcher writes its diagnostics there (for example
+        // the configurator's JSON error on exit 78).
+        int launchGameUnixCaptured(const std::string& cmdUtf8,
+                                   const std::string& startDirectory,
+                                   std::string& stderrOutput);
         int launchGameWindows(const std::wstring& cmdUtf16,
                               const std::wstring& startDirectory,
                               bool runInBackground,

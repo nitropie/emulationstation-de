@@ -1,0 +1,14 @@
+{
+  "command": "run",
+  "config_in_runtime": true,
+  "option_set": "{\"schema\":\"nitropie.option-set\",\"version\":1,\"system\":\"nes\",\"components\":{\"retroarch\":{\"version\":1,\"values\":{\"core\":\"fceumm\",\"fake_status\":\"compatible\",\"retroarch.video_threaded\":true}},\"fceumm\":{\"version\":1,\"values\":{\"fceumm.game_genie\":false}}}}",
+  "run_arguments": [
+    "--system",
+    "nes",
+    "--config",
+    "/placeholder",
+    "--",
+    "/placeholder"
+  ],
+  "system": "nes"
+}

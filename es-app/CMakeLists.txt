@@ -95,6 +95,7 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DeviceLaunchPresets.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DeviceSettingsStore.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/GuestExit.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/IntegratedLaunch.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/KioskExit.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/LaunchPresetEditor.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/LaunchPresetPicker.h
@@ -209,6 +210,7 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/AvatarManifest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ConfiguratorClient.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DeviceLaunchPresets.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/IntegratedLaunch.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/LaunchPresetEditor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/LaunchPresetPicker.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/LaunchPresetResolver.cpp
@@ -622,6 +624,7 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/LaunchPresetTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/LaunchPresetEditorTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/LaunchPresetPickerTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/IntegratedLaunchTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/MediaLookupTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ImageConsumerTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/MiximageConsumerTests.cpp

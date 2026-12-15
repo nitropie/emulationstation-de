@@ -25,6 +25,12 @@
 #include <SDL2/SDL_events.h>
 
 #if !defined(_WIN64)
+#include <cerrno>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #endif
 
@@ -337,6 +343,92 @@ namespace Utils
             return returnValue;
 
 #else
+            return 0;
+#endif
+        }
+
+        int launchGameUnixCaptured(const std::string& cmdUtf8,
+                                   const std::string& startDirectory,
+                                   std::string& stderrOutput)
+        {
+            stderrOutput.clear();
+#if defined(__unix__) || defined(__APPLE__) || defined(__HAIKU__)
+            char stderrTemplate[] {"/tmp/es-de-launch-stderr-XXXXXX"};
+            const int stderrFd {mkstemp(stderrTemplate)};
+            if (stderrFd < 0) {
+                LOG(LogError) << "launchGameUnixCaptured - cannot create stderr file: "
+                              << std::strerror(errno);
+                return -1;
+            }
+            ::fchmod(stderrFd, 0600);
+            ::close(stderrFd);
+            const std::string stderrPath {stderrTemplate};
+
+            std::string command {cmdUtf8 + " 2> " + stderrPath};
+            if (startDirectory != "")
+                command = "cd " + startDirectory + " && " + command;
+
+            FILE* commandPipe {popen(command.c_str(), "r")};
+            if (commandPipe == nullptr) {
+                LOG(LogError) << "launchGameUnixCaptured - couldn't open pipe to command";
+                ::unlink(stderrPath.c_str());
+                return -1;
+            }
+
+            std::array<char, 128> buffer {};
+            std::string commandOutput;
+            const int fd {fileno(commandPipe)};
+            fd_set readfds;
+            struct timeval timeout;
+            SDL_Event event {};
+
+            while (true) {
+                FD_ZERO(&readfds);
+                FD_SET(fd, &readfds);
+                timeout.tv_sec = 0;
+                timeout.tv_usec = 10000;
+                if (select(fd + 1, &readfds, nullptr, nullptr, &timeout) != 0) {
+                    if (fgets(buffer.data(), buffer.size(), commandPipe) != nullptr)
+                        commandOutput.append(
+                            commandOutput.length() < MAX_GAME_LOG_OUTPUT ? buffer.data() : "");
+                    else
+                        break;
+                }
+                while (SDL_PollEvent(&event)) {
+                    if (event.type == SDL_CONTROLLERDEVICEADDED ||
+                        event.type == SDL_CONTROLLERDEVICEREMOVED)
+                        InputManager::getInstance().parseEvent(event);
+                }
+            }
+
+            const int status {pclose(commandPipe)};
+            const int exitCode {
+                WIFEXITED(status) ? WEXITSTATUS(status) :
+                WIFSIGNALED(status) ? 128 + WTERMSIG(status) :
+                                      1};
+
+            {
+                std::ifstream input {stderrPath, std::ios::binary};
+                if (input.is_open()) {
+                    stderrOutput.assign(std::istreambuf_iterator<char> {input},
+                                        std::istreambuf_iterator<char> {});
+                    if (stderrOutput.size() > MAX_GAME_LOG_OUTPUT)
+                        stderrOutput.resize(MAX_GAME_LOG_OUTPUT);
+                }
+            }
+            ::unlink(stderrPath.c_str());
+
+            if (exitCode != 0) {
+                LOG(LogDebug) << "launchGameUnixCaptured - return value " << exitCode;
+            }
+            else if (!commandOutput.empty()) {
+                LOG(LogDebug) << "Platform::launchGameUnixCaptured(): Output from launched game:\n"
+                              << commandOutput;
+            }
+            return exitCode;
+#else
+            (void)cmdUtf8;
+            (void)startDirectory;
             return 0;
 #endif
         }

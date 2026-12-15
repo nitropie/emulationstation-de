@@ -1,0 +1,14 @@
+# A normal launch of an integrated system resolves the effective device system default,
+# writes its option set to the runtime directory and runs the configurator's run protocol.
+wait-text "Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+capture preset-launch-before
+key return down
+key return up
+wait-frames 120
+assert-absent "CONFIGURATION ERROR"
+assert-absent "AD-HOC LAUNCH FAILED"
+quit

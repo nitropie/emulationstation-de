@@ -1,0 +1,36 @@
+# An ad-hoc launch with exit status 1 offers Reconfigure: the editor reopens with the edited
+# ad-hoc values intact and profile.db gains no default or ad-hoc configuration.
+wait-text "Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+open-option-editor "22222222-2222-4222-8222-222222222222"
+wait-text "LAUNCH OPTIONS" 300
+key down down
+key down up
+wait-frames 3
+key return down
+key return up
+wait-text "retroarch.video_threaded[visible=1,available=1,value=false]" 120
+wait-frames 5
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "AD-HOC LAUNCH FAILED" 300
+
+# RECONFIGURE is the second button.
+key right down
+key right up
+key return down
+key return up
+wait-text "LAUNCH OPTIONS" 300
+assert-text "option-editor system=nes source=22222222-2222-4222-8222-222222222222"
+assert-text "retroarch.video_threaded[visible=1,available=1,value=false]"
+assert-absent "AD-HOC LAUNCH FAILED"
+capture adhoc-reconfigure-editor
+quit

@@ -49,6 +49,8 @@ public:
 
     // Launch a game with a specific launch preset, used by GuiLaunchPresets.
     void launchGameWithPreset(FileData* game, const std::string& label);
+    // Launch a game with an explicit integrated preset or edited ad-hoc selection.
+    void launchGameWithSelection(FileData* game, const FileData::LaunchSelection& selection);
 
     // If a basic view detected a metadata change, it can request to recreate
     // the current gamelist view (as it may change to be detailed).
@@ -199,7 +201,9 @@ private:
     ViewController() noexcept;
 
     void launch(FileData* game);
-    void doLaunch(FileData* game, const std::string& label);
+    void doLaunch(FileData* game,
+                  const std::string& label,
+                  const FileData::LaunchSelection* selection = nullptr);
 
     Renderer* mRenderer;
     std::string mNoGamesErrorMessage;

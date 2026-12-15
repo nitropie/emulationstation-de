@@ -157,7 +157,19 @@ public:
         NO_RULES
     };
 
+    // A preset (or ad-hoc edit) selected explicitly by the picker or option editor. An
+    // ad-hoc launched from the editor sets `adHoc` and `editedAdHoc`; the stored ad-hoc game
+    // default resolved for a normal launch sets `adHoc` only.
+    struct LaunchSelection {
+        bool adHoc {false};
+        bool editedAdHoc {false};
+        std::string launcherLabel;
+        std::string presetUuid;
+        std::string optionSetJson;
+    };
+
     void launchGame(const std::string& selectedLabel = "");
+    void launchGame(const LaunchSelection& selection);
     std::string getDefaultLaunchPresetLabel();
     const std::pair<std::string, FileData::findEmulatorResult> findEmulator(std::string& command,
                                                                             const bool preCommand);
@@ -201,6 +213,8 @@ protected:
     std::string mSortTypeString = "";
 
 private:
+    void launchGameInternal(const std::string& selectedLabel, const LaunchSelection* selection);
+
     // The first existing media file of one media category for this game, or an empty string.
     const std::string findMediaFile(const std::string& subdirectory,
                                     const std::vector<std::string>& extensions) const;

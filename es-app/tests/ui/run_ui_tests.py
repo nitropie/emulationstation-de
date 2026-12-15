@@ -1315,11 +1315,17 @@ def stage_profile(fixture_root,
     role = profile.get("role", "user")
     if role not in ("guest", "user", "admin"):
         fail(f"profile.role must be guest, user or admin, got {role!r}")
+    # The appliance service gives every profile child its own XDG_RUNTIME_DIR; the integrated
+    # launch path writes its per-launch option set there.
+    runtime_dir = os.path.join(run_dir, "runtime")
+    os.makedirs(runtime_dir, exist_ok=True)
+    os.chmod(runtime_dir, 0o700)
     env = {
         "NITROPIE_PROFILE_CATALOG": catalog_path,
         "NITROPIE_PROFILE_ID": profile["id"],
         "NITROPIE_PROFILE_SETTINGS": bundle_path,
         "NITROPIE_PROFILE_ROLE": role,
+        "XDG_RUNTIME_DIR": runtime_dir,
     }
     return home, appdata, env
 

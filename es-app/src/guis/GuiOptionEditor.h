@@ -70,6 +70,13 @@ namespace OptionEditor
               const std::string& presetIdentifier,
               std::string& error,
               std::function<void(const std::string&)> onLaunch = nullptr);
+
+    // Reopens the editor with the ad-hoc values kept after a failed ad-hoc launch.
+    bool openAdHoc(FileData* game,
+                   const std::string& sourcePresetUuid,
+                   const std::string& launcherLabel,
+                   const std::string& optionSetJson,
+                   std::string& error);
 } // namespace OptionEditor
 
 #endif // ES_APP_GUIS_GUI_OPTION_EDITOR_H

@@ -915,6 +915,12 @@ namespace Configurator
 #endif
     }
 
+    bool parseErrorText(const std::string& text, Error& error)
+    {
+        error = Error {};
+        return parseConfiguratorError(text, error);
+    }
+
     bool Client::invoke(const std::string& launcherPrefix,
                         const std::vector<std::string>& arguments,
                         int& exitCode,

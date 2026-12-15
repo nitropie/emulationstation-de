@@ -1,0 +1,32 @@
+# An ad-hoc launch with exit status 1 offers Reset; Reset discards the edited copy and keeps
+# the previous game default (seeded Player Choice) in profile.db.
+wait-text "Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+open-option-editor "22222222-2222-4222-8222-222222222222"
+wait-text "LAUNCH OPTIONS" 300
+key down down
+key down up
+wait-frames 3
+key return down
+key return up
+wait-text "retroarch.video_threaded[visible=1,available=1,value=false]" 120
+wait-frames 5
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "AD-HOC LAUNCH FAILED" 300
+capture adhoc-reset-dialog
+
+# Reset is the first button.
+key return down
+key return up
+wait-frames 30
+assert-absent "AD-HOC LAUNCH FAILED"
+quit

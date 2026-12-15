@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fake configurator implementing the options/validate/migrate protocol for unit tests."""
+"""Fake configurator implementing the options/validate/migrate/run protocol for UI tests."""
 
 import json
 import os
@@ -25,7 +25,7 @@ def emit_error(code, message):
 
 def find_subcommand(arguments):
     for index, argument in enumerate(arguments):
-        if argument in ("options", "validate", "migrate"):
+        if argument in ("options", "validate", "migrate", "run"):
             return index, argument
     return None, None
 
@@ -46,13 +46,32 @@ def log_invocation(command, system):
             handle.write(f"{command} {system}\n")
 
 
+def record_run(arguments, rest, system, config_path, option_set_text):
+    run_log = option_value(arguments, "--run-log")
+    if not run_log:
+        return
+    runtime_dir = os.environ.get("XDG_RUNTIME_DIR", "")
+    config_abs = os.path.abspath(config_path)
+    runtime_abs = os.path.abspath(runtime_dir) if runtime_dir else ""
+    in_runtime = bool(runtime_abs) and (
+        config_abs == runtime_abs or config_abs.startswith(runtime_abs + os.sep)
+    )
+    document = {
+        "command": "run",
+        "system": system,
+        "run_arguments": rest,
+        "config_in_runtime": in_runtime,
+        "option_set": option_set_text,
+    }
+    with open(run_log, "w", encoding="utf-8") as handle:
+        json.dump(document, handle, sort_keys=True, indent=2)
+        handle.write("\n")
+
+
 def main():
     arguments = sys.argv[1:]
     index, command = find_subcommand(arguments)
     if command is None:
-        # Until the integrated launch path appends a subcommand, the picker's launch action
-        # runs the opaque launcher prefix through the legacy label path. Treat that invocation
-        # as a successful emulator launch so the action stays observable.
         if "--emulator" in arguments:
             return 0
         emit_error("usage", "missing subcommand")
@@ -84,7 +103,8 @@ def main():
     if not config_path:
         emit_error("usage", "missing --config")
     try:
-        option_set = json.loads(Path(config_path).read_text(encoding="utf-8"))
+        option_set_text = Path(config_path).read_text(encoding="utf-8")
+        option_set = json.loads(option_set_text)
     except Exception as error:
         emit_error("config_error", f"invalid option set: {error}")
 
@@ -136,6 +156,25 @@ def main():
             values.pop("fake_status", None)
             component["version"] = int(component.get("version", 1)) + 1
         print(json.dumps(option_set))
+        return 0
+
+    if command == "run":
+        if "--" not in rest:
+            emit_error("usage", "missing -- separator")
+        separator = rest.index("--")
+        if separator + 1 >= len(rest):
+            emit_error("usage", "missing ROM after --")
+        record_run(arguments, rest, system, config_path, option_set_text)
+        run_exit = option_value(arguments, "--fake-run-exit")
+        try:
+            exit_code = int(run_exit) if run_exit is not None else 0
+        except ValueError:
+            exit_code = 1
+        if exit_code == 78:
+            message = option_value(arguments, "--fake-run-error") or "fake run configuration error"
+            emit_error("config_error", message)
+        if exit_code != 0:
+            return exit_code
         return 0
 
     emit_error("usage", "unknown subcommand")

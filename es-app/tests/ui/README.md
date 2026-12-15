@@ -196,7 +196,7 @@ personal tags or preference elements disagree with the database changes nothing 
 
 When the database cannot be resolved (a corrupt or newer schema), the frontend shows the reason
 before it offers the library and holds off the start view. `profileunresolved` seeds
-`PRAGMA user_version = 2`, so its only button quits and the scenario uses `expect-exit` and pins
+`PRAGMA user_version = 3`, so its only button quits and the scenario uses `expect-exit` and pins
 the database bytes. `profileflushfail` seeds write-failure triggers on `play_status` so the flush
 fails deterministically; the message box names the failed group and the stored rows stay
 unchanged. `noprofile-state-ignored` plants a state file without the profile environment and

@@ -1,4 +1,5 @@
 {
+  "ad_hoc_configs": [],
   "game_prefs": [],
   "play_status": [],
   "profile_meta": [
@@ -33,5 +34,8 @@
   ],
   "system_prefs": [],
   "ui_settings": [],
-  "user_version": 1
+  "user_game_defaults": [],
+  "user_presets": [],
+  "user_system_defaults": [],
+  "user_version": 2
 }

@@ -96,6 +96,7 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileDatabase.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileJson.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileMetadata.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfilePresetStore.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileChooserModel.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileChooserController.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileMode.h
@@ -199,6 +200,7 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileDatabase.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileJson.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileMetadata.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfilePresetStore.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileChooserModel.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileChooserController.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/PasscodeEntry.cpp
@@ -606,6 +608,7 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileLoadTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSaveTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileDatabaseTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfilePresetStoreTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/TestEnvironment.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/MetaDataOwnershipTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileRecordKeyTests.cpp

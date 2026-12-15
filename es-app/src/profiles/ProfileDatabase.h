@@ -3,15 +3,17 @@
 //  ES-DE Frontend
 //  ProfileDatabase.h
 //
-//  The profile's SQLite database: one connection, the v1 schema and the open-time safety checks.
+//  The profile's SQLite database: one connection, the current schema and the open-time safety
+//  checks.
 //
 //  A profile owns exactly one database, P/<profile-id>/profile.db, and ES-DE is its only writer.
 //  The file is opened in WAL mode with synchronous=FULL so that a crash or a power loss on an SD
 //  card leaves either the old or the new state. The schema version lives in PRAGMA user_version;
-//  a file written by a newer frontend is unresolved and is never modified or downgraded. In
-//  read-only mode the file is never created, and an uninitialized or newer file stays untouched.
-//  A cleanly stopped WAL file (no -wal, or an empty one) is read as an immutable snapshot, since
-//  a read-only connection cannot create the shared-memory index a normal WAL open needs.
+//  a file written by a newer frontend is unresolved and is never modified or downgraded. An older
+//  schema is migrated one step at a time on a read-write open; in read-only mode the file is never
+//  created or migrated and an older file stays untouched and readable. A cleanly stopped WAL file
+//  (no -wal, or an empty one) is read as an immutable snapshot, since a read-only connection cannot
+//  create the shared-memory index a normal WAL open needs.
 //
 
 #ifndef ES_APP_PROFILES_PROFILE_DATABASE_H
@@ -26,14 +28,15 @@ class ProfileDatabase
 {
 public:
     enum class OpenMode {
-        // Creates the file and the v1 schema when the file is new.
+        // Creates the file and the current schema when the file is new, and migrates older files.
         readWrite,
-        // Reads an existing v1 file. A missing, uninitialized or newer file is unresolved.
+        // Reads an existing current-schema file (and the v1 tables of an older file without
+        // migrating it). A missing, uninitialized or newer file is unresolved.
         readOnly
     };
 
     // The schema version written by this frontend.
-    static constexpr int kSchemaVersion {1};
+    static constexpr int kSchemaVersion {2};
 
     // Opens the database and either resolves it or records why it cannot be used. A rejected file
     // is left byte-identical on disk.
@@ -65,8 +68,11 @@ private:
     bool configureConnection();
     bool configureJournal();
     bool readSchemaVersion();
+    bool verifySchema();
     bool verifySchemaV1();
     bool createSchemaV1();
+    bool migrateSchema();
+    bool applySchemaV2();
     void close();
     void reject(const std::string& reason);
 

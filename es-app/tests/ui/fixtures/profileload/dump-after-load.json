@@ -1,4 +1,5 @@
 {
+  "ad_hoc_configs": [],
   "game_prefs": [
     {
       "altemulator": null,
@@ -100,5 +101,8 @@
     }
   ],
   "ui_settings": [],
-  "user_version": 1
+  "user_game_defaults": [],
+  "user_presets": [],
+  "user_system_defaults": [],
+  "user_version": 2
 }

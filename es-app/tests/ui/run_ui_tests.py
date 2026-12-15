@@ -94,7 +94,7 @@ REQUEST_ID_RE = re.compile(r'"requestId":"[0-9a-f]{32}"')
 # members sorted by key, no spaces, empty strings written as null, and strings escaped exactly
 # like rapidjson's Writer (uppercase \u00XX for control characters).
 
-PROFILE_DB_SCHEMA_VERSION = 1
+PROFILE_DB_SCHEMA_VERSION = 2
 PROFILE_DB_SEED_CREATED_AT = "2026-01-01T00:00:00Z"
 PROFILE_DB_SEED_SUMMARY = "Seeded UI test fixture"
 
@@ -197,6 +197,37 @@ PROFILE_DB_SCHEMA_V1 = (
          rel_path  TEXT NOT NULL,
          sha256    TEXT NOT NULL REFERENCES override_blobs(sha256),
          PRIMARY KEY (rev_id, emulator, rel_path)
+       )""",
+)
+
+PROFILE_DB_SCHEMA_V2 = (
+    """CREATE TABLE user_presets (
+         uuid             TEXT PRIMARY KEY,
+         name             TEXT NOT NULL,
+         system           TEXT NOT NULL,
+         launcher_label   TEXT NOT NULL,
+         option_set_json  TEXT NOT NULL
+       )""",
+    """CREATE INDEX idx_user_presets_system ON user_presets(system, name)""",
+    """CREATE TABLE user_game_defaults (
+         system       TEXT NOT NULL,
+         game_key     TEXT NOT NULL,
+         preset_uuid  TEXT REFERENCES user_presets(uuid) ON DELETE CASCADE,
+         ad_hoc       INTEGER NOT NULL DEFAULT 0 CHECK (ad_hoc IN (0, 1)),
+         PRIMARY KEY (system, game_key),
+         CHECK ((ad_hoc = 0 AND preset_uuid IS NOT NULL) OR
+                (ad_hoc = 1 AND preset_uuid IS NULL))
+       )""",
+    """CREATE TABLE user_system_defaults (
+         system       TEXT PRIMARY KEY,
+         preset_uuid  TEXT NOT NULL REFERENCES user_presets(uuid) ON DELETE CASCADE
+       )""",
+    """CREATE TABLE ad_hoc_configs (
+         system             TEXT NOT NULL,
+         game_key           TEXT NOT NULL,
+         option_set_json    TEXT NOT NULL,
+         source_preset_uuid TEXT NOT NULL REFERENCES user_presets(uuid) ON DELETE CASCADE,
+         PRIMARY KEY (system, game_key)
        )""",
 )
 
@@ -323,7 +354,7 @@ def profile_spec_from_fixture(fixture_root, metadata_name):
 def profile_seed_options(fixture_root):
     """Optional fixture controls for the seeder: schema_version and extra setup SQL.
 
-    profileunresolved raises user_version to 2 on a complete v1 database, and profileflushfail
+    profileunresolved raises user_version to 3 on a complete current database, and profileflushfail
     installs the write-failure triggers. Both live in the fixture, not in the frontend.
     """
     path = os.path.join(fixture_root, "seed-options.json")
@@ -467,14 +498,17 @@ def seed_profile_database(path, spec):
         if mode is None or mode[0] != "wal":
             fail(f"{path}: could not switch the seeded database to WAL")
         connection.execute("PRAGMA foreign_keys = ON")
-        for statement in PROFILE_DB_SCHEMA_V1:
-            connection.execute(statement)
-        setup_sql = spec.get("setup_sql", [])
-        if not isinstance(setup_sql, list) or not all(isinstance(item, str) for item in setup_sql):
-            fail(f"{path}: setup_sql must be a list of SQL statements")
         schema_version = spec.get("schema_version", PROFILE_DB_SCHEMA_VERSION)
         if not isinstance(schema_version, int) or schema_version < 1:
             fail(f"{path}: schema_version must be a positive integer")
+        for statement in PROFILE_DB_SCHEMA_V1:
+            connection.execute(statement)
+        if schema_version >= 2:
+            for statement in PROFILE_DB_SCHEMA_V2:
+                connection.execute(statement)
+        setup_sql = spec.get("setup_sql", [])
+        if not isinstance(setup_sql, list) or not all(isinstance(item, str) for item in setup_sql):
+            fail(f"{path}: setup_sql must be a list of SQL statements")
         connection.execute(f"PRAGMA user_version = {schema_version}")
 
         connection.execute(
@@ -652,6 +686,11 @@ PROFILE_DB_DUMP_TABLES = (
      "rev_id, scope_type, scope_key, parent_rev_id, restored_from, created_at, source, label, "
      "pinned, summary, payload_json, payload_sha256",
      "rev_id"),
+    ("user_presets", "uuid, name, system, launcher_label, option_set_json", "uuid"),
+    ("user_game_defaults", "system, game_key, preset_uuid, ad_hoc", "system, game_key"),
+    ("user_system_defaults", "system, preset_uuid", "system"),
+    ("ad_hoc_configs", "system, game_key, option_set_json, source_preset_uuid",
+     "system, game_key"),
 )
 
 

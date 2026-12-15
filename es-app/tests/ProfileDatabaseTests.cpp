@@ -129,6 +129,20 @@ namespace
         return values;
     }
 
+    std::string schemaSnapshot(sqlite3* db)
+    {
+        const std::vector<std::string> objects {textColumn(
+            db,
+            "SELECT type || ':' || name || ':' || COALESCE(sql, '') FROM sqlite_master "
+            "WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name")};
+        std::string snapshot;
+        for (const std::string& object : objects) {
+            snapshot += object;
+            snapshot.push_back('\n');
+        }
+        return snapshot;
+    }
+
     // The UI settings materializer used by most cases: the payload is the theme name.
     bool materializeUiTheme(sqlite3* db, const std::string& payloadJson, std::string& error)
     {
@@ -234,16 +248,18 @@ TEST_CASE(schemaV1CreatesEveryObjectAndAppliesTheConnectionSettings)
     const fs::path path {directory / "profile.db"};
 
     const std::vector<std::string> expectedTables {
-        "custom_collection_items", "custom_collections", "game_launch_configs",
-        "game_launch_files",       "game_prefs",         "override_blobs",
-        "play_status",             "profile_meta",       "revisions",
-        "scope_heads",             "system_prefs",       "ui_settings"};
+        "ad_hoc_configs",       "custom_collection_items", "custom_collections",
+        "game_launch_configs",  "game_launch_files",       "game_prefs",
+        "override_blobs",       "play_status",             "profile_meta",
+        "revisions",            "scope_heads",             "system_prefs",
+        "ui_settings",          "user_game_defaults",      "user_presets",
+        "user_system_defaults"};
 
     {
         ProfileDatabase database {path.string()};
         EXPECT(database.isResolved());
         EXPECT(database.error().empty());
-        EXPECT(database.schemaVersion() == 1);
+        EXPECT(database.schemaVersion() == 2);
         EXPECT(database.mode() == ProfileDatabase::OpenMode::readWrite);
         EXPECT(database.handle() != nullptr);
         if (database.handle() == nullptr)
@@ -254,32 +270,128 @@ TEST_CASE(schemaV1CreatesEveryObjectAndAppliesTheConnectionSettings)
         EXPECT(integer(db, "PRAGMA synchronous") == 2);
         EXPECT(integer(db, "PRAGMA foreign_keys") == 1);
         EXPECT(integer(db, "PRAGMA busy_timeout") == 5000);
-        EXPECT(integer(db, "PRAGMA user_version") == 1);
+        EXPECT(integer(db, "PRAGMA user_version") == 2);
 
         EXPECT(textColumn(db, "SELECT name FROM sqlite_master WHERE type = 'table' "
                               "AND name NOT LIKE 'sqlite_%' ORDER BY name") == expectedTables);
         EXPECT(textColumn(db, "SELECT name FROM sqlite_master WHERE type = 'index' "
                               "AND name = 'idx_revisions_scope'") ==
                std::vector<std::string> {"idx_revisions_scope"});
+        EXPECT(textColumn(db, "SELECT name FROM sqlite_master WHERE type = 'index' "
+                              "AND name = 'idx_user_presets_system'") ==
+               std::vector<std::string> {"idx_user_presets_system"});
         EXPECT(textColumn(db, "SELECT name FROM pragma_table_info('revisions') ORDER BY cid") ==
                (std::vector<std::string> {"rev_id", "scope_type", "scope_key", "parent_rev_id",
                                           "restored_from", "created_at", "source", "label",
                                           "pinned", "summary", "payload_json",
                                           "payload_sha256"}));
+        EXPECT(textColumn(db, "SELECT name FROM pragma_table_info('user_presets') ORDER BY cid") ==
+               (std::vector<std::string> {"uuid", "name", "system", "launcher_label",
+                                          "option_set_json"}));
+        EXPECT(textColumn(db, "SELECT name FROM pragma_table_info('user_game_defaults') ORDER BY cid") ==
+               (std::vector<std::string> {"system", "game_key", "preset_uuid", "ad_hoc"}));
+        EXPECT(textColumn(db, "SELECT name FROM pragma_table_info('user_system_defaults') ORDER BY cid") ==
+               (std::vector<std::string> {"system", "preset_uuid"}));
+        EXPECT(textColumn(db, "SELECT name FROM pragma_table_info('ad_hoc_configs') ORDER BY cid") ==
+               (std::vector<std::string> {"system", "game_key", "option_set_json",
+                                          "source_preset_uuid"}));
     }
 
-    // Reopening an existing v1 file is idempotent: no second schema, no version change.
+    // Reopening an existing current file is idempotent: no second schema, no version change.
     {
         ProfileDatabase database {path.string()};
         EXPECT(database.isResolved());
-        EXPECT(database.schemaVersion() == 1);
+        EXPECT(database.schemaVersion() == 2);
         EXPECT(database.handle() != nullptr);
         if (database.handle() == nullptr)
             return;
-        EXPECT(integer(database.handle(), "PRAGMA user_version") == 1);
+        EXPECT(integer(database.handle(), "PRAGMA user_version") == 2);
         EXPECT(textColumn(database.handle(),
                           "SELECT name FROM sqlite_master WHERE type = 'table' "
                           "AND name NOT LIKE 'sqlite_%' ORDER BY name") == expectedTables);
+    }
+}
+
+TEST_CASE(freshCreateEqualsStepwiseMigrationAndKeepsV1Data)
+{
+    const fs::path directory {makeTempDirectory()};
+    const fs::path freshPath {directory / "fresh.db"};
+    const fs::path stepwisePath {directory / "stepwise.db"};
+
+    std::string freshSchema;
+    {
+        ProfileDatabase fresh {freshPath.string()};
+        EXPECT(fresh.isResolved());
+        if (!fresh.isResolved())
+            return;
+        EXPECT(integer(fresh.handle(), "PRAGMA user_version") == 2);
+        freshSchema = schemaSnapshot(fresh.handle());
+    }
+
+    // Build a real v1 database from the same schema statements and seed v1 rows that must survive.
+    {
+        ProfileDatabase seed {stepwisePath.string()};
+        EXPECT(seed.isResolved());
+    }
+    {
+        RawDatabase raw;
+        EXPECT(openRaw(stepwisePath, SQLITE_OPEN_READWRITE, raw));
+        if (raw.db == nullptr)
+            return;
+        EXPECT(execute(raw.db, "DROP INDEX idx_user_presets_system"));
+        EXPECT(execute(raw.db, "DROP TABLE user_game_defaults"));
+        EXPECT(execute(raw.db, "DROP TABLE user_system_defaults"));
+        EXPECT(execute(raw.db, "DROP TABLE ad_hoc_configs"));
+        EXPECT(execute(raw.db, "DROP TABLE user_presets"));
+        EXPECT(execute(raw.db, "INSERT INTO profile_meta (profile_id, display_name, avatar_id) "
+                               "VALUES ('profile-id', 'Migrated', 'dog')"));
+        EXPECT(execute(raw.db, "INSERT INTO game_prefs (system, record_type, record_path, hidden, "
+                               "hidemetadata, collectionsortname, screen, controller, altemulator) "
+                               "VALUES ('snes', 'game', 'Game.sfc', 0, 0, NULL, NULL, NULL, "
+                               "'lr-snes9x')"));
+        EXPECT(execute(raw.db, "PRAGMA user_version = 1"));
+        EXPECT(execute(raw.db, "PRAGMA wal_checkpoint(TRUNCATE)"));
+    }
+    {
+        RawDatabase raw;
+        EXPECT(openRaw(stepwisePath, SQLITE_OPEN_READONLY, raw));
+        if (raw.db == nullptr)
+            return;
+        EXPECT(integer(raw.db, "PRAGMA user_version") == 1);
+        EXPECT(integer(raw.db, "SELECT count(*) FROM sqlite_master WHERE name = 'user_presets'") ==
+               0);
+    }
+
+    // A read-only open of the older file reads the v1 tables without migrating it.
+    const fs::path v1ReadOnlyPath {directory / "v1-readonly.db"};
+    fs::copy_file(stepwisePath, v1ReadOnlyPath);
+    const std::string v1ReadOnlyBytes {readFileBytes(v1ReadOnlyPath)};
+    {
+        ProfileDatabase readOnly {v1ReadOnlyPath.string(), ProfileDatabase::OpenMode::readOnly};
+        EXPECT(readOnly.isResolved());
+        EXPECT(readOnly.schemaVersion() == 1);
+        if (readOnly.isResolved())
+            EXPECT(text(readOnly.handle(), "SELECT display_name FROM profile_meta") ==
+                   "Migrated");
+    }
+    EXPECT(readFileBytes(v1ReadOnlyPath) == v1ReadOnlyBytes);
+
+    {
+        ProfileDatabase migrated {stepwisePath.string()};
+        EXPECT(migrated.isResolved());
+        EXPECT(migrated.error().empty());
+        EXPECT(migrated.schemaVersion() == 2);
+        if (!migrated.isResolved())
+            return;
+        EXPECT(integer(migrated.handle(), "PRAGMA user_version") == 2);
+        EXPECT(schemaSnapshot(migrated.handle()) == freshSchema);
+        EXPECT(text(migrated.handle(), "SELECT display_name FROM profile_meta") == "Migrated");
+        EXPECT(text(migrated.handle(), "SELECT altemulator FROM game_prefs WHERE system = 'snes' "
+                                       "AND record_path = 'Game.sfc'") == "lr-snes9x");
+        EXPECT(integer(migrated.handle(), "SELECT count(*) FROM user_presets") == 0);
+        EXPECT(integer(migrated.handle(), "SELECT count(*) FROM user_game_defaults") == 0);
+        EXPECT(integer(migrated.handle(), "SELECT count(*) FROM user_system_defaults") == 0);
+        EXPECT(integer(migrated.handle(), "SELECT count(*) FROM ad_hoc_configs") == 0);
     }
 }
 
@@ -287,8 +399,8 @@ TEST_CASE(tooNewCorruptAndIncompleteFilesAreRefusedWithoutTouchingThem)
 {
     const fs::path directory {makeTempDirectory()};
 
-    // A complete v1 file that a newer frontend has stamped with a higher schema version. Its
-    // tables are intact, so only the version guard can refuse it.
+    // A complete current-schema file that a newer frontend has stamped with a higher schema
+    // version. Its tables are intact, so only the version guard can refuse it.
     const fs::path newer {directory / "newer.db"};
     {
         ProfileDatabase database {newer.string()};
@@ -297,21 +409,21 @@ TEST_CASE(tooNewCorruptAndIncompleteFilesAreRefusedWithoutTouchingThem)
     {
         RawDatabase raw;
         EXPECT(openRaw(newer, SQLITE_OPEN_READWRITE, raw));
-        EXPECT(execute(raw.db, "PRAGMA user_version = 2"));
+        EXPECT(execute(raw.db, "PRAGMA user_version = 3"));
     }
     const std::string newerBytes {readFileBytes(newer)};
     EXPECT(!newerBytes.empty());
     {
         RawDatabase raw;
         EXPECT(openRaw(newer, SQLITE_OPEN_READWRITE, raw));
-        EXPECT(integer(raw.db, "PRAGMA user_version") == 2);
+        EXPECT(integer(raw.db, "PRAGMA user_version") == 3);
         EXPECT(integer(raw.db, "SELECT count(*) FROM sqlite_master WHERE type = 'table' "
                                "AND name = 'profile_meta'") == 1);
     }
     {
         RawDatabase raw;
         EXPECT(openRaw(newer, SQLITE_OPEN_READWRITE, raw));
-        EXPECT(integer(raw.db, "PRAGMA user_version") == 2);
+        EXPECT(integer(raw.db, "PRAGMA user_version") == 3);
     }
     {
         ProfileDatabase database {newer.string()};
@@ -337,7 +449,7 @@ TEST_CASE(tooNewCorruptAndIncompleteFilesAreRefusedWithoutTouchingThem)
     EXPECT(!fs::exists(corrupt.string() + "-wal"));
     EXPECT(!fs::exists(corrupt.string() + "-shm"));
 
-    // A v1 file that lost one of its tables.
+    // A current-schema file that lost one of its tables.
     const fs::path incomplete {directory / "incomplete.db"};
     {
         ProfileDatabase database {incomplete.string()};
@@ -412,7 +524,7 @@ TEST_CASE(readOnlyRefusesMissingUninitializedAndNewerFiles)
     }
     EXPECT(readFileBytes(newer) == newerBytes);
 
-    // A valid v1 file resolves and refuses writes.
+    // A valid current-schema file resolves and refuses writes.
     const fs::path valid {directory / "valid.db"};
     {
         ProfileDatabase database {valid.string()};

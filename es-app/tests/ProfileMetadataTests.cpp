@@ -259,7 +259,7 @@ TEST_CASE(missingCorruptTooNewAndRowlessMetadataAreUnresolved)
         sqlite3* db {nullptr};
         EXPECT(sqlite3_open_v2(newer.string().c_str(), &db,
                                SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOFOLLOW, nullptr) == SQLITE_OK);
-        EXPECT(execute(db, "PRAGMA user_version = 2"));
+        EXPECT(execute(db, "PRAGMA user_version = 3"));
         sqlite3_close(db);
     }
     const std::string newerBytes {readFile(newer)};

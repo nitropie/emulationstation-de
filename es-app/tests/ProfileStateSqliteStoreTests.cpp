@@ -582,7 +582,7 @@ TEST_CASE(sqliteProfileMetadataUnresolvedCasesLeaveTheBytesAlone)
     {
         RawDatabase raw;
         EXPECT(openRaw(newer, raw));
-        EXPECT(ProfileDatabaseTestSupport::execute(raw.db, "PRAGMA user_version = 2"));
+        EXPECT(ProfileDatabaseTestSupport::execute(raw.db, "PRAGMA user_version = 3"));
     }
     const std::string newerBytes {readFileBytes(newer)};
     {
@@ -649,7 +649,7 @@ TEST_CASE(sqliteProfileModeBlocksAnUnresolvedDatabase)
     {
         RawDatabase raw;
         EXPECT(openRaw(database, raw));
-        EXPECT(ProfileDatabaseTestSupport::execute(raw.db, "PRAGMA user_version = 2"));
+        EXPECT(ProfileDatabaseTestSupport::execute(raw.db, "PRAGMA user_version = 3"));
     }
     const std::string before {readFileBytes(database)};
 

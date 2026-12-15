@@ -12,6 +12,7 @@
 
 #include <sys/stat.h>
 
+#include <cstddef>
 #include <cstring>
 #include <utility>
 
@@ -129,6 +130,49 @@ namespace
     };
 
     const char* const kSchemaV1Indexes[] {"idx_revisions_scope"};
+
+    // The v2 launch-preset store: user presets, per-game defaults (a preset or an ad-hoc
+    // configuration), system defaults and per-game ad-hoc configurations. The option-set JSON is
+    // opaque text; nothing in the schema or the store parses or rewrites it.
+    const char* const kSchemaV2[] {
+        R"(CREATE TABLE user_presets (
+             uuid             TEXT PRIMARY KEY,
+             name             TEXT NOT NULL,
+             system           TEXT NOT NULL,
+             launcher_label   TEXT NOT NULL,
+             option_set_json  TEXT NOT NULL
+           ))",
+        R"(CREATE INDEX idx_user_presets_system ON user_presets(system, name))",
+        R"(CREATE TABLE user_game_defaults (
+             system       TEXT NOT NULL,
+             game_key     TEXT NOT NULL,
+             preset_uuid  TEXT REFERENCES user_presets(uuid) ON DELETE CASCADE,
+             ad_hoc       INTEGER NOT NULL DEFAULT 0 CHECK (ad_hoc IN (0, 1)),
+             PRIMARY KEY (system, game_key),
+             CHECK ((ad_hoc = 0 AND preset_uuid IS NOT NULL) OR
+                    (ad_hoc = 1 AND preset_uuid IS NULL))
+           ))",
+        R"(CREATE TABLE user_system_defaults (
+             system       TEXT PRIMARY KEY,
+             preset_uuid  TEXT NOT NULL REFERENCES user_presets(uuid) ON DELETE CASCADE
+           ))",
+        R"(CREATE TABLE ad_hoc_configs (
+             system             TEXT NOT NULL,
+             game_key           TEXT NOT NULL,
+             option_set_json    TEXT NOT NULL,
+             source_preset_uuid TEXT NOT NULL REFERENCES user_presets(uuid) ON DELETE CASCADE,
+             PRIMARY KEY (system, game_key)
+           ))",
+    };
+
+    const char* const kSchemaV2Tables[] {
+        "user_presets",
+        "user_game_defaults",
+        "user_system_defaults",
+        "ad_hoc_configs",
+    };
+
+    const char* const kSchemaV2Indexes[] {"idx_user_presets_system"};
 
     bool execSql(sqlite3* db, const char* sql, std::string& error)
     {
@@ -288,13 +332,53 @@ void ProfileDatabase::open()
             return;
         if (!createSchemaV1())
             return;
+        if (!migrateSchema())
+            return;
+        if (!verifySchema())
+            return;
+        mResolved = true;
+        return;
     }
-    else {
-        if (!verifySchemaV1())
+
+    if (mSchemaVersion == kSchemaVersion) {
+        if (!verifySchema())
             return;
         if (!configureJournal())
             return;
+        mResolved = true;
+        return;
     }
+
+    if (mMode == OpenMode::readOnly) {
+        if (mSchemaVersion == 1) {
+            if (!verifySchemaV1())
+                return;
+            if (!configureJournal())
+                return;
+            mResolved = true;
+            return;
+        }
+        reject("the profile database has unsupported schema version " +
+               std::to_string(mSchemaVersion));
+        return;
+    }
+
+    if (mSchemaVersion == 1) {
+        if (!verifySchemaV1())
+            return;
+    }
+    else {
+        reject("the profile database has unsupported schema version " +
+               std::to_string(mSchemaVersion));
+        return;
+    }
+
+    if (!configureJournal())
+        return;
+    if (!migrateSchema())
+        return;
+    if (!verifySchema())
+        return;
 
     mResolved = true;
 }
@@ -352,32 +436,58 @@ bool ProfileDatabase::readSchemaVersion()
     return true;
 }
 
+namespace
+{
+    bool verifyObjects(sqlite3* db,
+                       const char* type,
+                       const char* const* names,
+                       const std::size_t count,
+                       const char* label,
+                       std::string& error)
+    {
+        for (std::size_t index {0}; index < count; ++index) {
+            bool exists {false};
+            if (!objectExists(db, type, names[index], exists)) {
+                error = "cannot inspect the profile database schema: " +
+                        std::string {sqlite3_errmsg(db)};
+                return false;
+            }
+            if (!exists) {
+                error = std::string {"the "} + label + " profile database is missing the " + type +
+                        " " + names[index];
+                return false;
+            }
+        }
+        return true;
+    }
+} // namespace
+
 bool ProfileDatabase::verifySchemaV1()
 {
-    for (const char* table : kSchemaV1Tables) {
-        bool exists {false};
-        if (!objectExists(mDb, "table", table, exists)) {
-            reject("cannot inspect the profile database schema: " +
-                   std::string {sqlite3_errmsg(mDb)});
-            return false;
-        }
-        if (!exists) {
-            reject("the v1 profile database is missing the table " + std::string {table});
-            return false;
-        }
+    std::string error;
+    if (!verifyObjects(mDb, "table", kSchemaV1Tables,
+                       sizeof(kSchemaV1Tables) / sizeof(kSchemaV1Tables[0]), "v1", error) ||
+        !verifyObjects(mDb, "index", kSchemaV1Indexes,
+                       sizeof(kSchemaV1Indexes) / sizeof(kSchemaV1Indexes[0]), "v1", error)) {
+        reject(error);
+        return false;
     }
+    return true;
+}
 
-    for (const char* index : kSchemaV1Indexes) {
-        bool exists {false};
-        if (!objectExists(mDb, "index", index, exists)) {
-            reject("cannot inspect the profile database schema: " +
-                   std::string {sqlite3_errmsg(mDb)});
-            return false;
-        }
-        if (!exists) {
-            reject("the v1 profile database is missing the index " + std::string {index});
-            return false;
-        }
+bool ProfileDatabase::verifySchema()
+{
+    std::string error;
+    if (!verifyObjects(mDb, "table", kSchemaV1Tables,
+                       sizeof(kSchemaV1Tables) / sizeof(kSchemaV1Tables[0]), "current", error) ||
+        !verifyObjects(mDb, "table", kSchemaV2Tables,
+                       sizeof(kSchemaV2Tables) / sizeof(kSchemaV2Tables[0]), "current", error) ||
+        !verifyObjects(mDb, "index", kSchemaV1Indexes,
+                       sizeof(kSchemaV1Indexes) / sizeof(kSchemaV1Indexes[0]), "current", error) ||
+        !verifyObjects(mDb, "index", kSchemaV2Indexes,
+                       sizeof(kSchemaV2Indexes) / sizeof(kSchemaV2Indexes[0]), "current", error)) {
+        reject(error);
+        return false;
     }
     return true;
 }
@@ -404,7 +514,50 @@ bool ProfileDatabase::createSchemaV1()
         return false;
     }
 
-    mSchemaVersion = kSchemaVersion;
+    mSchemaVersion = 1;
+    return true;
+}
+
+bool ProfileDatabase::migrateSchema()
+{
+    while (mSchemaVersion < kSchemaVersion) {
+        switch (mSchemaVersion) {
+            case 1:
+                if (!applySchemaV2())
+                    return false;
+                break;
+            default:
+                reject("the profile database has no migration from schema " +
+                       std::to_string(mSchemaVersion));
+                return false;
+        }
+    }
+    return true;
+}
+
+bool ProfileDatabase::applySchemaV2()
+{
+    std::string error;
+    if (!execSql(mDb, "BEGIN IMMEDIATE", error)) {
+        reject("cannot start the schema migration transaction: " + error);
+        return false;
+    }
+
+    for (const char* statement : kSchemaV2) {
+        if (!execSql(mDb, statement, error)) {
+            execSql(mDb, "ROLLBACK", error);
+            reject("cannot migrate the profile database to schema 2: " + error);
+            return false;
+        }
+    }
+
+    if (!execSql(mDb, "PRAGMA user_version = 2", error) || !execSql(mDb, "COMMIT", error)) {
+        execSql(mDb, "ROLLBACK", error);
+        reject("cannot record the profile database schema version 2: " + error);
+        return false;
+    }
+
+    mSchemaVersion = 2;
     return true;
 }
 

@@ -18,6 +18,7 @@
 #include "Window.h"
 #include "guis/GuiPasscodePrompt.h"
 #include "guis/GuiOnboarding.h"
+#include "guis/GuiOptionEditor.h"
 #include "guis/GuiProfile.h"
 #include "guis/GuiProfileSecurity.h"
 #include "guis/GuiSettingScopeDialog.h"
@@ -137,6 +138,8 @@ namespace
                 sSceneText.push_back(security->sceneState());
             if (auto* scope = dynamic_cast<GuiSettingScopeDialog*>(top))
                 sSceneText.push_back(scope->sceneState());
+            if (auto* editor = dynamic_cast<GuiOptionEditor*>(top))
+                sSceneText.push_back(editor->sceneState());
             if (auto* prompt = dynamic_cast<GuiPasscodePrompt*>(top))
                 sSceneText.push_back(prompt->sceneState());
             if (!sPasscodeMode.empty())
@@ -613,6 +616,26 @@ void UiTest::frame()
             case Verb::text: {
                 pushText(step.text);
                 std::printf("[ui-test] text %s\n", step.text.c_str());
+                ++sIndex;
+                break;
+            }
+            case Verb::openOptionEditor: {
+                ViewController* controller {ViewController::getInstance()};
+                FileData* game {nullptr};
+                if (controller->getState().viewing == ViewController::ViewMode::GAMELIST) {
+                    const std::shared_ptr<GamelistView> view {
+                        controller->getGamelistView(controller->getState().getSystem())};
+                    game = view ? view->getCursor() : nullptr;
+                }
+                if (game == nullptr || game->getType() != GAME) {
+                    fail(step, "there is no active game for the option editor");
+                    return;
+                }
+                std::string error;
+                const bool opened {OptionEditor::open(game, step.text, error)};
+                std::printf("[ui-test] open-option-editor preset=%s opened=%s%s\n",
+                            step.text.c_str(), opened ? "true" : "false",
+                            error.empty() ? "" : (" error=" + error).c_str());
                 ++sIndex;
                 break;
             }

@@ -1,0 +1,14 @@
+# Kid mode cannot open the option editor.
+wait-text "Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+
+open-option-editor "fceumm"
+wait-text "NOT AVAILABLE IN KID OR KIOSK MODE" 300
+assert-absent "LAUNCH OPTIONS"
+assert-absent "fceumm.game_genie["
+wait-frames 10
+capture editor-blocked-kid
+quit

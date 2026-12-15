@@ -1,0 +1,44 @@
+# Editing affects the ad-hoc copy and Save as preset appends a new user preset to profile.db;
+# the device preset file stays untouched.
+wait-text "Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+
+open-option-editor "fceumm"
+wait-text "LAUNCH OPTIONS" 300
+wait-text "Threaded video" 300
+
+# Threaded video is the second row; A toggles it from true to false.
+key down down
+key down up
+wait-frames 10
+key return down
+key return up
+wait-text "retroarch.video_threaded[visible=1,available=1,value=false]" 120
+capture editor-edited
+
+# Cursor is on Threaded video: down -> Lock-on Game Genie, down -> LAUNCH, down -> SAVE AS PRESET.
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-frames 10
+key return down
+key return up
+wait-text "PRESET NAME" 300
+text "Saved Preset"
+wait-frames 3
+key return down
+key return up
+wait-text "PRESET SAVED" 300
+capture preset-saved
+
+key return down
+key return up
+wait-frames 20
+assert-text "LAUNCH OPTIONS"
+quit

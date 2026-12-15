@@ -78,6 +78,7 @@ are the only escapes.
 | `key NAME down\|up` | Push an SDL keyboard event. Names: `escape`, `return`, `backspace`, `insert`, `delete`, `up`, `down`, `left`, `right`, `pageup`, `pagedown`, `home`, `end`, or any SDL key name. |
 | `controller NAME down\|up` | Push an SDL controller event from an attached virtual controller. Names: `a`, `b`, `x`, `y`, `start`, `back`, `up`, `down`, `left`, `right`, `leftshoulder`, `rightshoulder`, `lefttrigger`, `righttrigger` (the triggers are axis events). |
 | `text "TEXT"` | Push an SDL text input event. |
+| `open-option-editor "PRESET"` | Open the real option editor for the active game on the named source preset. |
 | `passcode-verify` | Open the real `GuiPasscodePrompt` in verify mode against the scenario's `passcode.hash`. |
 | `passcode-verify-nocancel` | The same, with cancellation disabled. |
 | `passcode-set DIGITS` | Open the real prompt in set+confirm mode; `DIGITS` is the code the scenario types and the runner expects to verify. |

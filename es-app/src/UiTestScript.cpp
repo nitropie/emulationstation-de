@@ -231,6 +231,14 @@ bool UiTest::parseScript(const std::string& script, std::vector<Step>& steps, st
             if (!parsePress(tokens[2], step.pressed, error))
                 return fail(error);
         }
+        else if (verb == "open-option-editor") {
+            step.verb = Verb::openOptionEditor;
+            if (tokens.size() != 2)
+                return fail("open-option-editor takes the source preset as one argument");
+            if (!tokens[1].quoted || tokens[1].value.empty())
+                return fail("open-option-editor needs a quoted, non-empty preset");
+            step.text = tokens[1].value;
+        }
         else if (verb == "expect-exit") {
             step.verb = Verb::expectExit;
             if (tokens.size() != 1)

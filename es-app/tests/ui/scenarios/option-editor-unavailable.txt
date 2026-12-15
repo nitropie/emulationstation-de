@@ -1,0 +1,28 @@
+# An unavailable option is shown disabled with the descriptor's reason, and pressing A on it
+# changes nothing.
+wait-text "Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+
+open-option-editor "fceumm"
+wait-text "LAUNCH OPTIONS" 300
+wait-text "Lock-on Game Genie" 300
+assert-text "UNAVAILABLE"
+assert-text "gamegenie.nes not installed"
+assert-text "fceumm.game_genie[visible=1,available=0,value=false]"
+capture editor-unavailable
+
+# Core -> Threaded video -> Lock-on Game Genie.
+key down down
+key down up
+key down down
+key down up
+wait-frames 10
+key return down
+key return up
+wait-frames 10
+assert-text "fceumm.game_genie[visible=1,available=0,value=false]"
+capture editor-unavailable-press
+quit

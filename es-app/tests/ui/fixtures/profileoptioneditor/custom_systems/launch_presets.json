@@ -1,0 +1,37 @@
+{
+  "schema": "nitropie.launch-presets",
+  "version": 1,
+  "systems": {
+    "nes": {
+      "presets": [
+        {
+          "uuid": "aaaaaaaa-1111-4111-8111-111111111111",
+          "name": "fceumm",
+          "label": "RetroArch",
+          "aliases": ["lr-fceumm"],
+          "systemDefault": true,
+          "optionSet": {
+            "schema": "nitropie.option-set",
+            "version": 1,
+            "system": "nes",
+            "components": {
+              "retroarch": {
+                "version": 1,
+                "values": {
+                  "core": "fceumm",
+                  "retroarch.video_threaded": true
+                }
+              },
+              "fceumm": {
+                "version": 1,
+                "values": {
+                  "fceumm.game_genie": false
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

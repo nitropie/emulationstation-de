@@ -1156,8 +1156,21 @@ def stage_gamelist_data(fixture_root, home, appdata, copy_profile_state=True):
                       os.path.join(appdata, "settings")):
         os.makedirs(directory, exist_ok=True)
 
-    shutil.copyfile(os.path.join(fixture_root, "custom_systems", "es_systems.xml"),
-                    os.path.join(appdata, "custom_systems", "es_systems.xml"))
+    run_dir = os.path.dirname(appdata)
+    with open(os.path.join(fixture_root, "custom_systems", "es_systems.xml"),
+              encoding="utf-8") as handle:
+        es_systems = handle.read().replace("@RUN@", run_dir)
+    with open(os.path.join(appdata, "custom_systems", "es_systems.xml"), "w",
+              encoding="utf-8") as handle:
+        handle.write(es_systems)
+    for name in ("launch_presets.json", "launch_defaults.json"):
+        optional = os.path.join(fixture_root, "custom_systems", name)
+        if os.path.isfile(optional):
+            shutil.copyfile(optional, os.path.join(appdata, "custom_systems", name))
+    fake_configurator_source = os.path.join(fixture_root, "fake-configurator")
+    if os.path.isdir(fake_configurator_source):
+        shutil.copytree(fake_configurator_source,
+                        os.path.join(run_dir, "fake-configurator"), dirs_exist_ok=True)
     shutil.copyfile(os.path.join(fixture_root, "settings", "es_settings.xml"),
                     os.path.join(appdata, "settings", "es_settings.xml"))
     # A fixture may ship more than one system. Every ROM tree keeps its structure and every

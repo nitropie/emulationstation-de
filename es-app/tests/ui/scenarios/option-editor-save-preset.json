@@ -1,0 +1,30 @@
+{
+  "runs": 2,
+  "profile": {
+    "fixture": "profileoptioneditor",
+    "id": "bbb35f7a-a579-4721-8510-2f777c27225a",
+    "metadata": "profile.json",
+    "role": "user"
+  },
+  "launch": [
+    "option-editor-save-preset.txt"
+  ],
+  "files": [
+    {
+      "path": "appdata/custom_systems/launch_presets.json",
+      "golden": "custom_systems/launch_presets.json"
+    }
+  ],
+  "database": [
+    {
+      "path": "profile/profile.db",
+      "golden": "dump-option-editor-save-preset.json",
+      "mask": [
+        {
+          "pattern": "\"uuid\": \"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\"",
+          "replace": "\"uuid\": \"<UUID>\""
+        }
+      ]
+    }
+  ]
+}

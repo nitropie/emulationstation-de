@@ -10,6 +10,7 @@
 
 #include "Log.h"
 #include "Settings.h"
+#include "profiles/ProfilePresetStore.h"
 #include "profiles/ProfileSettingsBundle.h"
 #include "profiles/ProfileSettingsStore.h"
 #include "utils/FileSystemUtil.h"
@@ -29,6 +30,7 @@ namespace
     std::unique_ptr<RevisionStore> sRevisions;
     std::unique_ptr<ProfileMetadata> sMetadata;
     std::unique_ptr<ProfileSettings::Store> sSettings;
+    std::unique_ptr<ProfilePresets::Store> sPresetStore;
     // The supervisor's metadata projection for this profile, from the session bundle. It is the
     // authority profile_meta is reconciled to at startup.
     std::string sSeedDisplayName;
@@ -156,6 +158,7 @@ void ProfileMode::initialize()
     // new profile's database.
     Settings::getInstance()->clearProfileSaveHandler();
     sSettings.reset();
+    sPresetStore.reset();
     sProvisionalSaveLogged = false;
 
     sMode = false;
@@ -286,6 +289,15 @@ ProfileMetadata* ProfileMode::metadata()
 ProfileAvatars::Manifest* ProfileMode::manifest()
 {
     return sManifest.has_value() ? &*sManifest : nullptr;
+}
+
+ProfilePresets::Store* ProfileMode::presetStore()
+{
+    if (!sMode || !sResolved || sDatabase == nullptr || !sDatabase->isResolved())
+        return nullptr;
+    if (sPresetStore == nullptr)
+        sPresetStore = std::make_unique<ProfilePresets::Store>(*sDatabase);
+    return sPresetStore.get();
 }
 
 ProfileSettings::Store* ProfileMode::settingsStore()

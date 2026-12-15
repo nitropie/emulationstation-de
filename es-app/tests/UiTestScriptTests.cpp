@@ -188,6 +188,18 @@ TEST_CASE(scriptWithoutQuitIsAcceptedByTheParser)
     EXPECT(steps[0].verb == UiTest::Verb::capture);
 }
 
+TEST_CASE(openOptionEditorVerbParsesAndRejectsMalformedArguments)
+{
+    std::vector<UiTest::Step> steps;
+    EXPECT(parses("open-option-editor \"fceumm\"\nquit\n", steps));
+    EXPECT(steps.size() == 2);
+    EXPECT(steps[0].verb == UiTest::Verb::openOptionEditor && steps[0].text == "fceumm");
+    EXPECT(!parseError("open-option-editor\nquit\n").empty());
+    EXPECT(!parseError("open-option-editor fceumm\nquit\n").empty());
+    EXPECT(!parseError("open-option-editor \"\"\nquit\n").empty());
+    EXPECT(!parseError("open-option-editor \"fceumm\" extra\nquit\n").empty());
+}
+
 #if !defined(_WIN64)
 TEST_CASE(uiTestHooksStayDisabledInNormalRun)
 {

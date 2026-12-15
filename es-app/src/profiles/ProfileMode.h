@@ -27,6 +27,11 @@
 #include <utility>
 #include <vector>
 
+namespace ProfilePresets
+{
+    class Store;
+}
+
 namespace ProfileMode
 {
     // True when NITROPIE_PROFILE_CATALOG or NITROPIE_PROFILE_ID is set. Pure environment check, so
@@ -46,6 +51,10 @@ namespace ProfileMode
     const ProfileSession::Context& session();
     ProfileMetadata* metadata();
     ProfileAvatars::Manifest* manifest();
+
+    // The profile-local launch preset store, backed by the shared profile database. Returns
+    // nullptr in legacy mode or while the profile is unresolved.
+    ProfilePresets::Store* presetStore();
 
     // The personal state store for one system. The session owns one store per real system, created
     // on first use and kept for the whole process, so a rescan or a system reload never loses

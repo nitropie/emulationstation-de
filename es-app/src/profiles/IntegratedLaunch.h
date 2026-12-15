@@ -58,6 +58,24 @@ namespace LaunchPresets
                              const std::string& system,
                              const std::string& gameKey,
                              std::string& error);
+
+    // True when the profile store has an ad-hoc game default and a stored ad-hoc configuration
+    // for the game.
+    bool hasStoredAdHocDefault(const ProfilePresets::Store* store,
+                               const std::string& system,
+                               const std::string& gameKey);
+
+    // True when the effective preset for the game is its ad-hoc configuration: the profile
+    // store has the ad-hoc default and configuration and the configurator validates it, so
+    // preset resolution selects it instead of falling through to a lower level.
+    bool isAdHocConfigurationEffective(const ProfilePresets::Store* store,
+                                       const std::string& launcherPrefix,
+                                       const std::string& system,
+                                       const std::string& gameKey);
+
+    // The gamelist display name for a game. The stored metadata name is never changed; when the
+    // effective preset is the ad-hoc configuration, an asterisk follows the displayed name.
+    std::string gamelistDisplayName(const std::string& name, bool adHocEffective);
 } // namespace LaunchPresets
 
 #endif // ES_APP_PROFILES_INTEGRATED_LAUNCH_H

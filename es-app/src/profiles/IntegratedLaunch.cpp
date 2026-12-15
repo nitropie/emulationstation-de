@@ -6,6 +6,9 @@
 
 #include "profiles/IntegratedLaunch.h"
 
+#include "profiles/ConfiguratorClient.h"
+#include "profiles/DeviceLaunchPresets.h"
+#include "profiles/LaunchPresetResolver.h"
 #include "profiles/ProfilePresetStore.h"
 #include "utils/FileSystemUtil.h"
 
@@ -174,5 +177,53 @@ namespace LaunchPresets
             return false;
         }
         return store->clearAdHocConfiguration(system, gameKey, error);
+    }
+
+    bool hasStoredAdHocDefault(const ProfilePresets::Store* store,
+                               const std::string& system,
+                               const std::string& gameKey)
+    {
+        if (store == nullptr || system.empty() || gameKey.empty())
+            return false;
+        ProfilePresets::UserGameDefault gameDefault;
+        bool foundDefault {false};
+        std::string error;
+        if (!store->getUserGameDefault(system, gameKey, gameDefault, foundDefault, error))
+            return false;
+        if (!foundDefault || gameDefault.kind != ProfilePresets::UserGameDefaultKind::AdHoc)
+            return false;
+        ProfilePresets::AdHocConfiguration adHoc;
+        bool foundAdHoc {false};
+        if (!store->getAdHocConfiguration(system, gameKey, adHoc, foundAdHoc, error))
+            return false;
+        return foundAdHoc;
+    }
+
+    bool isAdHocConfigurationEffective(const ProfilePresets::Store* store,
+                                       const std::string& launcherPrefix,
+                                       const std::string& system,
+                                       const std::string& gameKey)
+    {
+        if (launcherPrefix.empty() || !hasStoredAdHocDefault(store, system, gameKey))
+            return false;
+        DevicePresetReader devices;
+        std::string deviceError;
+        (void)devices.loadFile(DevicePresetReader::defaultPresetsPath(), deviceError);
+        (void)devices.loadLaunchDefaultsFile(DevicePresetReader::defaultLaunchDefaultsPath(),
+                                             deviceError);
+        Configurator::Client client;
+        Resolver resolver {client, devices, store};
+        ResolvedPreset resolved;
+        std::string resolveError;
+        if (!resolver.resolve(launcherPrefix, system, gameKey, resolved, resolveError))
+            return false;
+        return resolved.isAdHoc;
+    }
+
+    std::string gamelistDisplayName(const std::string& name, const bool adHocEffective)
+    {
+        if (!adHocEffective || name.empty())
+            return name;
+        return name + "*";
     }
 } // namespace LaunchPresets

@@ -357,6 +357,10 @@ void GuiLaunchPresets::executeAction(const LaunchPresets::PickerActionKind kind,
         showMessage(_("THE PROFILE PRESET STORE IS NOT AVAILABLE"));
         return;
     }
+    const auto refreshGamelist = [this] {
+        if (mGame != nullptr)
+            ViewController::getInstance()->onFileChanged(mGame, true);
+    };
     std::string error;
     switch (kind) {
         case LaunchPresets::PickerActionKind::SetGameDefault:
@@ -364,12 +368,14 @@ void GuiLaunchPresets::executeAction(const LaunchPresets::PickerActionKind kind,
                 showMessage(error);
                 return;
             }
+            refreshGamelist();
             break;
         case LaunchPresets::PickerActionKind::UnsetGameDefault:
             if (!mPicker.unsetGameDefault(*mStore, mGameKey, error)) {
                 showMessage(error);
                 return;
             }
+            refreshGamelist();
             break;
         case LaunchPresets::PickerActionKind::SetSystemDefault:
             if (!mPicker.setSystemDefault(*mStore, selected, error)) {
@@ -388,6 +394,7 @@ void GuiLaunchPresets::executeAction(const LaunchPresets::PickerActionKind kind,
                 showMessage(error);
                 return;
             }
+            refreshGamelist();
             if (!reloadModel()) {
                 showMessage(mModelError);
                 return;

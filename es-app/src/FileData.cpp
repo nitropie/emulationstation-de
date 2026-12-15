@@ -150,6 +150,63 @@ const std::string& FileData::getSortName()
         return metadata.get("sortname");
 }
 
+std::string FileData::profileGameKey()
+{
+    FileData* source {getSourceFileData()};
+    if (source == nullptr)
+        return {};
+    SystemData* gameSystem {source->mSystem};
+    SystemEnvironmentData* envData {source->mEnvData};
+    const std::string systemName {gameSystem != nullptr ? gameSystem->getName() : std::string {}};
+    const auto key {ProfileRecordKey::fromRootPath(
+        systemName, ProfileRecordType::game, envData != nullptr ? envData->mStartPath : "",
+        source->mPath)};
+    if (key)
+        return key->path();
+    std::string relative {source->mPath};
+    if (envData != nullptr && !envData->mStartPath.empty() &&
+        relative.rfind(envData->mStartPath, 0) == 0)
+        relative = relative.substr(envData->mStartPath.size());
+    while (!relative.empty() && relative.front() == '/')
+        relative.erase(relative.begin());
+    return relative;
+}
+
+bool FileData::hasActiveAdHocConfiguration()
+{
+    FileData* source {getSourceFileData()};
+    if (source == nullptr || source->getType() != GAME)
+        return false;
+    SystemData* gameSystem {source->getSystem()};
+    SystemEnvironmentData* envData {source->getSystemEnvData()};
+    if (gameSystem == nullptr || envData == nullptr)
+        return false;
+    const std::string systemName {gameSystem->getName()};
+    const LaunchCommand* integrated {nullptr};
+    for (const LaunchCommand& command : envData->mLaunchCommands) {
+        if (command.integrated && (command.system.empty() || command.system == systemName)) {
+            integrated = &command;
+            break;
+        }
+    }
+    if (integrated == nullptr)
+        return false;
+    ProfilePresets::Store* store {ProfileMode::presetStore()};
+    if (store == nullptr)
+        return false;
+    const std::string gameKey {source->profileGameKey()};
+    if (gameKey.empty())
+        return false;
+    return LaunchPresets::isAdHocConfigurationEffective(store, integrated->command, systemName,
+                                                        gameKey);
+}
+
+std::string FileData::getGamelistName()
+{
+    return LaunchPresets::gamelistDisplayName(metadata.get("name"),
+                                              hasActiveAdHocConfiguration());
+}
+
 const bool FileData::getFavorite()
 {
     if (metadata.get("favorite") == "true")
@@ -2618,7 +2675,7 @@ returnValue = Utils::Platform::launchGameUnix(command, startDirectory, runInBack
         const std::string dialogText {Utils::String::format(
             _("AD-HOC LAUNCH FAILED\n\nEXIT STATUS %i"), exitStatus)};
         const std::function<void()> resetCallback {
-            [editedAdHoc, system, gameKey] {
+            [editedAdHoc, system, gameKey, game] {
                 if (editedAdHoc) {
                     // The edited copy was never persisted, so the previous game default is
                     // still intact; discarding the copy is enough.
@@ -2631,6 +2688,7 @@ returnValue = Utils::Platform::launchGameUnix(command, startDirectory, runInBack
                                        "configuration: "
                                     << resetError;
                 }
+                ViewController::getInstance()->onFileChanged(game, true);
             }};
         const std::function<void()> reconfigureCallback {
             [game, sourceUuid, launcherLabel, optionSetJson] {

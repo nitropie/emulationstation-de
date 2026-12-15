@@ -1,0 +1,34 @@
+{
+  "runs": 2,
+  "profile": {
+    "fixture": "profileadhocmarkerreset",
+    "id": "bbb35f7a-a579-4721-8510-2f777c27225a",
+    "metadata": "profile.json",
+    "role": "user"
+  },
+  "launch": [
+    "adhoc-marker-reset.txt"
+  ],
+  "files": [
+    {
+      "path": "library/gamelists/nes/gamelist.xml",
+      "golden": "gamelist.persisted.golden.xml"
+    }
+  ],
+  "database": [
+    {
+      "path": "profile/profile.db",
+      "golden": "dump-adhoc-marker-reset.json",
+      "mask": [
+        {
+          "pattern": "\"lastplayed\": \"[0-9]{8}T[0-9]{6}\"",
+          "replace": "\"lastplayed\": \"<TS>\""
+        },
+        {
+          "pattern": "\"playtime_sec\": [01](?![0-9])",
+          "replace": "\"playtime_sec\": <PT>"
+        }
+      ]
+    }
+  ]
+}

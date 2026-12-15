@@ -962,9 +962,11 @@ void GamelistView::updateView(const CursorState& state)
             badgeComponent->setBadges(badgeSlots);
         }
 
+        const std::string gamelistName {file->getGamelistName()};
+
         for (auto& text : mTextComponents) {
             if (text->getThemeMetadata() == "name")
-                text->setText(file->metadata.get("name"));
+                text->setText(gamelistName);
         }
 
         if (file->getType() == GAME) {
@@ -991,7 +993,7 @@ void GamelistView::updateView(const CursorState& state)
 
         std::string metadata;
 
-        auto getMetadataValue = [&file, &metadata]() -> std::string {
+        auto getMetadataValue = [&file, &metadata, &gamelistName]() -> std::string {
 #if defined(GETTEXT_DUMMY_ENTRIES)
             _p("theme", "all");
             _p("theme", "all games");
@@ -1002,7 +1004,7 @@ void GamelistView::updateView(const CursorState& state)
             -p("theme", "unknown");
 #endif
             if (metadata == "name")
-                return file->metadata.get("name");
+                return gamelistName;
             else if (metadata == "description")
                 return file->metadata.get("desc");
             else if (metadata == "developer")

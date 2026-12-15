@@ -1,0 +1,24 @@
+# A stored ad-hoc configuration is the effective game default on entry, so the gamelist name
+# carries the asterisk. Launching it fails with exit status 1; Reset discards the ad-hoc
+# configuration and its default, and the marker disappears while the stored name is unchanged.
+wait-text "Test Game" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+assert-text "Test Game*"
+assert-cursor "Test Game"
+capture adhoc-marker-reset-before
+
+key return down
+key return up
+wait-text "AD-HOC LAUNCH FAILED" 300
+key return down
+key return up
+wait-frames 30
+assert-absent "AD-HOC LAUNCH FAILED"
+assert-text "Test Game"
+assert-absent "Test Game*"
+assert-cursor "Test Game"
+capture adhoc-marker-reset-after
+quit

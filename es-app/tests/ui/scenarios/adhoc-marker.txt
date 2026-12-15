@@ -1,0 +1,84 @@
+# The gamelist shows the game name without a marker before an ad-hoc success, with the
+# asterisk once the persisted ad-hoc configuration is the effective game default, and
+# without it again once a normal preset replaces that default. The stored name and sorting
+# metadata are unchanged throughout.
+wait-text "Test Game" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+assert-text "Test Game"
+assert-absent "Test Game*"
+assert-cursor "Test Game"
+capture adhoc-marker-before
+
+# Open the option editor and launch the edited ad-hoc configuration with exit status 0.
+open-option-editor "22222222-2222-4222-8222-222222222222"
+wait-text "LAUNCH OPTIONS" 300
+key down down
+key down up
+wait-frames 3
+key return down
+key return up
+wait-text "retroarch.video_threaded[visible=1,available=1,value=false]" 120
+wait-frames 5
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "Test Game*" 300
+assert-text "Test Game*"
+assert-absent "AD-HOC LAUNCH FAILED"
+assert-cursor "Test Game"
+capture adhoc-marker-after
+
+# Replace the ad-hoc game default with a normal user preset through the picker: the marker
+# disappears and the stored metadata name (cursor plus persisted gamelist) stays unchanged.
+key return down
+key return up
+wait-frames 5
+key return down
+key return up
+wait-text "LAUNCH PRESETS" 300
+assert-text "Upgradable Choice [USER] [EFFECTIVE: USER GAME] [AD-HOC]"
+
+# Upgradable Choice is row 6 (index 5).
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "PRESET ACTIONS: Upgradable Choice" 300
+
+# Row 3 is SET AS GAME DEFAULT.
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "action[name=unset-game-default,enabled=1,reason=]" 300
+key backspace down
+key backspace up
+wait-text "LAUNCH PRESETS" 300
+key backspace down
+key backspace up
+wait-frames 30
+assert-absent "LAUNCH PRESETS"
+assert-absent "Test Game*"
+assert-text "Test Game"
+assert-cursor "Test Game"
+capture adhoc-marker-cleared
+quit

@@ -1,0 +1,7 @@
+{
+  "setup_sql": [
+    "INSERT INTO user_presets (uuid, name, system, launcher_label, option_set_json) VALUES ('22222222-2222-4222-8222-222222222222', 'Upgradable Choice', 'nes', 'RetroArch', '{\"schema\":\"nitropie.option-set\",\"version\":1,\"system\":\"nes\",\"components\":{\"fceumm\":{\"version\":1,\"values\":{\"fceumm.game_genie\":false}},\"retroarch\":{\"version\":1,\"values\":{\"core\":\"fceumm\",\"fake_status\":\"upgradable\",\"retroarch.video_threaded\":true}}}}')",
+    "INSERT INTO ad_hoc_configs (system, game_key, option_set_json, source_preset_uuid) VALUES ('nes', 'Test Game.nes', '{\"schema\":\"nitropie.option-set\",\"version\":1,\"system\":\"nes\",\"components\":{\"fceumm\":{\"version\":1,\"values\":{\"fceumm.game_genie\":false}},\"retroarch\":{\"version\":1,\"values\":{\"core\":\"fceumm\",\"fake_status\":\"upgradable\",\"retroarch.video_threaded\":false}}}}', '22222222-2222-4222-8222-222222222222')",
+    "INSERT INTO user_game_defaults (system, game_key, preset_uuid, ad_hoc) VALUES ('nes', 'Test Game.nes', NULL, 1)"
+  ]
+}

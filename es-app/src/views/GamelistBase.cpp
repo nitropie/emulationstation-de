@@ -862,7 +862,7 @@ void GamelistBase::populateList(const std::vector<FileData*>& files, FileData* f
 
             if (mCarousel != nullptr) {
                 CarouselComponent<FileData*>::Entry carouselEntry;
-                carouselEntry.name = (*it)->getName();
+                carouselEntry.name = (*it)->getGamelistName();
                 carouselEntry.object = *it;
 
                 if (letterCase == LetterCase::UPPERCASE)
@@ -889,7 +889,7 @@ void GamelistBase::populateList(const std::vector<FileData*>& files, FileData* f
             }
             else if (mGrid != nullptr) {
                 GridComponent<FileData*>::Entry gridEntry;
-                gridEntry.name = (*it)->getName();
+                gridEntry.name = (*it)->getGamelistName();
                 gridEntry.object = *it;
 
                 if (letterCase == LetterCase::UPPERCASE)
@@ -918,6 +918,7 @@ void GamelistBase::populateList(const std::vector<FileData*>& files, FileData* f
                 TextListComponent<FileData*>::Entry textListEntry;
                 std::string indicators {mTextList->getIndicators()};
                 std::string collectionIndicators {mTextList->getCollectionIndicators()};
+                const std::string displayName {(*it)->getGamelistName()};
 
                 // Add a leading tick mark icon to the game name if it's part of the custom
                 // collection currently being edited.
@@ -935,34 +936,34 @@ void GamelistBase::populateList(const std::vector<FileData*>& files, FileData* f
                 }
 
                 if (indicators == "none") {
-                    name = inCollectionPrefix + (*it)->getName();
+                    name = inCollectionPrefix + displayName;
                 }
                 else {
                     if ((*it)->getFavorite() && favoriteStar &&
                         mRoot->getSystem()->getName() != "favorites") {
                         if (indicators == "ascii")
-                            name = inCollectionPrefix + "* " + (*it)->getName();
+                            name = inCollectionPrefix + "* " + displayName;
                         else
                             name = inCollectionPrefix + ViewController::FAVORITE_CHAR + "  " +
-                                   (*it)->getName();
+                                   displayName;
                     }
                     else if ((*it)->getType() == FOLDER &&
                              mRoot->getSystem()->getName() != "collections") {
                         if (indicators == "ascii") {
                             if ((*it)->metadata.get("folderlink") != "")
-                                name = "> " + (*it)->getName();
+                                name = "> " + displayName;
                             else
-                                name = "# " + (*it)->getName();
+                                name = "# " + displayName;
                         }
                         else {
                             if ((*it)->metadata.get("folderlink") != "")
-                                name = ViewController::FOLDERLINK_CHAR + "  " + (*it)->getName();
+                                name = ViewController::FOLDERLINK_CHAR + "  " + displayName;
                             else
-                                name = ViewController::FOLDER_CHAR + "  " + (*it)->getName();
+                                name = ViewController::FOLDER_CHAR + "  " + displayName;
                         }
                     }
                     else {
-                        name = inCollectionPrefix + (*it)->getName();
+                        name = inCollectionPrefix + displayName;
                     }
                 }
 

@@ -59,6 +59,10 @@ public:
     virtual ~FileData();
 
     const std::string& getName() { return metadata.get("name"); }
+    // Display-only gamelist name: the stored metadata name is never changed, but an asterisk
+    // follows it while the game's effective preset is its ad-hoc configuration.
+    std::string getGamelistName();
+    bool hasActiveAdHocConfiguration();
     const std::string& getSortName();
     // Returns our best guess at the "real" name for this file. A directory keeps its whole
     // name, dots included, so folder entries and directories interpreted as files keep the
@@ -214,6 +218,7 @@ protected:
 
 private:
     void launchGameInternal(const std::string& selectedLabel, const LaunchSelection* selection);
+    std::string profileGameKey();
 
     // The first existing media file of one media category for this game, or an empty string.
     const std::string findMediaFile(const std::string& subdirectory,

@@ -38,20 +38,20 @@ GuiLaunchPresets::GuiLaunchPresets(FileData* game)
     }
 
     const std::string defaultLabel {game->getSourceFileData()->getDefaultLaunchPresetLabel()};
-    const std::string firstLabel {envData->mLaunchCommands.front().second};
+    const std::string firstLabel {envData->mLaunchCommands.front().label};
 
     for (auto& entry : envData->mLaunchCommands) {
         ComponentListRow row;
 
-        std::string label {entry.second.empty() ? _("DEFAULT") : entry.second};
+        std::string label {entry.label.empty() ? _("DEFAULT") : entry.label};
 
-        if (entry.second == firstLabel)
+        if (entry.label == firstLabel)
             label.append(" [").append(_("DEFAULT")).append("]");
-        else if (!defaultLabel.empty() && entry.second == defaultLabel)
+        else if (!defaultLabel.empty() && entry.label == defaultLabel)
             label.append(" [").append(_("PREFERRED")).append("]");
 
-        const bool isPreferred {(entry.second == defaultLabel && !defaultLabel.empty()) ||
-                                (defaultLabel.empty() && entry.second == firstLabel)};
+        const bool isPreferred {(entry.label == defaultLabel && !defaultLabel.empty()) ||
+                                (defaultLabel.empty() && entry.label == firstLabel)};
 
         std::shared_ptr<TextComponent> labelText {std::make_shared<TextComponent>(
             label, Font::get(FONT_SIZE_MEDIUM, isPreferred ? FONT_PATH_BOLD : FONT_PATH_REGULAR),
@@ -59,7 +59,7 @@ GuiLaunchPresets::GuiLaunchPresets(FileData* game)
         labelText->setSelectable(true);
         row.addElement(labelText, true);
 
-        const std::string presetLabel {entry.second};
+        const std::string presetLabel {entry.label};
         row.makeAcceptInputHandler([this, game, presetLabel] {
             ViewController::getInstance()->launchGameWithPreset(game, presetLabel);
             delete this;

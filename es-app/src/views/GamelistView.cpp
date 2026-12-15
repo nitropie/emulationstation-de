@@ -1049,7 +1049,7 @@ void GamelistView::updateView(const CursorState& state)
                                      file->getSourceSystem()
                                          ->getSystemEnvData()
                                          ->mLaunchCommands.front()
-                                         .second));
+                                         .label));
             else if (metadata == "physicalName")
                 return file->getType() == PLACEHOLDER ?
                            "" :

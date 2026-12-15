@@ -1443,7 +1443,7 @@ void SystemView::updateGameSelectors()
                                  ->getSourceSystem()
                                  ->getSystemEnvData()
                                  ->mLaunchCommands.front()
-                                 .second));
+                                 .label));
             else if (metadata == "physicalName")
                 text->setValue(
                     Utils::FileSystem::getStem(games.at(gameSelectorEntry)->getFileName()));

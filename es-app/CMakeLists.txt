@@ -24,6 +24,8 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/PlatformId.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/PDFViewer.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Screensaver.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/SystemCommand.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/SystemCommandParser.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/SystemData.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/UIModeController.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/UiTestDriver.h
@@ -87,10 +89,13 @@ set(ES_HEADERS
     # Profiles
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/AccountSwitch.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/AvatarManifest.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ConfiguratorClient.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DaemonRpcClient.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DeviceLaunchPresets.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DeviceSettingsStore.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/GuestExit.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/KioskExit.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/LaunchPresetResolver.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/PasscodeEntry.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/PasscodeHash.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileDatabase.h
@@ -136,6 +141,7 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/PlatformId.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/PDFViewer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Screensaver.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/SystemCommandParser.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/SystemData.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/UIModeController.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/VolumeControl.cpp
@@ -197,6 +203,9 @@ set(ES_SOURCES
 
     # Profiles
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/AvatarManifest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ConfiguratorClient.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DeviceLaunchPresets.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/LaunchPresetResolver.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileDatabase.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileJson.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileMetadata.cpp
@@ -602,6 +611,9 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/GamelistPathTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/FileDataSortTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/LaunchCommandTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/SystemCommandParserTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/ConfiguratorClientTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/LaunchPresetTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/MediaLookupTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ImageConsumerTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/MiximageConsumerTests.cpp

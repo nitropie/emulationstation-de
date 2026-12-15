@@ -1018,9 +1018,9 @@ void FileData::launchGame(const std::string& selectedLabel)
         }
     }
     else {
-        if (!mEnvData->mLaunchCommands.front().second.empty()) {
+        if (!mEnvData->mLaunchCommands.front().label.empty()) {
             LOG(LogDebug) << "FileData::launchGame(): Using default emulator \""
-                          << mEnvData->mLaunchCommands.front().second << "\"";
+                          << mEnvData->mLaunchCommands.front().label << "\"";
         }
         else {
             LOG(LogDebug) << "FileData::launchGame(): Using default emulator";
@@ -1069,7 +1069,7 @@ void FileData::launchGame(const std::string& selectedLabel)
             command = gameSystem->getLaunchCommandFromLabel(launchDefault);
 
         if (command.empty())
-            command = mEnvData->mLaunchCommands.front().first;
+            command = mEnvData->mLaunchCommands.front().command;
     }
 
     std::string commandRaw {command};

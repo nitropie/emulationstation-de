@@ -76,7 +76,7 @@ CollectionSystemsManager::CollectionSystemsManager() noexcept
     mCollectionEnvData->mStartPath = "";
     std::vector<std::string> exts;
     mCollectionEnvData->mSearchExtensions = exts;
-    std::vector<std::pair<std::string, std::string>> commands;
+    std::vector<LaunchCommand> commands;
     mCollectionEnvData->mLaunchCommands = commands;
     std::vector<PlatformIds::PlatformId> allPlatformIds;
     allPlatformIds.push_back(PlatformIds::PLATFORM_IGNORE);

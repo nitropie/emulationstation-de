@@ -270,8 +270,8 @@ namespace GamelistFileParser
             const std::string& label {alternativeEmulator.child("label").text().get()};
             if (label != "") {
                 bool validLabel {false};
-                for (auto& command : system->getSystemEnvData()->mLaunchCommands) {
-                    if (command.second == label)
+                for (const LaunchCommand& command : system->getSystemEnvData()->mLaunchCommands) {
+                    if (command.label == label)
                         validLabel = true;
                 }
                 if (validLabel) {
@@ -651,7 +651,7 @@ namespace GamelistFileParser
                         LOG(LogDebug) << "GamelistFileParser::updateGamelist(): Removed the "
                                          "alternativeEmulator tag for system \""
                                       << system->getName() << "\" as the default emulator \""
-                                      << system->getSystemEnvData()->mLaunchCommands.front().second
+                                      << system->getSystemEnvData()->mLaunchCommands.front().label
                                       << "\" was selected";
                     }
                     else if (system->getAlternativeEmulator() != "") {

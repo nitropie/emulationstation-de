@@ -18,6 +18,7 @@
 #include "InputManager.h"
 #include "Log.h"
 #include "Settings.h"
+#include "SystemCommandParser.h"
 #include "ThemeData.h"
 #include "UIModeController.h"
 #include "Window.h"
@@ -732,8 +733,8 @@ void SystemData::loadPersonalState()
     if (mPersonalStore->hasAlternativeEmulator()) {
         const std::string& label {mPersonalStore->alternativeEmulator()};
         bool configured {false};
-        for (const std::pair<std::string, std::string>& command : mEnvData->mLaunchCommands) {
-            if (command.second == label) {
+        for (const LaunchCommand& command : mEnvData->mLaunchCommands) {
+            if (command.label == label) {
                 configured = true;
                 break;
             }
@@ -1325,51 +1326,7 @@ bool SystemData::loadConfig()
             // Load all launch command tags for the system and if there are multiple tags, then
             // the label attribute needs to be set on all entries as it's a requirement for the
             // alternative emulator logic.
-            std::vector<std::pair<std::string, std::string>> commands;
-            for (pugi::xml_node entry {system.child("command")}; entry;
-                 entry = entry.next_sibling("command")) {
-                if (!entry.attribute("label")) {
-                    if (commands.size() == 1) {
-                        // The first command tag had a label but the second one doesn't.
-                        LOG(LogError)
-                            << "Missing mandatory label attribute for alternative emulator "
-                               "entry, only the first command tag will be processed for system \""
-                            << name << "\"";
-                        break;
-                    }
-                    else if (commands.size() > 1) {
-                        // At least two command tags had a label but this one doesn't.
-                        LOG(LogError)
-                            << "Missing mandatory label attribute for alternative emulator "
-                               "entry, no additional command tags will be processed for system \""
-                            << name << "\"";
-                        break;
-                    }
-                }
-                else if (!commands.empty() && commands.back().second == "") {
-                    // There are more than one command tags and the first tag did not have a label.
-                    LOG(LogError)
-                        << "Missing mandatory label attribute for alternative emulator "
-                           "entry, only the first command tag will be processed for system \""
-                        << name << "\"";
-                    break;
-                }
-                // Skip any duplicate entries (i.e. those with identical labels).
-                bool duplicateLabel {false};
-                for (auto& command : commands) {
-                    if (command.second == entry.attribute("label").as_string()) {
-                        LOG(LogError)
-                            << "Duplicate command label \"" << entry.attribute("label").as_string()
-                            << "\" defined for system \"" << name << "\", ignoring entry";
-                        duplicateLabel = true;
-                        break;
-                    }
-                }
-                if (!duplicateLabel) {
-                    commands.emplace_back(
-                        std::make_pair(entry.text().get(), entry.attribute("label").as_string()));
-                }
-            }
+            std::vector<LaunchCommand> commands {SystemCommands::parseLaunchCommands(system, name)};
 
             // Platform ID list
             const std::string& platformList {
@@ -1605,10 +1562,10 @@ std::string SystemData::getLaunchCommandFromLabel(const std::string& label)
 {
     auto commandIter = std::find_if(
         mEnvData->mLaunchCommands.cbegin(), mEnvData->mLaunchCommands.cend(),
-        [label](std::pair<std::string, std::string> command) { return (command.second == label); });
+        [label](const LaunchCommand& command) { return command.label == label; });
 
     if (commandIter != mEnvData->mLaunchCommands.cend())
-        return (*commandIter).first;
+        return commandIter->command;
 
     return "";
 }

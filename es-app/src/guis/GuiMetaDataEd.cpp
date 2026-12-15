@@ -369,19 +369,21 @@ GuiMetaDataEd::GuiMetaDataEd(MetaDataList* md,
                         else
                             s = new GuiSettings(title);
 
-                        std::vector<std::pair<std::string, std::string>> launchCommands {
+                        std::vector<LaunchCommand> launchCommands {
                             scraperParams.system->getSystemEnvData()->mLaunchCommands};
 
                         if (ed->getValue() != "" && mInvalidEmulatorEntry && singleEntry)
-                            launchCommands.push_back(std::make_pair(
-                                "", ViewController::EXCLAMATION_CHAR + " " + originalValue));
+                            launchCommands.push_back(
+                                LaunchCommand {"", ViewController::EXCLAMATION_CHAR + " " +
+                                                       originalValue});
                         else if (ed->getValue() != "")
-                            launchCommands.push_back(std::make_pair(
-                                "", ViewController::CROSSEDCIRCLE_CHAR + " " + _("CLEAR ENTRY")));
+                            launchCommands.push_back(
+                                LaunchCommand {"", ViewController::CROSSEDCIRCLE_CHAR + " " +
+                                                       _("CLEAR ENTRY")});
 
-                        for (auto entry : launchCommands) {
+                        for (const LaunchCommand& entry : launchCommands) {
                             if (mInvalidEmulatorEntry && singleEntry &&
-                                entry.second !=
+                                entry.label !=
                                     ViewController::EXCLAMATION_CHAR + " " + originalValue)
                                 continue;
 
@@ -389,10 +391,10 @@ GuiMetaDataEd::GuiMetaDataEd(MetaDataList* md,
                             std::string label;
                             ComponentListRow row;
 
-                            if (entry.second == "")
+                            if (entry.label == "")
                                 continue;
                             else
-                                label = entry.second;
+                                label = entry.label;
 
                             std::shared_ptr<TextComponent> labelText {
                                 std::make_shared<TextComponent>(label, Font::get(FONT_SIZE_MEDIUM),
@@ -402,7 +404,7 @@ GuiMetaDataEd::GuiMetaDataEd(MetaDataList* md,
                             if (scraperParams.system->getAlternativeEmulator() == "" &&
                                 scraperParams.system->getSystemEnvData()
                                         ->mLaunchCommands.front()
-                                        .second == label)
+                                        .label == label)
                                 labelText->setValue(labelText->getValue()
                                                         .append(" [")
                                                         .append(_("SYSTEM-WIDE"))
@@ -417,12 +419,12 @@ GuiMetaDataEd::GuiMetaDataEd(MetaDataList* md,
                             row.addElement(labelText, true);
                             row.makeAcceptInputHandler(
                                 [this, s, updateVal, entry, selectedLabel, launchCommands] {
-                                    if (entry.second == launchCommands.back().second &&
-                                        launchCommands.back().first == "") {
+                                    if (entry.label == launchCommands.back().label &&
+                                        launchCommands.back().command == "") {
                                         updateVal("");
                                     }
-                                    else if (entry.second != selectedLabel) {
-                                        updateVal(entry.second);
+                                    else if (entry.label != selectedLabel) {
+                                        updateVal(entry.label);
                                     }
                                     mInvalidEmulatorEntry = false;
                                     delete s;

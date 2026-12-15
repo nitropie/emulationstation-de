@@ -13,6 +13,7 @@
 #define ES_APP_SYSTEM_DATA_H
 
 #include "PlatformId.h"
+#include "SystemCommand.h"
 #include "ThemeData.h"
 #include "profiles/ProfileRecordKey.h"
 #include "profiles/ProfileStateStore.h"
@@ -43,7 +44,7 @@ class SystemData;
 struct SystemEnvironmentData {
     std::string mStartPath;
     std::vector<std::string> mSearchExtensions;
-    std::vector<std::pair<std::string, std::string>> mLaunchCommands;
+    std::vector<LaunchCommand> mLaunchCommands;
     std::vector<PlatformIds::PlatformId> mPlatformIds;
 };
 

@@ -52,12 +52,12 @@ GuiAlternativeEmulators::GuiAlternativeEmulators()
         std::string label;
 
         if (configuredLabel == "") {
-            label = (*it)->getSystemEnvData()->mLaunchCommands.front().second;
+            label = (*it)->getSystemEnvData()->mLaunchCommands.front().label;
         }
         else {
             for (auto command : (*it)->getSystemEnvData()->mLaunchCommands) {
-                if (command.second == configuredLabel) {
-                    label = command.second;
+                if (command.label == configuredLabel) {
+                    label = command.label;
                     break;
                 }
             }
@@ -72,7 +72,7 @@ GuiAlternativeEmulators::GuiAlternativeEmulators()
 
         std::shared_ptr<TextComponent> labelText;
 
-        if (label == (*it)->getSystemEnvData()->mLaunchCommands.front().second) {
+        if (label == (*it)->getSystemEnvData()->mLaunchCommands.front().label) {
             labelText = std::make_shared<TextComponent>(
                 label, Font::get(FONT_SIZE_MEDIUM, FONT_PATH_LIGHT), mMenuColorPrimary, ALIGN_RIGHT,
                 ALIGN_CENTER, glm::ivec2 {0, 0});
@@ -153,26 +153,26 @@ void GuiAlternativeEmulators::selectorWindow(SystemData* system)
     for (auto entry : system->getSystemEnvData()->mLaunchCommands) {
         ComponentListRow row;
 
-        if (entry.second == "")
+        if (entry.label == "")
             label = ViewController::CROSSEDCIRCLE_CHAR + " " + _("CLEAR INVALID ENTRY");
         else
-            label = entry.second;
+            label = entry.label;
 
         std::shared_ptr<TextComponent> labelText = std::make_shared<TextComponent>(
             label, Font::get(FONT_SIZE_MEDIUM), mMenuColorPrimary, ALIGN_LEFT);
         labelText->setSelectable(true);
 
-        if (system->getSystemEnvData()->mLaunchCommands.front().second == label)
+        if (system->getSystemEnvData()->mLaunchCommands.front().label == label)
             labelText->setValue(
                 labelText->getValue().append(" [").append(_("DEFAULT")).append("]"));
 
         row.addElement(labelText, true);
         row.makeAcceptInputHandler([this, s, system, labelText, entry, selectedLabel] {
-            if (entry.second != selectedLabel) {
-                if (entry.second == system->getSystemEnvData()->mLaunchCommands.front().second)
+            if (entry.label != selectedLabel) {
+                if (entry.label == system->getSystemEnvData()->mLaunchCommands.front().label)
                     system->setAlternativeEmulator("");
                 else
-                    system->setAlternativeEmulator(entry.second);
+                    system->setAlternativeEmulator(entry.label);
                 // Profile mode stores the choice as personal state and never writes the shared
                 // gamelist. The store helper refuses the invalid-entry marker.
                 if (system->personalStore() != nullptr)
@@ -180,24 +180,24 @@ void GuiAlternativeEmulators::selectorWindow(SystemData* system)
                 else
                     GamelistFileParser::updateGamelist(system, true);
 
-                if (entry.second == system->getSystemEnvData()->mLaunchCommands.front().second) {
-                    if (system->getSystemEnvData()->mLaunchCommands.front().second == "") {
+                if (entry.label == system->getSystemEnvData()->mLaunchCommands.front().label) {
+                    if (system->getSystemEnvData()->mLaunchCommands.front().label == "") {
                         updateMenu(system->getName(),
                                    ViewController::CROSSEDCIRCLE_CHAR + " " + _("CLEARED ENTRY"),
-                                   (entry.second ==
-                                    system->getSystemEnvData()->mLaunchCommands.front().second));
+                                   (entry.label ==
+                                    system->getSystemEnvData()->mLaunchCommands.front().label));
                     }
                     else {
                         updateMenu(system->getName(),
-                                   system->getSystemEnvData()->mLaunchCommands.front().second,
-                                   (entry.second ==
-                                    system->getSystemEnvData()->mLaunchCommands.front().second));
+                                   system->getSystemEnvData()->mLaunchCommands.front().label,
+                                   (entry.label ==
+                                    system->getSystemEnvData()->mLaunchCommands.front().label));
                     }
                 }
                 else {
                     updateMenu(system->getName(), labelText->getValue(),
-                               (entry.second ==
-                                system->getSystemEnvData()->mLaunchCommands.front().second));
+                               (entry.label ==
+                                system->getSystemEnvData()->mLaunchCommands.front().label));
                 }
             }
             delete s;

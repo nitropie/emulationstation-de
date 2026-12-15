@@ -3,71 +3,457 @@
 //  ES-DE Frontend
 //  GuiLaunchPresets.cpp
 //
-//  User interface to select a launch preset (an es_systems.xml <command> entry)
-//  when launching a game.
+//  User interface to select a launch preset (device, user or naked command) when launching a
+//  game. This replaces the old label-only picker.
 //
 
 #include "guis/GuiLaunchPresets.h"
 
 #include "FileData.h"
 #include "SystemData.h"
+#include "UIModeController.h"
+#include "Window.h"
 #include "components/TextComponent.h"
+#include "guis/GuiMsgBox.h"
+#include "guis/GuiOptionEditor.h"
+#include "profiles/ProfileMode.h"
+#include "profiles/ProfilePresetStore.h"
+#include "profiles/ProfileRbac.h"
+#include "profiles/ProfileRecordKey.h"
+#include "renderers/Renderer.h"
 #include "utils/LocalizationUtil.h"
 #include "views/ViewController.h"
 
+#include <algorithm>
+#include <utility>
+
+namespace
+{
+    std::string sourceDisplayName(const LaunchPresets::PresetSource source)
+    {
+        switch (source) {
+            case LaunchPresets::PresetSource::UserGameDefault:
+                return "USER GAME";
+            case LaunchPresets::PresetSource::DeviceGameDefault:
+                return "DEVICE GAME";
+            case LaunchPresets::PresetSource::UserSystemDefault:
+                return "USER SYSTEM";
+            case LaunchPresets::PresetSource::DeviceSystemDefault:
+                return "DEVICE SYSTEM";
+        }
+        return "UNKNOWN";
+    }
+
+    std::string kindDisplayName(const LaunchPresets::PickerPresetKind kind)
+    {
+        switch (kind) {
+            case LaunchPresets::PickerPresetKind::Device:
+                return "DEVICE";
+            case LaunchPresets::PickerPresetKind::User:
+                return "USER";
+            case LaunchPresets::PickerPresetKind::Naked:
+                return "COMMAND";
+        }
+        return "UNKNOWN";
+    }
+
+    std::string actionLabel(const LaunchPresets::PickerActionKind kind)
+    {
+        switch (kind) {
+            case LaunchPresets::PickerActionKind::Launch:
+                return _("LAUNCH");
+            case LaunchPresets::PickerActionKind::Configure:
+                return _("CONFIGURE");
+            case LaunchPresets::PickerActionKind::SetGameDefault:
+                return _("SET AS GAME DEFAULT");
+            case LaunchPresets::PickerActionKind::UnsetGameDefault:
+                return _("UNSET GAME DEFAULT");
+            case LaunchPresets::PickerActionKind::SetSystemDefault:
+                return _("SET AS SYSTEM DEFAULT");
+            case LaunchPresets::PickerActionKind::UnsetSystemDefault:
+                return _("UNSET SYSTEM DEFAULT");
+            case LaunchPresets::PickerActionKind::Delete:
+                return _("DELETE PRESET");
+            case LaunchPresets::PickerActionKind::Back:
+                return _("BACK");
+        }
+        return "";
+    }
+
+    std::string presetDisplayLabel(const LaunchPresets::PickerPreset& preset)
+    {
+        std::string label {preset.name};
+        label += " [" + kindDisplayName(preset.kind) + "]";
+        if (preset.effective) {
+            label += " [" + std::string {_("EFFECTIVE")} + ": " +
+                     sourceDisplayName(preset.effectiveSource) + "]";
+            if (preset.adHocEffective)
+                label += " [" + std::string {_("AD-HOC")} + "]";
+        }
+        if (preset.classification == Configurator::Classification::Incompatible)
+            label += " [" + std::string {_("INCOMPATIBLE")} + "]";
+        return label;
+    }
+} // namespace
+
 GuiLaunchPresets::GuiLaunchPresets(FileData* game)
-    : mMenu {_("LAUNCH PRESETS")}
+    : mWindow {Window::getInstance()}
+    , mMenu {_("LAUNCH PRESETS")}
+    , mGame {game}
+    , mAlive {std::make_shared<bool>(true)}
 {
     addChild(&mMenu);
-    mMenu.addButton(_("BACK"), _("back"), [this] { delete this; });
 
-    SystemEnvironmentData* envData {game->getSourceFileData()->getSystem()->getSystemEnvData()};
+    SystemData* gameSystem {
+        game != nullptr && game->getType() == GAME ?
+            game->getSourceFileData()->getSystem() :
+            nullptr};
+    SystemEnvironmentData* envData {
+        gameSystem != nullptr ? gameSystem->getSystemEnvData() : nullptr};
+    if (gameSystem != nullptr && envData != nullptr) {
+        mSystem = gameSystem->getName();
+        mCommands = envData->mLaunchCommands;
+        const auto key {ProfileRecordKey::fromRootPath(
+            mSystem, ProfileRecordType::game, envData->mStartPath, game->getPath())};
+        if (key)
+            mGameKey = key->path();
+    }
+    mStore = ProfileMode::presetStore();
+    mLaunchOnly = LaunchPresets::pickerLaunchOnly(
+        UIModeController::getInstance()->isUIModeKid(), ProfileRbac::current());
 
-    if (envData == nullptr || envData->mLaunchCommands.empty()) {
-        ComponentListRow row;
-        std::shared_ptr<TextComponent> emptyText {std::make_shared<TextComponent>(
-            ViewController::EXCLAMATION_CHAR + " " + _("NO LAUNCH PRESETS DEFINED"),
-            Font::get(FONT_SIZE_MEDIUM), mMenuColorPrimary, ALIGN_CENTER)};
-        row.addElement(emptyText, true);
+    std::string deviceError;
+    (void)mDevices.loadFile(LaunchPresets::DevicePresetReader::defaultPresetsPath(), deviceError);
+    std::string defaultsError;
+    (void)mDevices.loadLaunchDefaultsFile(
+        LaunchPresets::DevicePresetReader::defaultLaunchDefaultsPath(), defaultsError);
+
+    if (!reloadModel())
+        showMessage(mModelError.empty() ? std::string {_("NO LAUNCH PRESETS DEFINED")} : mModelError);
+    rebuildRows();
+}
+
+GuiLaunchPresets::~GuiLaunchPresets()
+{
+    if (mAlive != nullptr)
+        *mAlive = false;
+}
+
+void GuiLaunchPresets::showMessage(const std::string& message)
+{
+    if (mWindow != nullptr)
+        mWindow->pushGui(new GuiMsgBox(message));
+}
+
+bool GuiLaunchPresets::reloadModel()
+{
+    std::string error;
+    if (mSystem.empty() || mGameKey.empty()) {
+        mModelError = "the game system or game key is not available";
+        return false;
+    }
+    if (!mPicker.load(mSystem, mGameKey, mCommands, mDevices, mStore, mClient, error)) {
+        mModelError = error;
+        return false;
+    }
+    mModelError.clear();
+    return true;
+}
+
+void GuiLaunchPresets::refreshLayout()
+{
+    // Window owns this top-level component's position, origin and scale while the menu opening
+    // effect runs; only the menu is laid out here.
+    const float screenWidth {Renderer::getScreenWidth()};
+    const float screenHeight {Renderer::getScreenHeight()};
+    setSize(screenWidth, screenHeight);
+
+    const float wantedWidth {
+        std::min(screenWidth * 0.90f, std::max(mMenu.getSize().x, screenHeight * 1.35f))};
+    if (mMenu.getSize().x < wantedWidth)
+        mMenu.setSize(wantedWidth, mMenu.getSize().y);
+
+    mMenu.setPosition((screenWidth - mMenu.getSize().x) / 2.0f, screenHeight * 0.13f);
+}
+
+void GuiLaunchPresets::rebuildRows(const std::string& focusKey)
+{
+    std::string desiredFocus {focusKey};
+    if (desiredFocus.empty() && !mRowKeys.empty()) {
+        const int cursor {mMenu.getList()->getCursorId()};
+        if (cursor >= 0 && static_cast<std::size_t>(cursor) < mRowKeys.size())
+            desiredFocus = mRowKeys.at(static_cast<std::size_t>(cursor));
+    }
+
+    mMenu.clearRows();
+    mRowKeys.clear();
+
+    const auto addRow = [this](const ComponentListRow& row, const std::string& key) {
         mMenu.addRow(row);
+        mRowKeys.push_back(key);
+    };
+    const auto addTextRow = [this, &addRow](const std::string& label,
+                                            const bool enabled,
+                                            const std::string& key,
+                                            const std::function<void()>& action) {
+        ComponentListRow row;
+        auto labelText {std::make_shared<TextComponent>(label, Font::get(FONT_SIZE_MEDIUM),
+                                                        mMenuColorPrimary, ALIGN_LEFT)};
+        labelText->setSelectable(true);
+        if (!enabled) {
+            labelText->setOpacity(DISABLED_OPACITY);
+            labelText->setEnabled(false);
+        }
+        row.addElement(labelText, true);
+        if (enabled && action)
+            row.makeAcceptInputHandler(action);
+        addRow(row, key);
+    };
 
-        setSize(mMenu.getSize());
-        setPosition((Renderer::getScreenWidth() - mSize.x) / 2.0f,
-                    Renderer::getScreenHeight() * 0.30f);
+    const std::shared_ptr<Font> titleFont {
+        Font::get(FONT_SIZE_LARGE * Utils::Localization::sMenuTitleScaleFactor)};
+    if (mScreen == Screen::Presets) {
+        mMenu.setTitle(_("LAUNCH PRESETS"), titleFont);
+        if (mPicker.presets().empty()) {
+            addTextRow(ViewController::EXCLAMATION_CHAR + " " +
+                           std::string {_("NO LAUNCH PRESETS DEFINED")},
+                       false, "empty", nullptr);
+        }
+        for (const LaunchPresets::PickerPreset& preset : mPicker.presets()) {
+            const std::string uuid {preset.uuid};
+            const bool incompatible {
+                preset.classification == Configurator::Classification::Incompatible};
+            ComponentListRow row;
+            auto labelText {std::make_shared<TextComponent>(
+                presetDisplayLabel(preset), Font::get(FONT_SIZE_MEDIUM), mMenuColorPrimary,
+                ALIGN_LEFT)};
+            labelText->setSelectable(true);
+            if (incompatible)
+                labelText->setOpacity(DISABLED_OPACITY);
+            row.addElement(labelText, true);
+            row.makeAcceptInputHandler([this, alive = mAlive, uuid] {
+                if (alive == nullptr || !*alive)
+                    return;
+                mWindow->defer([this, alive, uuid] {
+                    if (alive != nullptr && *alive)
+                        showActions(uuid);
+                });
+            });
+            addRow(row, "preset:" + uuid);
+        }
+        addTextRow(_("BACK"), true, "back", [this] { delete this; });
+    }
+    else {
+        const LaunchPresets::PickerPreset* selected {mPicker.findPreset(mSelectedUuid)};
+        if (selected == nullptr) {
+            mScreen = Screen::Presets;
+            mSelectedUuid.clear();
+            rebuildRows();
+            return;
+        }
+        mMenu.setTitle(_("PRESET ACTIONS") + ": " + selected->name, titleFont);
+        const std::vector<LaunchPresets::PickerAction> actions {
+            mPicker.actions(*selected, mLaunchOnly)};
+        for (const LaunchPresets::PickerAction& action : actions) {
+            std::string label {actionLabel(action.kind)};
+            if (!action.enabled && !action.reason.empty())
+                label += " [" + action.reason + "]";
+            const LaunchPresets::PickerActionKind kind {action.kind};
+            const std::string uuid {selected->uuid};
+            addTextRow(label, action.enabled, "action:" + std::string {
+                LaunchPresets::pickerActionName(kind)},
+                       [this, alive = mAlive, kind, uuid] {
+                           if (alive == nullptr || !*alive)
+                               return;
+                           mWindow->defer([this, alive, kind, uuid] {
+                               if (alive != nullptr && *alive)
+                                   executeAction(kind, uuid);
+                           });
+                       });
+        }
+    }
+
+    int targetIndex {0};
+    for (std::size_t index {0}; index < mRowKeys.size(); ++index) {
+        if (mRowKeys[index] == desiredFocus) {
+            targetIndex = static_cast<int>(index);
+            break;
+        }
+    }
+    mMenu.getList()->refreshCursor();
+    if (targetIndex > 0)
+        mMenu.getList()->moveCursor(targetIndex);
+    refreshLayout();
+}
+
+void GuiLaunchPresets::showActions(const std::string& presetUuid)
+{
+    if (mPicker.findPreset(presetUuid) == nullptr)
+        return;
+    mScreen = Screen::Actions;
+    mSelectedUuid = presetUuid;
+    rebuildRows();
+}
+
+void GuiLaunchPresets::showPresets(const std::string& focusPresetUuid)
+{
+    mScreen = Screen::Presets;
+    mSelectedUuid.clear();
+    const std::string focusKey {
+        focusPresetUuid.empty() ? std::string {} : "preset:" + focusPresetUuid};
+    rebuildRows(focusKey);
+}
+
+void GuiLaunchPresets::executeAction(const LaunchPresets::PickerActionKind kind,
+                                     const std::string& presetUuid)
+{
+    const LaunchPresets::PickerPreset* preset {mPicker.findPreset(presetUuid)};
+    if (preset == nullptr)
+        return;
+    if (kind == LaunchPresets::PickerActionKind::Back) {
+        if (mScreen == Screen::Actions)
+            showPresets(presetUuid);
+        else
+            delete this;
         return;
     }
 
-    const std::string defaultLabel {game->getSourceFileData()->getDefaultLaunchPresetLabel()};
-    const std::string firstLabel {envData->mLaunchCommands.front().label};
+    const std::vector<LaunchPresets::PickerAction> actions {mPicker.actions(*preset, mLaunchOnly)};
+    bool allowed {false};
+    for (const LaunchPresets::PickerAction& action : actions) {
+        if (action.kind == kind && action.enabled) {
+            allowed = true;
+            break;
+        }
+    }
+    if (!allowed)
+        return;
 
-    for (auto& entry : envData->mLaunchCommands) {
-        ComponentListRow row;
-
-        std::string label {entry.label.empty() ? _("DEFAULT") : entry.label};
-
-        if (entry.label == firstLabel)
-            label.append(" [").append(_("DEFAULT")).append("]");
-        else if (!defaultLabel.empty() && entry.label == defaultLabel)
-            label.append(" [").append(_("PREFERRED")).append("]");
-
-        const bool isPreferred {(entry.label == defaultLabel && !defaultLabel.empty()) ||
-                                (defaultLabel.empty() && entry.label == firstLabel)};
-
-        std::shared_ptr<TextComponent> labelText {std::make_shared<TextComponent>(
-            label, Font::get(FONT_SIZE_MEDIUM, isPreferred ? FONT_PATH_BOLD : FONT_PATH_REGULAR),
-            mMenuColorPrimary, ALIGN_LEFT)};
-        labelText->setSelectable(true);
-        row.addElement(labelText, true);
-
-        const std::string presetLabel {entry.label};
-        row.makeAcceptInputHandler([this, game, presetLabel] {
-            ViewController::getInstance()->launchGameWithPreset(game, presetLabel);
-            delete this;
-        });
-
-        mMenu.addRow(row);
+    const LaunchPresets::PickerPreset selected {*preset};
+    if (kind == LaunchPresets::PickerActionKind::Launch) {
+        const std::string label {selected.launcherLabel};
+        ViewController::getInstance()->launchGameWithPreset(mGame, label);
+        delete this;
+        return;
+    }
+    if (kind == LaunchPresets::PickerActionKind::Configure) {
+        std::string error;
+        (void)OptionEditor::open(mGame, selected.uuid, error);
+        return;
     }
 
-    setSize(mMenu.getSize());
-    setPosition((Renderer::getScreenWidth() - mSize.x) / 2.0f, Renderer::getScreenHeight() * 0.30f);
+    if (mStore == nullptr) {
+        showMessage(_("THE PROFILE PRESET STORE IS NOT AVAILABLE"));
+        return;
+    }
+    std::string error;
+    switch (kind) {
+        case LaunchPresets::PickerActionKind::SetGameDefault:
+            if (!mPicker.setGameDefault(*mStore, mGameKey, selected, error)) {
+                showMessage(error);
+                return;
+            }
+            break;
+        case LaunchPresets::PickerActionKind::UnsetGameDefault:
+            if (!mPicker.unsetGameDefault(*mStore, mGameKey, error)) {
+                showMessage(error);
+                return;
+            }
+            break;
+        case LaunchPresets::PickerActionKind::SetSystemDefault:
+            if (!mPicker.setSystemDefault(*mStore, selected, error)) {
+                showMessage(error);
+                return;
+            }
+            break;
+        case LaunchPresets::PickerActionKind::UnsetSystemDefault:
+            if (!mPicker.unsetSystemDefault(*mStore, error)) {
+                showMessage(error);
+                return;
+            }
+            break;
+        case LaunchPresets::PickerActionKind::Delete:
+            if (!mPicker.deleteUserPreset(*mStore, selected, error)) {
+                showMessage(error);
+                return;
+            }
+            if (!reloadModel()) {
+                showMessage(mModelError);
+                return;
+            }
+            mScreen = Screen::Presets;
+            mSelectedUuid.clear();
+            rebuildRows();
+            return;
+        case LaunchPresets::PickerActionKind::Launch:
+        case LaunchPresets::PickerActionKind::Configure:
+        case LaunchPresets::PickerActionKind::Back:
+            return;
+    }
+
+    if (!reloadModel()) {
+        showMessage(mModelError);
+        return;
+    }
+    rebuildRows();
+}
+
+bool GuiLaunchPresets::input(InputConfig* config, Input input)
+{
+    if (input.value != 0 && config->isMappedTo("b", input)) {
+        if (mScreen == Screen::Actions) {
+            mWindow->defer([this, alive = mAlive] {
+                if (alive != nullptr && *alive)
+                    showPresets();
+            });
+        }
+        else {
+            delete this;
+        }
+        return true;
+    }
+    return GuiComponent::input(config, input);
+}
+
+std::vector<HelpPrompt> GuiLaunchPresets::getHelpPrompts()
+{
+    std::vector<HelpPrompt> prompts {mMenu.getHelpPrompts()};
+    prompts.push_back(HelpPrompt("b", _("back")));
+    return prompts;
+}
+
+std::string GuiLaunchPresets::sceneState() const
+{
+    std::string state {"launch-presets screen=" +
+                       std::string {mScreen == Screen::Actions ? "actions" : "presets"} +
+                       " system=" + mSystem +
+                       " launchOnly=" + (mLaunchOnly ? "1" : "0")};
+    if (mScreen == Screen::Actions)
+        state += " selected=" + mSelectedUuid;
+    for (const LaunchPresets::PickerPreset& preset : mPicker.presets()) {
+        state += " preset[uuid=" + preset.uuid + ",name=" + preset.name +
+                 ",kind=" + LaunchPresets::pickerPresetKindName(preset.kind) +
+                 ",classification=" +
+                 std::string {Configurator::classificationName(preset.classification)} +
+                 ",effective=" + (preset.effective ? "1" : "0") + ",source=" +
+                 (preset.effective && preset.effectiveSourceSet ?
+                      LaunchPresets::presetSourceName(preset.effectiveSource) :
+                      "none") +
+                 ",userGameDefault=" + (preset.userGameDefault ? "1" : "0") +
+                 ",userSystemDefault=" + (preset.userSystemDefault ? "1" : "0") +
+                 ",integrated=" + (preset.integrated ? "1" : "0") +
+                 ",reason=" + preset.classificationReason + "]";
+    }
+    if (mScreen == Screen::Actions) {
+        if (const LaunchPresets::PickerPreset* selected {mPicker.findPreset(mSelectedUuid)}) {
+            for (const LaunchPresets::PickerAction& action :
+                 mPicker.actions(*selected, mLaunchOnly)) {
+                state += " action[name=" +
+                         std::string {LaunchPresets::pickerActionName(action.kind)} +
+                         ",enabled=" + (action.enabled ? "1" : "0") +
+                         ",reason=" + action.reason + "]";
+            }
+        }
+    }
+    return state;
 }

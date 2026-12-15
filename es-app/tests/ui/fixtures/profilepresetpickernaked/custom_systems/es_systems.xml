@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<systemList>
+    <system>
+        <name>snes</name>
+        <fullname>Super Nintendo Entertainment System</fullname>
+        <path>%ROMPATH%/snes</path>
+        <extension>.sfc .SFC</extension>
+        <command label="Naked Alpha">printf 'Naked Alpha' > @RUN@/naked-launched</command>
+        <command label="Naked Beta">printf 'Naked Beta' > @RUN@/naked-launched</command>
+        <platform>snes</platform>
+        <theme>snes</theme>
+    </system>
+</systemList>

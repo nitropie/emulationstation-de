@@ -225,8 +225,12 @@ TEST_CASE(defaultsRoundTripForPresetsAndAdHocConfigurations)
     EXPECT(store.getUserSystemDefault("nes", systemDefault, found, error));
     EXPECT(!found);
 
-    EXPECT(!store.setUserSystemDefault("nes", "missing-preset", error));
-    EXPECT(!error.empty());
+    // A preset UUID may name a device preset (absent from user_presets), so the store keeps
+    // it and the resolver is responsible for looking it up in the device presets.
+    EXPECT(store.setUserSystemDefault("nes", "device-preset-uuid", error));
+    EXPECT(error.empty());
+    EXPECT(store.getUserSystemDefault("nes", systemDefault, found, error));
+    EXPECT(found && systemDefault == "device-preset-uuid");
     EXPECT(store.setUserSystemDefault("nes", "p2", error));
     EXPECT(!store.setUserGameDefault(
         "nes", "Game (USA).nes",
@@ -352,6 +356,51 @@ TEST_CASE(deletingAPresetKeepsOtherPresetsAndClearsItsReferences)
     EXPECT(found);
     EXPECT(store.getUserPreset(other.uuid, read, found, error));
     EXPECT(found);
+}
+
+TEST_CASE(devicePresetUuidsPersistInDefaultsAndAdHocConfigs)
+{
+    const fs::path directory {makeTempDirectory()};
+    ProfileDatabase database {(directory / "profile.db").string()};
+    EXPECT(database.isResolved());
+    if (!database.isResolved())
+        return;
+    ProfilePresets::Store store {database};
+    std::string error;
+
+    const std::string deviceUuid {"aaaaaaaa-1111-4111-8111-111111111111"};
+    EXPECT(store.setUserGameDefault(
+        "nes", "DeviceDefaultGame.nes",
+        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::Preset, deviceUuid},
+        error));
+    EXPECT(error.empty());
+    ProfilePresets::UserGameDefault gameDefault;
+    bool found {false};
+    EXPECT(store.getUserGameDefault("nes", "DeviceDefaultGame.nes", gameDefault, found, error));
+    EXPECT(found && gameDefault.kind == ProfilePresets::UserGameDefaultKind::Preset &&
+           gameDefault.presetUuid == deviceUuid);
+
+    EXPECT(store.setUserSystemDefault("nes", deviceUuid, error));
+    EXPECT(error.empty());
+    std::string systemDefault;
+    EXPECT(store.getUserSystemDefault("nes", systemDefault, found, error));
+    EXPECT(found && systemDefault == deviceUuid);
+
+    // An ad-hoc configuration copied from a device preset persists with its device source UUID.
+    const ProfilePresets::AdHocConfiguration adHoc {
+        "nes", "DeviceAdHoc.nes", R"({"adHoc":"from-device"})", deviceUuid};
+    EXPECT(store.setAdHocConfiguration(adHoc, error));
+    EXPECT(error.empty());
+    ProfilePresets::AdHocConfiguration read;
+    EXPECT(store.getAdHocConfiguration("nes", "DeviceAdHoc.nes", read, found, error));
+    EXPECT(found && read.optionSetJson == adHoc.optionSetJson &&
+           read.sourcePresetUuid == deviceUuid);
+    EXPECT(store.setUserGameDefault(
+        "nes", "DeviceAdHoc.nes",
+        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::AdHoc, ""}, error));
+    EXPECT(error.empty());
+    EXPECT(store.getUserGameDefault("nes", "DeviceAdHoc.nes", gameDefault, found, error));
+    EXPECT(found && gameDefault.kind == ProfilePresets::UserGameDefaultKind::AdHoc);
 }
 
 TEST_CASE(reopeningADatabaseLeavesStoredOptionSetsUntouched)

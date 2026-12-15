@@ -181,22 +181,31 @@ namespace ProfilePresets
                 sqlite3_finalize(statement);
             }
         }
-        if (ok) {
-            const char* sql {"DELETE FROM user_presets WHERE uuid = ?"};
+        const auto deleteUuid = [this, &uuid, &error](const char* sql,
+                                                      const bool requireChange) -> bool {
             sqlite3_stmt* statement {nullptr};
-            ok = prepare(mDatabase.handle(), sql, &statement, error);
-            if (ok) {
-                const bool bound {bindText(statement, 1, uuid)};
-                ok = bound && sqlite3_step(statement) == SQLITE_DONE;
-                if (!ok && error.empty())
-                    error = sqlite3_errmsg(mDatabase.handle());
-                if (ok && sqlite3_changes(mDatabase.handle()) == 0) {
-                    ok = false;
-                    error = "the user preset \"" + uuid + "\" does not exist";
-                }
-                sqlite3_finalize(statement);
+            if (!prepare(mDatabase.handle(), sql, &statement, error))
+                return false;
+            const bool bound {bindText(statement, 1, uuid)};
+            bool ok = bound && sqlite3_step(statement) == SQLITE_DONE;
+            if (!ok && error.empty())
+                error = sqlite3_errmsg(mDatabase.handle());
+            const bool changed {sqlite3_changes(mDatabase.handle()) > 0};
+            sqlite3_finalize(statement);
+            if (ok && requireChange && !changed) {
+                error = "the user preset \"" + uuid + "\" does not exist";
+                return false;
             }
-        }
+            return ok;
+        };
+        if (ok)
+            ok = deleteUuid("DELETE FROM user_game_defaults WHERE preset_uuid = ?", false);
+        if (ok)
+            ok = deleteUuid("DELETE FROM user_system_defaults WHERE preset_uuid = ?", false);
+        if (ok)
+            ok = deleteUuid("DELETE FROM ad_hoc_configs WHERE source_preset_uuid = ?", false);
+        if (ok)
+            ok = deleteUuid("DELETE FROM user_presets WHERE uuid = ?", true);
         if (!ok) {
             std::string ignored;
             exec(mDatabase.handle(), "ROLLBACK", ignored);

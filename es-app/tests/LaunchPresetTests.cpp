@@ -277,3 +277,115 @@ TEST_CASE(presetResolutionSkipsIncompatibleDefaultsAtEveryLevel)
     EXPECT(resolved.presetUuid == "user-system-ok");
     EXPECT(resolved.optionSetJson.find("ad-hoc") != std::string::npos);
 }
+
+TEST_CASE(resolverResolvesDevicePresetUuidsAndSkipsDanglingDefaults)
+{
+    const fs::path directory {makeTempDirectory()};
+    ProfileDatabase database {(directory / "profile.db").string()};
+    EXPECT(database.isResolved());
+    if (!database.isResolved())
+        return;
+    ProfilePresets::Store userStore {database};
+    std::string error;
+    LaunchPresets::DevicePresetReader devices;
+    EXPECT(loadDevices(devices, error));
+    Configurator::Client client {std::chrono::milliseconds {3000}};
+    LaunchPresets::Resolver resolver {client, devices, &userStore};
+    LaunchPresets::ResolvedPreset resolved;
+
+    // A device preset UUID stored as the user game default resolves at the user-game level.
+    EXPECT(userStore.setUserGameDefault(
+        "nes", "Precedence Game.nes",
+        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::Preset, "dev-other"},
+        error));
+    EXPECT(resolver.resolve(scriptPrefix(), "nes", "Precedence Game.nes", resolved, error));
+    EXPECT(resolved.source == LaunchPresets::PresetSource::UserGameDefault);
+    EXPECT(!resolved.isAdHoc);
+    EXPECT(resolved.presetUuid == "dev-other");
+    EXPECT(resolved.name == "nestopia");
+    EXPECT(resolved.launcherLabel == "RetroArch");
+    EXPECT(resolved.classification == Configurator::Classification::Compatible);
+    EXPECT(resolved.optionSetJson.find("device-other") != std::string::npos);
+
+    // A device preset UUID stored as the user system default resolves at the user-system level.
+    EXPECT(userStore.clearUserGameDefault("nes", "Precedence Game.nes", error));
+    EXPECT(userStore.setUserSystemDefault("nes", "dev-default", error));
+    EXPECT(resolver.resolve(scriptPrefix(), "nes", "Precedence Game.nes", resolved, error));
+    EXPECT(resolved.source == LaunchPresets::PresetSource::UserSystemDefault);
+    EXPECT(!resolved.isAdHoc);
+    EXPECT(resolved.presetUuid == "dev-default");
+    EXPECT(resolved.name == "fceumm");
+    EXPECT(resolved.optionSetJson.find("device-default") != std::string::npos);
+
+    // A dangling user game default UUID is skipped so the device game default resolves.
+    EXPECT(userStore.clearUserSystemDefault("nes", error));
+    EXPECT(userStore.setUserGameDefault(
+        "nes", "Device Game (USA).nes",
+        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::Preset,
+                                         "removed-device-uuid"},
+        error));
+    EXPECT(resolver.resolve(scriptPrefix(), "nes", "Device Game (USA).nes", resolved, error));
+    EXPECT(resolved.source == LaunchPresets::PresetSource::DeviceGameDefault);
+    EXPECT(resolved.presetUuid == "dev-game");
+    EXPECT(resolved.optionSetJson.find("device-game") != std::string::npos);
+
+    // A dangling user system default UUID falls through to the device system default.
+    EXPECT(userStore.clearUserGameDefault("nes", "Device Game (USA).nes", error));
+    EXPECT(userStore.setUserSystemDefault("nes", "removed-device-uuid", error));
+    EXPECT(resolver.resolve(scriptPrefix(), "nes", "Precedence Game.nes", resolved, error));
+    EXPECT(resolved.source == LaunchPresets::PresetSource::DeviceSystemDefault);
+    EXPECT(resolved.presetUuid == "dev-default");
+    EXPECT(userStore.clearUserSystemDefault("nes", error));
+
+    // An ad-hoc configuration copied from a device preset persists and resolves with the device
+    // preset's name and launcher label.
+    EXPECT(userStore.setAdHocConfiguration(
+        {"nes", "Ad Hoc Device.nes", optionSet("nes", "ad-hoc-device", "compatible"), "dev-other"},
+        error));
+    EXPECT(error.empty());
+    ProfilePresets::AdHocConfiguration storedAdHoc;
+    bool foundAdHoc {false};
+    EXPECT(userStore.getAdHocConfiguration("nes", "Ad Hoc Device.nes", storedAdHoc, foundAdHoc,
+                                           error));
+    EXPECT(foundAdHoc && storedAdHoc.sourcePresetUuid == "dev-other" &&
+           storedAdHoc.optionSetJson.find("ad-hoc-device") != std::string::npos);
+    EXPECT(userStore.setUserGameDefault(
+        "nes", "Ad Hoc Device.nes",
+        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::AdHoc, ""}, error));
+    EXPECT(resolver.resolve(scriptPrefix(), "nes", "Ad Hoc Device.nes", resolved, error));
+    EXPECT(resolved.source == LaunchPresets::PresetSource::UserGameDefault);
+    EXPECT(resolved.isAdHoc);
+    EXPECT(resolved.presetUuid == "dev-other");
+    EXPECT(resolved.name == "nestopia");
+    EXPECT(resolved.launcherLabel == "RetroArch");
+    EXPECT(resolved.classification == Configurator::Classification::Compatible);
+    EXPECT(resolved.optionSetJson.find("ad-hoc-device") != std::string::npos);
+
+    // An ad-hoc configuration whose source preset is gone stays usable if it validates.
+    EXPECT(userStore.setAdHocConfiguration(
+        {"nes", "Ad Hoc Gone.nes", optionSet("nes", "ad-hoc-gone", "compatible"),
+         "removed-device-uuid"},
+        error));
+    EXPECT(userStore.setUserGameDefault(
+        "nes", "Ad Hoc Gone.nes",
+        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::AdHoc, ""}, error));
+    EXPECT(resolver.resolve(scriptPrefix(), "nes", "Ad Hoc Gone.nes", resolved, error));
+    EXPECT(resolved.source == LaunchPresets::PresetSource::UserGameDefault);
+    EXPECT(resolved.isAdHoc);
+    EXPECT(resolved.presetUuid == "removed-device-uuid");
+    EXPECT(resolved.classification == Configurator::Classification::Compatible);
+    EXPECT(resolved.optionSetJson.find("ad-hoc-gone") != std::string::npos);
+
+    // The same gone-source ad-hoc configuration is skipped if it no longer validates.
+    EXPECT(userStore.setAdHocConfiguration(
+        {"nes", "Ad Hoc Gone Bad.nes", optionSet("nes", "ad-hoc-gone-bad", "incompatible"),
+         "removed-device-uuid"},
+        error));
+    EXPECT(userStore.setUserGameDefault(
+        "nes", "Ad Hoc Gone Bad.nes",
+        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::AdHoc, ""}, error));
+    EXPECT(resolver.resolve(scriptPrefix(), "nes", "Ad Hoc Gone Bad.nes", resolved, error));
+    EXPECT(resolved.source == LaunchPresets::PresetSource::DeviceSystemDefault);
+    EXPECT(resolved.presetUuid == "dev-default");
+    EXPECT(!resolved.isAdHoc);
+}

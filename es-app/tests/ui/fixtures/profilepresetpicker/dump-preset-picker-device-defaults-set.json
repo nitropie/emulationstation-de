@@ -1,0 +1,75 @@
+{
+  "ad_hoc_configs": [],
+  "game_prefs": [],
+  "play_status": [],
+  "profile_meta": [
+    {
+      "avatar_id": "dog",
+      "display_name": "David",
+      "profile_id": "bbb35f7a-a579-4721-8510-2f777c27225a"
+    }
+  ],
+  "revisions": [
+    {
+      "created_at": "<TS>",
+      "label": null,
+      "parent_rev_id": null,
+      "payload_json": "{\"avatar_id\":\"dog\",\"display_name\":\"David\",\"profile_id\":\"bbb35f7a-a579-4721-8510-2f777c27225a\"}",
+      "payload_sha256": "ad33b7dd3309afdecc8254fdc93b1f8ca6fa913b53785c26ff368cca36369890",
+      "pinned": 0,
+      "restored_from": null,
+      "rev_id": 1,
+      "scope_key": "",
+      "scope_type": "profile_meta",
+      "source": "seed",
+      "summary": "Seeded UI test fixture"
+    }
+  ],
+  "scope_heads": [
+    {
+      "active_rev_id": 1,
+      "scope_key": "",
+      "scope_type": "profile_meta"
+    }
+  ],
+  "system_prefs": [],
+  "ui_settings": [],
+  "user_game_defaults": [
+    {
+      "ad_hoc": 0,
+      "game_key": "Test Game.nes",
+      "preset_uuid": "aaaaaaaa-1111-4111-8111-111111111111",
+      "system": "nes"
+    }
+  ],
+  "user_presets": [
+    {
+      "launcher_label": "RetroArch",
+      "name": "Player Choice",
+      "option_set_json": "{\"schema\":\"nitropie.option-set\",\"version\":1,\"system\":\"nes\",\"components\":{\"fceumm\":{\"version\":1,\"values\":{\"fceumm.game_genie\":false}},\"retroarch\":{\"version\":1,\"values\":{\"core\":\"fceumm\",\"fake_status\":\"compatible\",\"retroarch.video_threaded\":false}}}}",
+      "system": "nes",
+      "uuid": "11111111-1111-4111-8111-111111111111"
+    },
+    {
+      "launcher_label": "RetroArch",
+      "name": "Upgradable Choice",
+      "option_set_json": "{\"schema\":\"nitropie.option-set\",\"version\":1,\"system\":\"nes\",\"components\":{\"fceumm\":{\"version\":1,\"values\":{\"fceumm.game_genie\":false}},\"retroarch\":{\"version\":1,\"values\":{\"core\":\"fceumm\",\"fake_status\":\"upgradable\",\"retroarch.video_threaded\":true}}}}",
+      "system": "nes",
+      "uuid": "22222222-2222-4222-8222-222222222222"
+    },
+    {
+      "launcher_label": "RetroArch",
+      "name": "Broken Choice",
+      "option_set_json": "{\"schema\":\"nitropie.option-set\",\"version\":1,\"system\":\"nes\",\"components\":{\"fceumm\":{\"version\":1,\"values\":{\"fceumm.game_genie\":false}},\"retroarch\":{\"version\":1,\"values\":{\"core\":\"fceumm\",\"fake_status\":\"incompatible\",\"retroarch.video_threaded\":true}}}}",
+      "system": "nes",
+      "uuid": "33333333-3333-4333-8333-333333333333"
+    }
+  ],
+  "user_system_defaults": [
+    {
+      "preset_uuid": "aaaaaaaa-1111-4111-8111-111111111111",
+      "system": "nes"
+    }
+  ],
+  "user_version": 2
+}

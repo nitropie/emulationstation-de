@@ -1,0 +1,28 @@
+# Configuring a device preset opens the option editor on an ad-hoc copy; the device preset file
+# stays byte-identical and no user preset or ad-hoc row is written yet.
+wait-text "Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+key return down
+key return up
+wait-frames 5
+key return down
+key return up
+wait-text "LAUNCH PRESETS" 300
+key return down
+key return up
+wait-text "PRESET ACTIONS: fceumm" 300
+assert-text "action[name=configure,enabled=1,reason=]"
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "LAUNCH OPTIONS" 300
+assert-text "option-editor system=nes source=aaaaaaaa-1111-4111-8111-111111111111"
+assert-text "option-editor system=nes source=aaaaaaaa-1111-4111-8111-111111111111 core[visible=1,available=1,value=fceumm]"
+assert-text "Core"
+capture picker-configure-editor
+quit

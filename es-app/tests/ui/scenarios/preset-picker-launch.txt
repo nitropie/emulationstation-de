@@ -1,0 +1,38 @@
+# Launching an upgradable user preset runs the preset's launcher through the launch path.
+wait-text "Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+key return down
+key return up
+wait-frames 5
+key return down
+key return up
+wait-text "LAUNCH PRESETS" 300
+assert-text "preset[uuid=22222222-2222-4222-8222-222222222222,name=Upgradable Choice,kind=user,classification=upgradable,effective=0,source=none,userGameDefault=0,userSystemDefault=0,integrated=1,reason=]"
+
+# Upgradable Choice is row 6 (index 5).
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "PRESET ACTIONS: Upgradable Choice" 300
+assert-text "action[name=launch,enabled=1,reason=]"
+capture picker-upgradable-actions
+key return down
+key return up
+wait-text "Nintendo Entertainment System" 600
+wait-frames 30
+assert-absent "LAUNCH PRESETS"
+assert-absent "PRESET ACTIONS"
+quit

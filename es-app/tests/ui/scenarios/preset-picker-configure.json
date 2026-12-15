@@ -1,0 +1,24 @@
+{
+  "runs": 2,
+  "profile": {
+    "fixture": "profilepresetpicker",
+    "id": "bbb35f7a-a579-4721-8510-2f777c27225a",
+    "metadata": "profile.json",
+    "role": "user"
+  },
+  "launch": [
+    "preset-picker-configure.txt"
+  ],
+  "files": [
+    {
+      "path": "appdata/custom_systems/launch_presets.json",
+      "golden": "custom_systems/launch_presets.json"
+    }
+  ],
+  "database": [
+    {
+      "path": "profile/profile.db",
+      "golden": "dump-preset-picker-seed.json"
+    }
+  ]
+}

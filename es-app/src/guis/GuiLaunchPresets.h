@@ -3,25 +3,76 @@
 //  ES-DE Frontend
 //  GuiLaunchPresets.h
 //
-//  User interface to select a launch preset (an es_systems.xml <command> entry)
-//  when launching a game.
+//  Launch preset picker. Lists the device, user and naked-command presets for the game's
+//  system, marks the effective preset and its source level, greys incompatible presets, and
+//  offers the per-preset actions (launch, configure, set/unset game or system default, delete
+//  a user preset). Kid and kiosk sessions offer launch only.
 //
 
 #ifndef ES_APP_GUIS_GUI_LAUNCH_PRESETS_H
 #define ES_APP_GUIS_GUI_LAUNCH_PRESETS_H
 
 #include "GuiComponent.h"
-#include "guis/GuiSettings.h"
+#include "components/MenuComponent.h"
+#include "profiles/ConfiguratorClient.h"
+#include "profiles/DeviceLaunchPresets.h"
+#include "profiles/LaunchPresetPicker.h"
+
+#include <memory>
+#include <string>
+#include <vector>
 
 class FileData;
+class Window;
+
+namespace ProfilePresets
+{
+    class Store;
+}
 
 class GuiLaunchPresets : public GuiComponent
 {
 public:
     explicit GuiLaunchPresets(FileData* game);
+    ~GuiLaunchPresets() override;
+
+    // Textual state for the UI test driver: the same presets, classifications, effective marker
+    // and actions the rendered menu uses.
+    std::string sceneState() const;
+
+    bool input(InputConfig* config, Input input) override;
+    std::vector<HelpPrompt> getHelpPrompts() override;
 
 private:
+    enum class Screen {
+        Presets,
+        Actions
+    };
+
+    bool reloadModel();
+    void refreshLayout();
+    void rebuildRows(const std::string& focusKey = "");
+    void showActions(const std::string& presetUuid);
+    void showPresets(const std::string& focusPresetUuid = "");
+    void executeAction(LaunchPresets::PickerActionKind kind, const std::string& presetUuid);
+    void showMessage(const std::string& message);
+
+    Window* mWindow;
     MenuComponent mMenu;
+    FileData* mGame;
+    LaunchPresets::DevicePresetReader mDevices;
+    Configurator::Client mClient;
+    ProfilePresets::Store* mStore {nullptr};
+    LaunchPresets::Picker mPicker;
+    std::vector<LaunchCommand> mCommands;
+    std::string mSystem;
+    std::string mGameKey;
+    Screen mScreen {Screen::Presets};
+    std::string mSelectedUuid;
+    bool mLaunchOnly {false};
+    std::string mModelError;
+    std::shared_ptr<bool> mAlive;
+    std::vector<std::string> mRowKeys;
 };
 
 #endif // ES_APP_GUIS_GUI_LAUNCH_PRESETS_H

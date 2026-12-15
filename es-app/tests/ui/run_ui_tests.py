@@ -212,7 +212,7 @@ PROFILE_DB_SCHEMA_V2 = (
     """CREATE TABLE user_game_defaults (
          system       TEXT NOT NULL,
          game_key     TEXT NOT NULL,
-         preset_uuid  TEXT REFERENCES user_presets(uuid) ON DELETE CASCADE,
+         preset_uuid  TEXT,
          ad_hoc       INTEGER NOT NULL DEFAULT 0 CHECK (ad_hoc IN (0, 1)),
          PRIMARY KEY (system, game_key),
          CHECK ((ad_hoc = 0 AND preset_uuid IS NOT NULL) OR
@@ -220,13 +220,13 @@ PROFILE_DB_SCHEMA_V2 = (
        )""",
     """CREATE TABLE user_system_defaults (
          system       TEXT PRIMARY KEY,
-         preset_uuid  TEXT NOT NULL REFERENCES user_presets(uuid) ON DELETE CASCADE
+         preset_uuid  TEXT NOT NULL
        )""",
     """CREATE TABLE ad_hoc_configs (
          system             TEXT NOT NULL,
          game_key           TEXT NOT NULL,
          option_set_json    TEXT NOT NULL,
-         source_preset_uuid TEXT NOT NULL REFERENCES user_presets(uuid) ON DELETE CASCADE,
+         source_preset_uuid TEXT NOT NULL,
          PRIMARY KEY (system, game_key)
        )""",
 )

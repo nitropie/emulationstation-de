@@ -89,7 +89,39 @@ namespace LaunchPresets
             return true;
         };
 
-        // 1. User game default (preset UUID or ad-hoc configuration).
+        // Resolves a preset UUID against the profile's user presets first and then the device
+        // presets for this system. A UUID found in neither is a dangling default and is skipped
+        // by the calling level so resolution falls through to the next precedence level.
+        const auto lookupUuid = [this, &system, &error](const std::string& uuid,
+                                                        std::string& name,
+                                                        std::string& launcherLabel,
+                                                        std::string& optionSetJson,
+                                                        bool& found) -> bool {
+            found = false;
+            if (mUserStore != nullptr) {
+                ProfilePresets::UserPreset preset;
+                if (!mUserStore->getUserPreset(uuid, preset, found, error)) {
+                    error = "cannot read the user preset: " + error;
+                    return false;
+                }
+                if (found) {
+                    name = preset.name;
+                    launcherLabel = preset.launcherLabel;
+                    optionSetJson = preset.optionSetJson;
+                    return true;
+                }
+            }
+            if (const DevicePreset* devicePreset {mDevices.findPreset(system, uuid)}) {
+                found = true;
+                name = devicePreset->name;
+                launcherLabel = devicePreset->label;
+                optionSetJson = devicePreset->optionSetJson;
+            }
+            return true;
+        };
+
+        // 1. User game default (preset UUID or ad-hoc configuration). The UUID may name a user
+        //    preset or a device preset.
         if (mUserStore != nullptr) {
             ProfilePresets::UserGameDefault gameDefault;
             bool foundGameDefault {false};
@@ -113,18 +145,21 @@ namespace LaunchPresets
                         candidate.isAdHoc = true;
                         candidate.uuid = adHoc.sourcePresetUuid;
                         candidate.optionSetJson = adHoc.optionSetJson;
-                        ProfilePresets::UserPreset sourcePreset;
+                        std::string sourceName;
+                        std::string sourceLauncher;
+                        std::string sourceOptionSet;
                         bool foundSource {false};
-                        if (mUserStore->getUserPreset(adHoc.sourcePresetUuid, sourcePreset,
-                                                      foundSource, error)) {
-                            if (foundSource) {
-                                candidate.name = sourcePreset.name;
-                                candidate.launcherLabel = sourcePreset.launcherLabel;
-                            }
+                        if (!lookupUuid(adHoc.sourcePresetUuid, sourceName, sourceLauncher,
+                                        sourceOptionSet, foundSource))
+                            return false;
+                        if (foundSource) {
+                            candidate.name = sourceName;
+                            candidate.launcherLabel = sourceLauncher;
                         }
                         else {
-                            error = "cannot read the source user preset: " + error;
-                            return false;
+                            // The source preset was removed; the ad-hoc configuration stays
+                            // usable if it validates.
+                            candidate.name = adHoc.sourcePresetUuid;
                         }
                         Configurator::Classification classification;
                         bool selected {false};
@@ -135,18 +170,18 @@ namespace LaunchPresets
                     }
                 }
                 else {
-                    ProfilePresets::UserPreset preset;
+                    candidate.uuid = gameDefault.presetUuid;
+                    std::string presetName;
+                    std::string presetLauncher;
+                    std::string presetOptionSet;
                     bool foundPreset {false};
-                    if (!mUserStore->getUserPreset(gameDefault.presetUuid, preset, foundPreset,
-                                                   error)) {
-                        error = "cannot read the user preset: " + error;
+                    if (!lookupUuid(gameDefault.presetUuid, presetName, presetLauncher,
+                                    presetOptionSet, foundPreset))
                         return false;
-                    }
                     if (foundPreset) {
-                        candidate.uuid = preset.uuid;
-                        candidate.name = preset.name;
-                        candidate.launcherLabel = preset.launcherLabel;
-                        candidate.optionSetJson = preset.optionSetJson;
+                        candidate.name = presetName;
+                        candidate.launcherLabel = presetLauncher;
+                        candidate.optionSetJson = presetOptionSet;
                         Configurator::Classification classification;
                         bool selected {false};
                         if (!tryCandidate(candidate, classification, selected))
@@ -184,19 +219,20 @@ namespace LaunchPresets
                 return false;
             }
             if (foundSystemDefault) {
-                ProfilePresets::UserPreset preset;
+                std::string presetName;
+                std::string presetLauncher;
+                std::string presetOptionSet;
                 bool foundPreset {false};
-                if (!mUserStore->getUserPreset(presetUuid, preset, foundPreset, error)) {
-                    error = "cannot read the user preset: " + error;
+                if (!lookupUuid(presetUuid, presetName, presetLauncher, presetOptionSet,
+                                foundPreset))
                     return false;
-                }
                 if (foundPreset) {
                     Candidate candidate;
                     candidate.source = PresetSource::UserSystemDefault;
-                    candidate.uuid = preset.uuid;
-                    candidate.name = preset.name;
-                    candidate.launcherLabel = preset.launcherLabel;
-                    candidate.optionSetJson = preset.optionSetJson;
+                    candidate.uuid = presetUuid;
+                    candidate.name = presetName;
+                    candidate.launcherLabel = presetLauncher;
+                    candidate.optionSetJson = presetOptionSet;
                     Configurator::Classification classification;
                     bool selected {false};
                     if (!tryCandidate(candidate, classification, selected))

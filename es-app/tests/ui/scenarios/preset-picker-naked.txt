@@ -1,0 +1,41 @@
+# A naked system's command entries appear as presets with no options; launching the selected
+# non-default command runs the old label-based launch path for that label.
+wait-text "Super Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+key return down
+key return up
+wait-frames 5
+key return down
+key return up
+wait-text "LAUNCH PRESETS" 300
+assert-text "launch-presets screen=presets system=snes launchOnly=0"
+assert-text "Naked Alpha [COMMAND] [EFFECTIVE: DEVICE SYSTEM]"
+assert-text "Naked Beta [COMMAND]"
+assert-text "preset[uuid=command:Naked Alpha,name=Naked Alpha,kind=naked,classification=compatible,effective=1,source=device-system,userGameDefault=0,userSystemDefault=0,integrated=0,reason=]"
+assert-text "preset[uuid=command:Naked Beta,name=Naked Beta,kind=naked,classification=compatible,effective=0,source=none,userGameDefault=0,userSystemDefault=0,integrated=0,reason=]"
+capture picker-naked-list
+
+# Naked Beta is the second row (index 1).
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "PRESET ACTIONS: Naked Beta" 300
+assert-text "selected=command:Naked Beta"
+assert-text "action[name=launch,enabled=1,reason=]"
+assert-text "action[name=back,enabled=1,reason=]"
+assert-absent "action[name=configure"
+assert-absent "action[name=delete"
+assert-absent "action[name=set-game-default"
+capture picker-naked-actions
+key return down
+key return up
+wait-text "Super Nintendo Entertainment System" 600
+wait-frames 30
+assert-absent "LAUNCH PRESETS"
+assert-absent "PRESET ACTIONS"
+quit

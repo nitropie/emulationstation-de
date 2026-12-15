@@ -295,6 +295,13 @@ TEST_CASE(schemaV1CreatesEveryObjectAndAppliesTheConnectionSettings)
         EXPECT(textColumn(db, "SELECT name FROM pragma_table_info('ad_hoc_configs') ORDER BY cid") ==
                (std::vector<std::string> {"system", "game_key", "option_set_json",
                                           "source_preset_uuid"}));
+        // Preset UUID columns may name device presets as well as user presets, so the v2 tables
+        // deliberately carry no foreign keys into user_presets.
+        EXPECT(integer(db, "SELECT count(*) FROM pragma_foreign_key_list('user_game_defaults')") ==
+               0);
+        EXPECT(integer(db, "SELECT count(*) FROM pragma_foreign_key_list('user_system_defaults')") ==
+               0);
+        EXPECT(integer(db, "SELECT count(*) FROM pragma_foreign_key_list('ad_hoc_configs')") == 0);
     }
 
     // Reopening an existing current file is idempotent: no second schema, no version change.

@@ -17,6 +17,7 @@
 #include "UiTestScript.h"
 #include "Window.h"
 #include "guis/GuiPasscodePrompt.h"
+#include "guis/GuiLaunchPresets.h"
 #include "guis/GuiOnboarding.h"
 #include "guis/GuiOptionEditor.h"
 #include "guis/GuiProfile.h"
@@ -138,6 +139,8 @@ namespace
                 sSceneText.push_back(security->sceneState());
             if (auto* scope = dynamic_cast<GuiSettingScopeDialog*>(top))
                 sSceneText.push_back(scope->sceneState());
+            if (auto* picker = dynamic_cast<GuiLaunchPresets*>(top))
+                sSceneText.push_back(picker->sceneState());
             if (auto* editor = dynamic_cast<GuiOptionEditor*>(top))
                 sSceneText.push_back(editor->sceneState());
             if (auto* prompt = dynamic_cast<GuiPasscodePrompt*>(top))

@@ -1,0 +1,42 @@
+# A kiosk session opened from the main menu offers launch only in the picker.
+wait-text "Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+key escape down
+key escape up
+wait-text "MAIN MENU" 120
+key return down
+key return up
+wait-text "PROFILE INFO" 120
+assert-text "ENTER KIOSK"
+key down down
+key down up
+key return down
+key return up
+wait-frames 30
+
+key return down
+key return up
+wait-frames 5
+key return down
+key return up
+wait-text "LAUNCH PRESETS" 300
+assert-text "launch-presets screen=presets system=nes launchOnly=1"
+key return down
+key return up
+wait-text "PRESET ACTIONS: fceumm" 300
+assert-text "launch-presets screen=actions system=nes launchOnly=1 selected=aaaaaaaa-1111-4111-8111-111111111111"
+assert-text "action[name=launch,enabled=1,reason=]"
+assert-text "action[name=back,enabled=1,reason=]"
+assert-absent "action[name=configure"
+assert-absent "action[name=set-game-default"
+assert-absent "action[name=unset-game-default"
+assert-absent "action[name=set-system-default"
+assert-absent "action[name=unset-system-default"
+assert-absent "action[name=delete"
+assert-absent "CONFIGURE"
+assert-absent "DELETE PRESET"
+capture picker-kiosk-actions
+quit

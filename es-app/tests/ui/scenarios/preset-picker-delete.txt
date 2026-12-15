@@ -1,0 +1,47 @@
+# A greyed incompatible user preset remains deletable; deleting it removes the row from the
+# picker and profile.db while the other presets stay intact.
+wait-text "Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+key return down
+key return up
+wait-frames 5
+key return down
+key return up
+wait-text "LAUNCH PRESETS" 300
+
+# Broken Choice is row 4 (index 3).
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "PRESET ACTIONS: Broken Choice" 300
+assert-text "action[name=delete,enabled=1,reason=]"
+assert-text "action[name=launch,enabled=0,reason=INCOMPATIBLE]"
+
+# Row 5 is DELETE PRESET.
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "LAUNCH PRESETS" 300
+assert-absent "name=Broken Choice"
+assert-absent "Broken Choice [USER]"
+assert-text "name=Player Choice,kind=user"
+assert-text "name=Upgradable Choice,kind=user"
+capture picker-after-delete
+quit

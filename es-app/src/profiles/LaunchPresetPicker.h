@@ -78,6 +78,20 @@ namespace LaunchPresets
     class Picker
     {
     public:
+        // Builds the preset list from the device and profile stores without running the
+        // configurator. classify() then checks every preset through the configurator and
+        // resolves the effective default; load() runs both steps together.
+        bool loadStructure(const std::string& system,
+                           const std::string& gameKey,
+                           const std::vector<LaunchCommand>& commands,
+                           const DevicePresetReader& devices,
+                           const ProfilePresets::Store* store,
+                           std::string& error);
+        bool classify(const std::vector<LaunchCommand>& commands,
+                      const DevicePresetReader& devices,
+                      const ProfilePresets::Store* store,
+                      const Configurator::Client& client,
+                      std::string& error);
         bool load(const std::string& system,
                   const std::string& gameKey,
                   const std::vector<LaunchCommand>& commands,

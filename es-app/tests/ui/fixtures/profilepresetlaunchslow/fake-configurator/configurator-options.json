@@ -1,0 +1,39 @@
+{
+  "schema": "nitropie.configurator.options",
+  "version": 1,
+  "system": "nes",
+  "components": [
+    { "id": "retroarch", "version": 1 },
+    { "id": "fceumm", "version": 1 }
+  ],
+  "options": [
+    {
+      "id": "core",
+      "component": "retroarch",
+      "type": "enum",
+      "label": "Core",
+      "default": "fceumm",
+      "values": ["fceumm", "nestopia"],
+      "visibleWhen": null,
+      "availability": { "available": true, "reason": null }
+    },
+    {
+      "id": "retroarch.video_threaded",
+      "component": "retroarch",
+      "type": "bool",
+      "label": "Threaded video",
+      "default": true,
+      "visibleWhen": null,
+      "availability": { "available": true, "reason": null }
+    },
+    {
+      "id": "fceumm.game_genie",
+      "component": "fceumm",
+      "type": "bool",
+      "label": "Lock-on Game Genie",
+      "default": false,
+      "visibleWhen": { "option": "core", "value": "fceumm" },
+      "availability": { "available": false, "reason": "gamegenie.nes not installed" }
+    }
+  ]
+}

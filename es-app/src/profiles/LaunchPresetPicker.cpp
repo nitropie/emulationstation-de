@@ -9,6 +9,8 @@
 #include "profiles/ProfilePresetStore.h"
 
 #include <algorithm>
+#include <map>
+#include <utility>
 
 namespace
 {
@@ -103,13 +105,12 @@ namespace LaunchPresets
         return kidMode || !ProfileRbac::canManageOwnSettings(state);
     }
 
-    bool Picker::load(const std::string& system,
-                      const std::string& gameKey,
-                      const std::vector<LaunchCommand>& commands,
-                      const DevicePresetReader& devices,
-                      const ProfilePresets::Store* store,
-                      const Configurator::Client& client,
-                      std::string& error)
+    bool Picker::loadStructure(const std::string& system,
+                               const std::string& gameKey,
+                               const std::vector<LaunchCommand>& commands,
+                               const DevicePresetReader& devices,
+                               const ProfilePresets::Store* store,
+                               std::string& error)
     {
         error.clear();
         mSystem = system;
@@ -124,16 +125,6 @@ namespace LaunchPresets
 
         const LaunchCommand* defaultIntegrated {findIntegratedCommand(commands, system, "")};
         mHasIntegratedLauncher = defaultIntegrated != nullptr;
-
-        ResolvedPreset resolved;
-        bool effectiveFound {false};
-        if (mHasIntegratedLauncher) {
-            Resolver resolver {client, devices, store};
-            std::string resolveError;
-            if (resolver.resolve(defaultIntegrated->command, system, gameKey, resolved,
-                                 resolveError))
-                effectiveFound = true;
-        }
 
         ProfilePresets::UserGameDefault userGameDefault;
         bool userGameDefaultFound {false};
@@ -164,22 +155,12 @@ namespace LaunchPresets
                 const LaunchCommand* integrated {
                     findIntegratedCommand(commands, system, devicePreset.label)};
                 entry.integrated = integrated != nullptr;
-                if (integrated != nullptr) {
-                    classifyPreset(client, integrated->command, system, entry.optionSetJson,
-                                   entry.classification, entry.classificationReason);
-                }
                 if (userGameDefaultFound &&
                     userGameDefault.kind == ProfilePresets::UserGameDefaultKind::Preset &&
                     userGameDefault.presetUuid == entry.uuid)
                     entry.userGameDefault = true;
                 if (userSystemDefaultFound && userSystemDefaultUuid == entry.uuid)
                     entry.userSystemDefault = true;
-                if (effectiveFound && resolved.presetUuid == entry.uuid) {
-                    entry.effective = true;
-                    entry.effectiveSourceSet = true;
-                    entry.effectiveSource = resolved.source;
-                    entry.adHocEffective = resolved.isAdHoc;
-                }
                 mPresets.push_back(std::move(entry));
             }
         }
@@ -200,22 +181,12 @@ namespace LaunchPresets
                 const LaunchCommand* integrated {
                     findIntegratedCommand(commands, system, userPreset.launcherLabel)};
                 entry.integrated = integrated != nullptr;
-                if (integrated != nullptr) {
-                    classifyPreset(client, integrated->command, system, entry.optionSetJson,
-                                   entry.classification, entry.classificationReason);
-                }
                 if (userGameDefaultFound &&
                     userGameDefault.kind == ProfilePresets::UserGameDefaultKind::Preset &&
                     userGameDefault.presetUuid == entry.uuid)
                     entry.userGameDefault = true;
                 if (userSystemDefaultFound && userSystemDefaultUuid == entry.uuid)
                     entry.userSystemDefault = true;
-                if (effectiveFound && resolved.presetUuid == entry.uuid) {
-                    entry.effective = true;
-                    entry.effectiveSourceSet = true;
-                    entry.effectiveSource = resolved.source;
-                    entry.adHocEffective = resolved.isAdHoc;
-                }
                 mPresets.push_back(std::move(entry));
             }
         }
@@ -256,6 +227,91 @@ namespace LaunchPresets
         }
 
         return true;
+    }
+
+    bool Picker::classify(const std::vector<LaunchCommand>& commands,
+                          const DevicePresetReader& devices,
+                          const ProfilePresets::Store* store,
+                          const Configurator::Client& client,
+                          std::string& error)
+    {
+        error.clear();
+        if (mSystem.empty() || mGameKey.empty()) {
+            error = "the picker needs a system and a game key";
+            return false;
+        }
+
+        const LaunchCommand* defaultIntegrated {findIntegratedCommand(commands, mSystem, "")};
+        mHasIntegratedLauncher = defaultIntegrated != nullptr;
+
+        ResolvedPreset resolved;
+        bool effectiveFound {false};
+        if (mHasIntegratedLauncher) {
+            Resolver resolver {client, devices, store};
+            std::string resolveError;
+            if (resolver.resolve(defaultIntegrated->command, mSystem, mGameKey, resolved,
+                                 resolveError))
+                effectiveFound = true;
+        }
+
+        // Reuse classifications for identical launcher/option-set pairs in this open, including
+        // the classification the resolver already obtained for the effective candidate.
+        std::map<std::pair<std::string, std::string>,
+                 std::pair<Configurator::Classification, std::string>>
+            classifications;
+        if (effectiveFound && defaultIntegrated != nullptr) {
+            classifications.emplace(
+                std::make_pair(defaultIntegrated->command, resolved.optionSetJson),
+                std::make_pair(resolved.classification, std::string {}));
+        }
+
+        for (PickerPreset& entry : mPresets) {
+            if (entry.kind == PickerPresetKind::Naked)
+                continue;
+            entry.classification = Configurator::Classification::Compatible;
+            entry.classificationReason.clear();
+            entry.effective = false;
+            entry.effectiveSourceSet = false;
+            entry.adHocEffective = false;
+            const LaunchCommand* integrated {
+                findIntegratedCommand(commands, mSystem, entry.launcherLabel)};
+            entry.integrated = integrated != nullptr;
+            if (integrated != nullptr) {
+                const auto key {std::make_pair(integrated->command, entry.optionSetJson)};
+                const auto cached {classifications.find(key)};
+                if (cached != classifications.end()) {
+                    entry.classification = cached->second.first;
+                    entry.classificationReason = cached->second.second;
+                }
+                else {
+                    classifyPreset(client, integrated->command, mSystem, entry.optionSetJson,
+                                   entry.classification, entry.classificationReason);
+                    classifications.emplace(
+                        key,
+                        std::make_pair(entry.classification, entry.classificationReason));
+                }
+            }
+            if (effectiveFound && resolved.presetUuid == entry.uuid) {
+                entry.effective = true;
+                entry.effectiveSourceSet = true;
+                entry.effectiveSource = resolved.source;
+                entry.adHocEffective = resolved.isAdHoc;
+            }
+        }
+        return true;
+    }
+
+    bool Picker::load(const std::string& system,
+                      const std::string& gameKey,
+                      const std::vector<LaunchCommand>& commands,
+                      const DevicePresetReader& devices,
+                      const ProfilePresets::Store* store,
+                      const Configurator::Client& client,
+                      std::string& error)
+    {
+        if (!loadStructure(system, gameKey, commands, devices, store, error))
+            return false;
+        return classify(commands, devices, store, client, error);
     }
 
     const PickerPreset* Picker::findPreset(const std::string& uuid) const

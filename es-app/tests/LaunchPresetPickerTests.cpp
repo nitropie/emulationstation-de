@@ -214,6 +214,57 @@ TEST_CASE(pickerListsPresetsMarksEffectiveAndClassifies)
                LaunchPresets::PresetSource::UserSystemDefault);
 }
 
+TEST_CASE(pickerStructureLoadsBeforeClassification)
+{
+    const fs::path directory {makeTempDirectory()};
+    ProfileDatabase database {(directory / "profile.db").string()};
+    EXPECT(database.isResolved());
+    if (!database.isResolved())
+        return;
+    ProfilePresets::Store store {database};
+    std::string error;
+    EXPECT(store.createUserPreset(
+        {"user-ok", "Player Choice", "nes", "RetroArch", optionSet("nes", "user-ok", "compatible")},
+        error));
+
+    LaunchPresets::DevicePresetReader devices;
+    EXPECT(loadDevices(devices, error));
+    Configurator::Client client {std::chrono::milliseconds {3000}};
+    LaunchPresets::Picker picker;
+
+    // The structural pass lists every preset immediately without running the configurator;
+    // classification and the effective marker are filled in by the later classification pass.
+    EXPECT(picker.loadStructure("nes", "Precedence Game.nes", integratedCommands(), devices,
+                                &store, error));
+    EXPECT(error.empty());
+    const LaunchPresets::PickerPreset* deviceDefaultBefore {picker.findPreset("dev-default")};
+    const LaunchPresets::PickerPreset* brokenDeviceBefore {picker.findPreset("dev-bad")};
+    const LaunchPresets::PickerPreset* userBefore {picker.findPreset("user-ok")};
+    EXPECT(deviceDefaultBefore != nullptr && brokenDeviceBefore != nullptr &&
+           userBefore != nullptr);
+    if (deviceDefaultBefore != nullptr) {
+        EXPECT(!deviceDefaultBefore->effective);
+        EXPECT(deviceDefaultBefore->classification == Configurator::Classification::Compatible);
+    }
+    if (brokenDeviceBefore != nullptr) {
+        EXPECT(brokenDeviceBefore->classification ==
+               Configurator::Classification::Compatible);
+        EXPECT(brokenDeviceBefore->classificationReason.empty());
+    }
+
+    EXPECT(picker.classify(integratedCommands(), devices, &store, client, error));
+    EXPECT(error.empty());
+    const LaunchPresets::PickerPreset* deviceDefaultAfter {picker.findPreset("dev-default")};
+    const LaunchPresets::PickerPreset* brokenDeviceAfter {picker.findPreset("dev-bad")};
+    EXPECT(deviceDefaultAfter != nullptr && deviceDefaultAfter->effective &&
+           deviceDefaultAfter->effectiveSource ==
+               LaunchPresets::PresetSource::DeviceSystemDefault);
+    EXPECT(brokenDeviceAfter != nullptr &&
+           brokenDeviceAfter->classification ==
+               Configurator::Classification::Incompatible &&
+           brokenDeviceAfter->classificationReason == "fake incompatible");
+}
+
 TEST_CASE(pickerActionPermissionsFollowModeAndClassification)
 {
     const fs::path directory {makeTempDirectory()};

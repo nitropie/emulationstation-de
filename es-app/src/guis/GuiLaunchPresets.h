@@ -40,6 +40,7 @@ public:
     // and actions the rendered menu uses.
     std::string sceneState() const;
 
+    void update(int deltaTime) override;
     bool input(InputConfig* config, Input input) override;
     std::vector<HelpPrompt> getHelpPrompts() override;
 
@@ -49,7 +50,9 @@ private:
         Actions
     };
 
+    bool loadStructure();
     bool reloadModel();
+    void finishLoading();
     void refreshLayout();
     void rebuildRows(const std::string& focusKey = "");
     void showActions(const std::string& presetUuid);
@@ -70,6 +73,8 @@ private:
     Screen mScreen {Screen::Presets};
     std::string mSelectedUuid;
     bool mLaunchOnly {false};
+    bool mLoading {false};
+    int mLoadDelayFrames {0};
     std::string mModelError;
     std::shared_ptr<bool> mAlive;
     std::vector<std::string> mRowKeys;

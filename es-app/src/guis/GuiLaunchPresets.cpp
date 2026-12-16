@@ -24,6 +24,8 @@
 #include "utils/LocalizationUtil.h"
 #include "views/ViewController.h"
 
+#include <SDL2/SDL_events.h>
+
 #include <algorithm>
 #include <utility>
 
@@ -94,6 +96,19 @@ namespace
             label += " [" + std::string {_("INCOMPATIBLE")} + "]";
         return label;
     }
+
+    // Discard key and controller input queued while the blocking configurator classification
+    // ran. Pump first so events that arrived in the OS/evdev queue while the main thread was
+    // blocked are pulled into SDL's queue before flushing; SDL only delivers events on the next
+    // poll, which would otherwise activate a picker row that was not yet presented when the
+    // press was made.
+    void dropPendingInputEvents()
+    {
+        SDL_PumpEvents();
+        SDL_FlushEvents(SDL_KEYDOWN, SDL_KEYUP);
+        SDL_FlushEvents(SDL_JOYAXISMOTION, SDL_JOYBUTTONUP);
+        SDL_FlushEvents(SDL_CONTROLLERAXISMOTION, SDL_CONTROLLERBUTTONUP);
+    }
 } // namespace
 
 GuiLaunchPresets::GuiLaunchPresets(FileData* game)
@@ -128,8 +143,14 @@ GuiLaunchPresets::GuiLaunchPresets(FileData* game)
     (void)mDevices.loadLaunchDefaultsFile(
         LaunchPresets::DevicePresetReader::defaultLaunchDefaultsPath(), defaultsError);
 
-    if (!reloadModel())
+    if (!loadStructure()) {
+        mLoading = false;
         showMessage(mModelError.empty() ? std::string {_("NO LAUNCH PRESETS DEFINED")} : mModelError);
+    }
+    else {
+        mLoading = true;
+        mLoadDelayFrames = 1;
+    }
     rebuildRows();
 }
 
@@ -145,6 +166,21 @@ void GuiLaunchPresets::showMessage(const std::string& message)
         mWindow->pushGui(new GuiMsgBox(message));
 }
 
+bool GuiLaunchPresets::loadStructure()
+{
+    std::string error;
+    if (mSystem.empty() || mGameKey.empty()) {
+        mModelError = "the game system or game key is not available";
+        return false;
+    }
+    if (!mPicker.loadStructure(mSystem, mGameKey, mCommands, mDevices, mStore, error)) {
+        mModelError = error;
+        return false;
+    }
+    mModelError.clear();
+    return true;
+}
+
 bool GuiLaunchPresets::reloadModel()
 {
     std::string error;
@@ -158,6 +194,35 @@ bool GuiLaunchPresets::reloadModel()
     }
     mModelError.clear();
     return true;
+}
+
+void GuiLaunchPresets::finishLoading()
+{
+    std::string error;
+    const bool classified {mPicker.classify(mCommands, mDevices, mStore, mClient, error)};
+    dropPendingInputEvents();
+    mLoading = false;
+    if (!classified) {
+        mModelError = error;
+        showMessage(mModelError.empty() ? std::string {_("NO LAUNCH PRESETS DEFINED")} : mModelError);
+    }
+    else {
+        mModelError.clear();
+    }
+    rebuildRows();
+}
+
+void GuiLaunchPresets::update(int deltaTime)
+{
+    if (mLoading) {
+        if (mLoadDelayFrames > 0) {
+            --mLoadDelayFrames;
+        }
+        else {
+            finishLoading();
+        }
+    }
+    GuiComponent::update(deltaTime);
 }
 
 void GuiLaunchPresets::refreshLayout()
@@ -213,7 +278,7 @@ void GuiLaunchPresets::rebuildRows(const std::string& focusKey)
     const std::shared_ptr<Font> titleFont {
         Font::get(FONT_SIZE_LARGE * Utils::Localization::sMenuTitleScaleFactor)};
     if (mScreen == Screen::Presets) {
-        mMenu.setTitle(_("LAUNCH PRESETS"), titleFont);
+        mMenu.setTitle(mLoading ? _("Opening launch presets...") : _("LAUNCH PRESETS"), titleFont);
         if (mPicker.presets().empty()) {
             addTextRow(ViewController::EXCLAMATION_CHAR + " " +
                            std::string {_("NO LAUNCH PRESETS DEFINED")},
@@ -425,6 +490,9 @@ void GuiLaunchPresets::executeAction(const LaunchPresets::PickerActionKind kind,
 
 bool GuiLaunchPresets::input(InputConfig* config, Input input)
 {
+    if (mLoading)
+        return true;
+
     if (input.value != 0 && config->isMappedTo("b", input)) {
         if (mScreen == Screen::Actions) {
             mWindow->defer([this, alive = mAlive] {
@@ -449,10 +517,11 @@ std::vector<HelpPrompt> GuiLaunchPresets::getHelpPrompts()
 
 std::string GuiLaunchPresets::sceneState() const
 {
-    std::string state {"launch-presets screen=" +
-                       std::string {mScreen == Screen::Actions ? "actions" : "presets"} +
-                       " system=" + mSystem +
-                       " launchOnly=" + (mLaunchOnly ? "1" : "0")};
+    std::string state {"launch-presets"};
+    if (mLoading)
+        state += " loading=1";
+    state += " screen=" + std::string {mScreen == Screen::Actions ? "actions" : "presets"} +
+             " system=" + mSystem + " launchOnly=" + (mLaunchOnly ? "1" : "0");
     if (mScreen == Screen::Actions)
         state += " selected=" + mSelectedUuid;
     for (const LaunchPresets::PickerPreset& preset : mPicker.presets()) {

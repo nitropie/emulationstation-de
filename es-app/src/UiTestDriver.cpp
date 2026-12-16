@@ -588,6 +588,16 @@ void UiTest::frame()
                 ++sIndex;
                 break;
             }
+            case Verb::assertGuiStack: {
+                const int size {Window::getInstance()->getGuiStackSize()};
+                if (size != step.count) {
+                    fail(step, "the GUI stack has " + std::to_string(size) + " entries, expected " +
+                                   std::to_string(step.count));
+                    return;
+                }
+                ++sIndex;
+                break;
+            }
             case Verb::capture: {
                 if (!printScene(step.text)) {
                     fail(step, "could not write the capture \"" + step.text + "\"");

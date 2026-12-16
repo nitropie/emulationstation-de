@@ -1,0 +1,33 @@
+# Launching a device preset from PRESET ACTIONS closes the picker/actions stack before the
+# display hand-off; returning from the emulator lands on the gamelist with no picker or actions
+# screen on the GUI stack.
+wait-text "Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+key return down
+key return up
+wait-frames 5
+key return down
+key return up
+wait-text "LAUNCH PRESETS" 300
+
+key return down
+key return up
+wait-text "PRESET ACTIONS: fceumm" 300
+assert-text "action[name=launch,enabled=1,reason=]"
+key return down
+key return up
+wait-text "Nintendo Entertainment System" 300
+wait-view gamelist 300
+wait-frames 30
+assert-gui-stack 1
+assert-cursor "Test Game"
+assert-absent "LAUNCH PRESETS"
+assert-absent "PRESET ACTIONS"
+assert-absent "LAUNCH OPTIONS"
+assert-absent "AD-HOC LAUNCH FAILED"
+assert-absent "CONFIGURATION ERROR"
+capture picker-launch-return
+quit

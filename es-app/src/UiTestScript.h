@@ -25,6 +25,7 @@ namespace UiTest
         assertText,
         assertAbsent,
         assertCursor,
+        assertGuiStack,
         capture,
         key,
         controller,
@@ -48,6 +49,8 @@ namespace UiTest
         bool pressed {false};
         // Frame budget for wait-frames and wait-text.
         int frames {0};
+        // Expected GUI stack depth for assert-gui-stack.
+        int count {0};
         // Source line, used in failure messages.
         int line {0};
     };

@@ -43,6 +43,7 @@ TEST_CASE(everyScenarioVerbParses)
                               "wait-text \"MAIN MENU\" 120\n"
                               "assert-text \"UI SETTINGS\"\n"
                               "assert-absent \"SCRAPER\"\n"
+                              "assert-gui-stack 2\n"
                               "capture menu-open\n"
                               "key escape down\n"
                               "key escape up\n"
@@ -59,7 +60,7 @@ TEST_CASE(everyScenarioVerbParses)
     std::vector<UiTest::Step> steps;
     std::string error;
     EXPECT(UiTest::parseScript(script, steps, error));
-    EXPECT(steps.size() == 17);
+    EXPECT(steps.size() == 18);
 
     EXPECT(steps[0].verb == UiTest::Verb::waitFrames && steps[0].frames == 5);
     EXPECT(steps[1].verb == UiTest::Verb::waitView && steps[1].text == "gamelist" &&
@@ -68,20 +69,21 @@ TEST_CASE(everyScenarioVerbParses)
            steps[2].frames == 120);
     EXPECT(steps[3].verb == UiTest::Verb::assertText && steps[3].text == "UI SETTINGS");
     EXPECT(steps[4].verb == UiTest::Verb::assertAbsent && steps[4].text == "SCRAPER");
-    EXPECT(steps[5].verb == UiTest::Verb::capture && steps[5].text == "menu-open");
-    EXPECT(steps[6].verb == UiTest::Verb::key && steps[6].name == "escape" && steps[6].pressed);
-    EXPECT(steps[7].verb == UiTest::Verb::key && steps[7].name == "escape" && !steps[7].pressed);
-    EXPECT(steps[8].verb == UiTest::Verb::controller && steps[8].name == "down" &&
-           steps[8].pressed);
+    EXPECT(steps[5].verb == UiTest::Verb::assertGuiStack && steps[5].count == 2);
+    EXPECT(steps[6].verb == UiTest::Verb::capture && steps[6].text == "menu-open");
+    EXPECT(steps[7].verb == UiTest::Verb::key && steps[7].name == "escape" && steps[7].pressed);
+    EXPECT(steps[8].verb == UiTest::Verb::key && steps[8].name == "escape" && !steps[8].pressed);
     EXPECT(steps[9].verb == UiTest::Verb::controller && steps[9].name == "down" &&
-           !steps[9].pressed);
-    EXPECT(steps[10].verb == UiTest::Verb::text && steps[10].text == "David");
-    EXPECT(steps[11].verb == UiTest::Verb::passcodeVerify);
-    EXPECT(steps[12].verb == UiTest::Verb::passcodeVerifyNoCancel);
-    EXPECT(steps[13].verb == UiTest::Verb::passcodeSet && steps[13].text == "1122343465");
-    EXPECT(steps[14].verb == UiTest::Verb::passcodeSetNoCancel && steps[14].text == "654321");
-    EXPECT(steps[15].verb == UiTest::Verb::expectExit);
-    EXPECT(steps[16].verb == UiTest::Verb::quit);
+           steps[9].pressed);
+    EXPECT(steps[10].verb == UiTest::Verb::controller && steps[10].name == "down" &&
+           !steps[10].pressed);
+    EXPECT(steps[11].verb == UiTest::Verb::text && steps[11].text == "David");
+    EXPECT(steps[12].verb == UiTest::Verb::passcodeVerify);
+    EXPECT(steps[13].verb == UiTest::Verb::passcodeVerifyNoCancel);
+    EXPECT(steps[14].verb == UiTest::Verb::passcodeSet && steps[14].text == "1122343465");
+    EXPECT(steps[15].verb == UiTest::Verb::passcodeSetNoCancel && steps[15].text == "654321");
+    EXPECT(steps[16].verb == UiTest::Verb::expectExit);
+    EXPECT(steps[17].verb == UiTest::Verb::quit);
 }
 
 TEST_CASE(quotedArgumentsDecodeEscapes)
@@ -159,6 +161,20 @@ TEST_CASE(expectExitTakesNoArguments)
 {
     EXPECT(parseError("expect-exit now\n").find("no arguments") != std::string::npos);
     EXPECT(parseError("expect-exit \"quit\"\n").find("no arguments") != std::string::npos);
+}
+
+TEST_CASE(assertGuiStackRejectsMalformedCounts)
+{
+    std::vector<UiTest::Step> steps;
+    EXPECT(parses("assert-gui-stack 2\nquit\n", steps));
+    EXPECT(steps.size() == 2);
+    EXPECT(steps[0].verb == UiTest::Verb::assertGuiStack && steps[0].count == 2);
+    EXPECT(!parseError("assert-gui-stack\nquit\n").empty());
+    EXPECT(!parseError("assert-gui-stack two\nquit\n").empty());
+    EXPECT(!parseError("assert-gui-stack 0\nquit\n").empty());
+    EXPECT(!parseError("assert-gui-stack -1\nquit\n").empty());
+    EXPECT(!parseError("assert-gui-stack \"2\"\nquit\n").empty());
+    EXPECT(!parseError("assert-gui-stack 2 extra\nquit\n").empty());
 }
 
 TEST_CASE(emptyArgumentIsRejected)

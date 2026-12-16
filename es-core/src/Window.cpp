@@ -146,6 +146,14 @@ bool Window::init(bool resized)
     mBackgroundOverlay = std::make_unique<ImageComponent>(false, false);
     mBackgroundOverlayOpacity = 0.0f;
     mProgressBarRectangles.clear();
+    // The renderer resources and the cached menu background are recreated below. A menu or
+    // dialog that survives a display hand-off must not reuse cache state from before init, or
+    // the render path treats the new blank overlay as the current background and draws it black.
+    mCachedBackground = false;
+    mInvalidatedCachedBackground = false;
+    mInitiateCacheTimer = false;
+    mInvalidateCacheTimer = 0;
+    mTopScale = 0.5f;
 
     const std::string splashScreenStyle {
         Utils::String::trim(Settings::getInstance()->getString("SplashScreenStyle"))};

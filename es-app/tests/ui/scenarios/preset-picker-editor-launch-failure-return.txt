@@ -1,0 +1,61 @@
+# Configuring fceumm from PRESET ACTIONS and launching from the option editor with exit status 1
+# closes the picker/actions/editor stack before the display hand-off, so the AD-HOC LAUNCH FAILED
+# Reset/Reconfigure dialog is the only GUI above the base view. Reset closes the dialog back to
+# the gamelist.
+wait-text "Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+key return down
+key return up
+wait-frames 5
+key return down
+key return up
+wait-text "LAUNCH PRESETS" 300
+
+key return down
+key return up
+wait-text "PRESET ACTIONS: fceumm" 300
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "LAUNCH OPTIONS" 300
+assert-text "option-editor system=nes source=aaaaaaaa-1111-4111-8111-111111111111"
+
+# Cursor starts on Core: three rows down reaches LAUNCH.
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+
+wait-text "AD-HOC LAUNCH FAILED" 300
+assert-text "EXIT STATUS 1"
+wait-frames 30
+assert-gui-stack 2
+assert-absent "LAUNCH PRESETS"
+assert-absent "PRESET ACTIONS"
+assert-absent "LAUNCH OPTIONS"
+capture picker-editor-launch-failure-dialog
+
+# Reset is the dialog's first button.
+key return down
+key return up
+wait-frames 30
+wait-text "Nintendo Entertainment System" 300
+wait-view gamelist 300
+assert-gui-stack 1
+assert-cursor "Test Game"
+assert-absent "AD-HOC LAUNCH FAILED"
+assert-absent "LAUNCH PRESETS"
+assert-absent "PRESET ACTIONS"
+assert-absent "LAUNCH OPTIONS"
+capture picker-editor-launch-failure-reset
+quit

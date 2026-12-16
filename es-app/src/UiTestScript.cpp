@@ -108,6 +108,30 @@ namespace
         return true;
     }
 
+    bool parseCount(const Token& token, int& count, std::string& error)
+    {
+        if (token.quoted || token.value.empty()) {
+            error = "GUI stack count must be a number";
+            return false;
+        }
+
+        char* end {nullptr};
+        const long value {std::strtol(token.value.c_str(), &end, 10)};
+        if (end == token.value.c_str() || *end != '\0') {
+            error = "GUI stack count \"" + token.value + "\" is not a number";
+            return false;
+        }
+
+        if (value < 1 || value > UiTest::sMaxFrames) {
+            error = "GUI stack count " + std::to_string(value) + " is outside 1.." +
+                    std::to_string(UiTest::sMaxFrames);
+            return false;
+        }
+
+        count = static_cast<int>(value);
+        return true;
+    }
+
     bool parsePress(const Token& token, bool& pressed, std::string& error)
     {
         if (token.quoted) {
@@ -212,6 +236,13 @@ bool UiTest::parseScript(const std::string& script, std::vector<Step>& steps, st
             if (!tokens[1].quoted || tokens[1].value.empty())
                 return fail(verb + " needs a quoted, non-empty string");
             step.text = tokens[1].value;
+        }
+        else if (verb == "assert-gui-stack") {
+            step.verb = Verb::assertGuiStack;
+            if (tokens.size() != 2)
+                return fail("assert-gui-stack takes one argument");
+            if (!parseCount(tokens[1], step.count, error))
+                return fail(error);
         }
         else if (verb == "capture") {
             step.verb = Verb::capture;

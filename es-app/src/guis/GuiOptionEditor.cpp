@@ -337,7 +337,11 @@ void GuiOptionEditor::launch()
 {
     const std::string optionSetJson {mEditor.optionSetJson()};
     const auto callback {mOnLaunch};
-    delete this;
+    Window* window {mWindow};
+    // Close the editor and any picker/actions screen below it before the launch hand-off.
+    // Nothing from this stack may be alive across the DEINIT_ON_LAUNCH window deinit/init.
+    while (window->getGuiStackSize() > 1)
+        delete window->peekGui();
     if (callback)
         callback(optionSetJson);
 }

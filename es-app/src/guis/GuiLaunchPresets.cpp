@@ -331,20 +331,27 @@ void GuiLaunchPresets::executeAction(const LaunchPresets::PickerActionKind kind,
 
     const LaunchPresets::PickerPreset selected {*preset};
     if (kind == LaunchPresets::PickerActionKind::Launch) {
-        if (selected.integrated && selected.kind != LaunchPresets::PickerPresetKind::Naked) {
-            FileData::LaunchSelection selection;
+        FileData* game {mGame};
+        Window* window {mWindow};
+        const bool useSelection {
+            selected.integrated && selected.kind != LaunchPresets::PickerPresetKind::Naked};
+        FileData::LaunchSelection selection;
+        if (useSelection) {
             selection.adHoc = false;
             selection.editedAdHoc = false;
             selection.launcherLabel = selected.launcherLabel;
             selection.presetUuid = selected.uuid;
             selection.optionSetJson = selected.optionSetJson;
-            ViewController::getInstance()->launchGameWithSelection(mGame, selection);
         }
-        else {
-            const std::string label {selected.launcherLabel};
-            ViewController::getInstance()->launchGameWithPreset(mGame, label);
-        }
-        delete this;
+        const std::string label {selected.launcherLabel};
+        // Close the picker and anything above the base view before the launch hand-off. Nothing
+        // from this stack may be alive across the DEINIT_ON_LAUNCH window deinit/init.
+        while (window->getGuiStackSize() > 1)
+            delete window->peekGui();
+        if (useSelection)
+            ViewController::getInstance()->launchGameWithSelection(game, selection);
+        else
+            ViewController::getInstance()->launchGameWithPreset(game, label);
         return;
     }
     if (kind == LaunchPresets::PickerActionKind::Configure) {

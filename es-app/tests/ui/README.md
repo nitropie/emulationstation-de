@@ -74,6 +74,7 @@ are the only escapes.
 | `assert-text "TEXT"` | Fail unless the scene shows `TEXT`. |
 | `assert-absent "TEXT"` | Fail if the scene shows `TEXT`. |
 | `assert-cursor "NAME"` | Fail unless the active gamelist cursor is the named entry. |
+| `assert-gui-stack N` | Fail unless the Window GUI stack has exactly `N` entries. |
 | `capture NAME` | Print the frame hashes and the scene text under `NAME`. |
 | `key NAME down\|up` | Push an SDL keyboard event. Names: `escape`, `return`, `backspace`, `insert`, `delete`, `up`, `down`, `left`, `right`, `pageup`, `pagedown`, `home`, `end`, or any SDL key name. |
 | `controller NAME down\|up` | Push an SDL controller event from an attached virtual controller. Names: `a`, `b`, `x`, `y`, `start`, `back`, `up`, `down`, `left`, `right`, `leftshoulder`, `rightshoulder`, `lefttrigger`, `righttrigger` (the triggers are axis events). |

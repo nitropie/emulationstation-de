@@ -51,6 +51,81 @@
 #include <assert.h>
 #include <regex>
 
+namespace
+{
+    const FileDataDetail::LaunchTestHooks* sLaunchTestHooks {nullptr};
+
+    void swapLaunchBuffers()
+    {
+        if (sLaunchTestHooks != nullptr && sLaunchTestHooks->swapBuffers) {
+            sLaunchTestHooks->swapBuffers();
+            return;
+        }
+        Renderer::getInstance()->swapBuffers();
+    }
+
+    void updateLaunchPlayMetadata(FileData& game)
+    {
+        if (sLaunchTestHooks != nullptr && sLaunchTestHooks->updatePlayMetadata) {
+            sLaunchTestHooks->updatePlayMetadata();
+            return;
+        }
+        game.setPlayMetadata(false);
+    }
+
+#if defined(DEINIT_ON_LAUNCH)
+    void deinitDisplayForLaunch(Window* window)
+    {
+        if (sLaunchTestHooks != nullptr && sLaunchTestHooks->audioDeinit)
+            sLaunchTestHooks->audioDeinit();
+        else
+            AudioManager::getInstance().deinit();
+
+        if (sLaunchTestHooks != nullptr && sLaunchTestHooks->windowDeinit)
+            sLaunchTestHooks->windowDeinit();
+        else
+            window->deinit();
+    }
+
+    void initDisplayAfterLaunch(Window* window)
+    {
+        if (sLaunchTestHooks != nullptr && sLaunchTestHooks->audioInit)
+            sLaunchTestHooks->audioInit();
+        else
+            AudioManager::getInstance().init();
+
+        if (sLaunchTestHooks != nullptr && sLaunchTestHooks->windowInit)
+            sLaunchTestHooks->windowInit();
+        else
+            window->init();
+    }
+
+    int launchGameWithDisplayHandoff(Window* window,
+                                     const bool integratedLaunch,
+                                     const std::string& command,
+                                     const std::string& startDirectory,
+                                     std::string& stderrOutput)
+    {
+        deinitDisplayForLaunch(window);
+        int returnValue {0};
+        if (integratedLaunch) {
+            returnValue =
+                Utils::Platform::launchGameUnixCaptured(command, startDirectory, stderrOutput);
+        }
+        else {
+            returnValue = Utils::Platform::launchGameUnix(command, startDirectory, false);
+        }
+        initDisplayAfterLaunch(window);
+        return returnValue;
+    }
+#endif
+} // namespace
+
+void FileDataDetail::setLaunchTestHooks(const LaunchTestHooks* hooks)
+{
+    sLaunchTestHooks = hooks;
+}
+
 std::string FileDataDetail::substituteFileVariables(const std::string& command,
                                                     const std::string& rom,
                                                     const std::string& baseName,
@@ -2378,7 +2453,7 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
     // flickering and to avoid showing the game launch message briefly when returning
     // from the game.
     if (!runInBackground)
-        Renderer::getInstance()->swapBuffers();
+        swapLaunchBuffers();
 
     Scripting::fireEvent("game-start", romPath, getSourceFileData()->metadata.get("name"),
                          getSourceFileData()->getSystem()->getName(),
@@ -2520,22 +2595,18 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
         androidData, mEnvData->mStartPath, romRaw, androidExtrasString, androidExtrasStringArray,
         androidExtrasInteger, androidExtrasBool, androidActivityFlags, launchOnOtherScreen);
 #else
+#if defined(DEINIT_ON_LAUNCH)
+    returnValue = launchGameWithDisplayHandoff(window, integratedLaunch, command, startDirectory,
+                                               integratedStderr);
+#else
     if (integratedLaunch) {
         returnValue =
             Utils::Platform::launchGameUnixCaptured(command, startDirectory, integratedStderr);
     }
     else {
-#if defined(DEINIT_ON_LAUNCH)
-// Deinit both the AudioManager and the window which allows emulators to launch in KMS mode.
-AudioManager::getInstance().deinit();
-window->deinit();
-returnValue = Utils::Platform::launchGameUnix(command, startDirectory, false);
-AudioManager::getInstance().init();
-window->init();
-#else
-returnValue = Utils::Platform::launchGameUnix(command, startDirectory, runInBackground);
-#endif
+        returnValue = Utils::Platform::launchGameUnix(command, startDirectory, runInBackground);
     }
+#endif
 #endif
 
     bool integratedConfigurationError {false};
@@ -2648,7 +2719,7 @@ returnValue = Utils::Platform::launchGameUnix(command, startDirectory, runInBack
 
     // This sets the lastplayed and playtime metadata values.
     if (!runInBackground)
-        setPlayMetadata(false);
+        updateLaunchPlayMetadata(*this);
 
     // We make an explicit call to close the launch screen instead of waiting for
     // AnimationController to do it as that would be done too late. This is so because on

@@ -10,16 +10,21 @@
 
 #include "TestHarness.h"
 
+#include "FileData.h"
+#include "Settings.h"
+#include "SystemData.h"
 #include "profiles/ConfiguratorClient.h"
 #include "profiles/IntegratedLaunch.h"
 #include "profiles/ProfileDatabase.h"
 #include "profiles/ProfilePresetStore.h"
 
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <vector>
 
 namespace
 {
@@ -261,4 +266,138 @@ TEST_CASE(activeAdHocCheckFollowsStoredDefaultAndEffectiveResolution)
     EXPECT(!LaunchPresets::hasStoredAdHocDefault(&store, "nes", "Ad Hoc Game.nes"));
     EXPECT(!LaunchPresets::isAdHocConfigurationEffective(
         &store, fakeConfiguratorPrefix(), "nes", "Ad Hoc Game.nes"));
+}
+
+#if defined(DEINIT_ON_LAUNCH)
+namespace
+{
+    void appendLaunchEvent(const fs::path& path, const std::string& event)
+    {
+        std::ofstream output {path, std::ios::app};
+        output << event << "\n";
+    }
+
+    std::vector<std::string> readLaunchEvents(const fs::path& path)
+    {
+        std::vector<std::string> events;
+        std::ifstream input {path};
+        for (std::string line; std::getline(input, line);) {
+            if (!line.empty())
+                events.push_back(line);
+        }
+        return events;
+    }
+
+    struct ScopedLaunchTestHooks {
+        explicit ScopedLaunchTestHooks(const FileDataDetail::LaunchTestHooks& hooks)
+            : mHooks {hooks}
+        {
+            FileDataDetail::setLaunchTestHooks(&mHooks);
+        }
+        ~ScopedLaunchTestHooks() { FileDataDetail::setLaunchTestHooks(nullptr); }
+
+        FileDataDetail::LaunchTestHooks mHooks;
+    };
+
+    std::vector<std::string> captureLaunchEvents(const bool integrated)
+    {
+        const fs::path directory {makeTempDirectory()};
+        const fs::path runtime {directory / "runtime"};
+        fs::create_directories(runtime);
+        const ScopedEnvironment runtimeGuard {"XDG_RUNTIME_DIR"};
+        setenv("XDG_RUNTIME_DIR", runtime.c_str(), 1);
+
+        const fs::path eventsPath {directory / "events.txt"};
+        const fs::path script {directory / "fake-configurator.sh"};
+        {
+            std::ofstream file {script};
+            file << "printf 'configurator-run\\n' >> " << shellQuote(eventsPath.string())
+                 << "\n";
+        }
+        const fs::path roms {directory / "roms"};
+        fs::create_directories(roms);
+        const fs::path rom {roms / "Test Game.nes"};
+        {
+            std::ofstream file {rom};
+            file << "rom\n";
+        }
+
+        Settings::getInstance()->setString("SaveGamelistsMode", "never");
+        Settings::getInstance()->setBool("ParseGamelistOnly", true);
+        Settings::getInstance()->setBool("IgnoreGamelist", true);
+        Settings::getInstance()->setBool("RunInBackground", false);
+        Settings::getInstance()->setBool("AlternativeEmulatorPerGame", false);
+
+        SystemEnvironmentData* env {new SystemEnvironmentData};
+        env->mStartPath = roms.string();
+        env->mSearchExtensions = {".nes"};
+        const std::string configuratorCommand {"/bin/sh " + shellQuote(script.string())};
+        if (integrated)
+            env->mLaunchCommands = {{configuratorCommand, "RetroArch", true, "nes"}};
+        else
+            env->mLaunchCommands = {{configuratorCommand, "RetroArch", false, ""}};
+
+        SystemData* system {new SystemData("nes", "Nintendo Entertainment System",
+                                           "Nintendo Entertainment System", env, "nes", false,
+                                           false)};
+        FileData* game {new FileData(GAME, rom.string(), env, system)};
+        game->metadata.set("name", "Test Game");
+        system->getRootFolder()->addChild(game);
+
+        FileDataDetail::LaunchTestHooks hooks;
+        hooks.swapBuffers = [&eventsPath] { appendLaunchEvent(eventsPath, "swap-buffers"); };
+        hooks.audioDeinit = [&eventsPath] { appendLaunchEvent(eventsPath, "audio-deinit"); };
+        hooks.windowDeinit = [&eventsPath] { appendLaunchEvent(eventsPath, "window-deinit"); };
+        hooks.audioInit = [&eventsPath] { appendLaunchEvent(eventsPath, "audio-init"); };
+        hooks.windowInit = [&eventsPath] { appendLaunchEvent(eventsPath, "window-init"); };
+        hooks.updatePlayMetadata = [&eventsPath] {
+            appendLaunchEvent(eventsPath, "play-metadata");
+        };
+        ScopedLaunchTestHooks hookScope {hooks};
+
+        if (integrated) {
+            FileData::LaunchSelection selection;
+            selection.launcherLabel = "RetroArch";
+            selection.presetUuid = "aaaaaaaa-1111-4111-8111-111111111111";
+            selection.optionSetJson =
+                R"({"schema":"nitropie.option-set","version":1,"system":"nes","components":{}})";
+            game->launchGame(selection);
+        }
+        else {
+            game->launchGame();
+        }
+
+        const std::vector<std::string> events {readLaunchEvents(eventsPath)};
+        delete system;
+        return events;
+    }
+} // namespace
+#endif
+
+TEST_CASE(integratedAndNakedLaunchesRunInsideOrderedDisplayHandoff)
+{
+#if defined(DEINIT_ON_LAUNCH)
+    std::printf("-- launch handoff test: DEINIT_ON_LAUNCH is enabled\n");
+    const std::vector<std::string> expected {
+        "swap-buffers", "audio-deinit",  "window-deinit", "configurator-run",
+        "audio-init",   "window-init",   "play-metadata"};
+    const std::vector<std::string> integrated {captureLaunchEvents(true)};
+    const std::vector<std::string> naked {captureLaunchEvents(false)};
+
+    const auto expectEvents = [&expected](const char* label,
+                                          const std::vector<std::string>& actual) {
+        if (actual == expected)
+            return;
+        std::printf("    %s launch events:", label);
+        for (const std::string& event : actual)
+            std::printf(" %s", event.c_str());
+        std::printf("\n");
+    };
+    expectEvents("integrated", integrated);
+    expectEvents("naked", naked);
+    EXPECT(integrated == expected);
+    EXPECT(naked == expected);
+#else
+    std::printf("-- launch handoff test: DEINIT_ON_LAUNCH is not enabled in this build\n");
+#endif
 }

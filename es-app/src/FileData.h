@@ -39,6 +39,19 @@ namespace FileDataDetail
     std::string substituteGameDirectoryVariables(const std::string& command,
                                                  const std::string& gameDirectory,
                                                  const bool windowsSeparators);
+
+    // Test seam for the launch lifecycle around the display hand-off. Production uses the
+    // renderer, window, audio manager and play metadata path; tests install callbacks to observe
+    // their order without a renderer or an audio device. Pass nullptr to restore production.
+    struct LaunchTestHooks {
+        std::function<void()> swapBuffers;
+        std::function<void()> audioDeinit;
+        std::function<void()> windowDeinit;
+        std::function<void()> audioInit;
+        std::function<void()> windowInit;
+        std::function<void()> updatePlayMetadata;
+    };
+    void setLaunchTestHooks(const LaunchTestHooks* hooks);
 } // namespace FileDataDetail
 
 enum FileType {

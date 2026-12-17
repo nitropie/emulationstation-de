@@ -1,0 +1,6 @@
+# Second launch over the already-current v2 profile: the saved favourite is visible after the
+# restart and the retained pre-upgrade snapshot must stay byte- and inode-identical.
+wait-text "Super Nintendo Entertainment System" 600
+assert-text " 3   1"
+capture upgrade-system-view-restart
+quit

@@ -728,7 +728,7 @@ def database_file_state(path):
         "sha256": digest,
         "sideFiles": sorted(name for name in ("-wal", "-shm", "-journal")
                             if os.path.exists(path + name)),
-        }
+    }
 
 
 def check_databases(run_dir, fixture_root, entries, baselines, label):
@@ -743,6 +743,20 @@ def check_databases(run_dir, fixture_root, entries, baselines, label):
             fail(f"{label}: a database expectation needs a golden or unchanged: true")
         path = os.path.join(run_dir, entry["path"])
         state = {}
+        if "userVersion" in entry:
+            expected_version = entry["userVersion"]
+            if (isinstance(expected_version, bool) or
+                    not isinstance(expected_version, int) or expected_version < 0):
+                fail(f"{label}: database userVersion must be a non-negative integer")
+            connection = open_database_snapshot(path)
+            try:
+                actual_version = connection.execute("PRAGMA user_version").fetchone()[0]
+            finally:
+                connection.close()
+            if actual_version != expected_version:
+                fail(f"{entry['path']} has user_version {actual_version}, expected "
+                     f"{expected_version}")
+            state["userVersion"] = actual_version
         if "golden" in entry:
             text = database_dump_text(path)
             with open(os.path.join(fixture_root, entry["golden"]), encoding="utf-8") as handle:
@@ -765,6 +779,155 @@ def check_databases(run_dir, fixture_root, entries, baselines, label):
             state["unchanged"] = actual
         observed[entry["path"]] = state
     return observed
+
+
+def snapshot_file_identity(path):
+    st = os.lstat(path)
+    if not stat.S_ISREG(st.st_mode):
+        fail(f"the pre-upgrade snapshot {path} is not a regular file")
+    with open(path, "rb") as handle:
+        digest = hashlib.sha256(handle.read()).hexdigest()
+    return {
+        "dev": st.st_dev,
+        "ino": st.st_ino,
+        "mode": stat.S_IMODE(st.st_mode),
+        "size": st.st_size,
+        "sha256": digest,
+    }
+
+
+def check_pre_upgrade_snapshot(run_dir, expectation, label):
+    """Independently opens the retained pre-upgrade snapshot and checks its content."""
+    if not isinstance(expectation, dict) or "path" not in expectation:
+        fail(f"{label}: preUpgradeSnapshot needs a path")
+    path = os.path.join(run_dir, expectation["path"])
+    if expectation.get("absent"):
+        if os.path.exists(path):
+            fail(f"{label}: {expectation['path']} exists although the scenario expects it absent")
+        return {"absent": True}, None
+    if not os.path.isfile(path):
+        fail(f"{label}: the pre-upgrade snapshot {expectation['path']} is missing")
+    identity = snapshot_file_identity(path)
+    if "mode" in expectation:
+        mode = expectation["mode"]
+        if isinstance(mode, str):
+            try:
+                expected_mode = int(mode, 8)
+            except ValueError:
+                fail(f"{label}: preUpgradeSnapshot mode {mode!r} is not octal")
+        elif isinstance(mode, int) and not isinstance(mode, bool):
+            expected_mode = mode
+        else:
+            fail(f"{label}: preUpgradeSnapshot mode must be an octal string or integer")
+        if identity["mode"] != expected_mode:
+            fail(f"{label}: the pre-upgrade snapshot mode is {oct(identity['mode'])}, expected "
+                 f"{oct(expected_mode)}")
+
+    connection = open_database_snapshot(path)
+    try:
+        integrity = connection.execute("PRAGMA integrity_check").fetchall()
+        if [tuple(row) for row in integrity] != [("ok",)]:
+            fail(f"{label}: snapshot integrity_check reported {[tuple(row) for row in integrity]}")
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        if "userVersion" in expectation and version != expectation["userVersion"]:
+            fail(f"{label}: snapshot user_version is {version}, expected "
+                 f"{expectation['userVersion']}")
+        tables = {row[0] for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")}
+        for table in expectation.get("requiredTables", []):
+            if not isinstance(table, str) or not table:
+                fail(f"{label}: preUpgradeSnapshot requiredTables entries must be strings")
+            if table not in tables:
+                fail(f"{label}: snapshot is missing required table {table}")
+        for table in expectation.get("absentTables", []):
+            if not isinstance(table, str) or not table:
+                fail(f"{label}: preUpgradeSnapshot absentTables entries must be strings")
+            if table in tables:
+                fail(f"{label}: snapshot unexpectedly contains table {table}")
+        queries = expectation.get("queries", [])
+        if not isinstance(queries, list):
+            fail(f"{label}: preUpgradeSnapshot queries must be a list")
+        observed_queries = []
+        for query in queries:
+            if (not isinstance(query, dict) or set(query) != {"sql", "value"} or
+                    not isinstance(query["sql"], str) or not query["sql"]):
+                fail(f"{label}: every preUpgradeSnapshot query needs sql and value")
+            row = connection.execute(query["sql"]).fetchone()
+            if row is None:
+                fail(f"{label}: snapshot query returned no row: {query['sql']}")
+            if row[0] != query["value"]:
+                fail(f"{label}: snapshot query {query['sql']!r} returned {row[0]!r}, "
+                     f"expected {query['value']!r}")
+            observed_queries.append({"sql": query["sql"], "value": row[0]})
+    finally:
+        connection.close()
+    summary = {
+        "userVersion": version,
+        "mode": f"{identity['mode']:04o}",
+        "size": identity["size"],
+        "sha256": identity["sha256"],
+        "queries": observed_queries,
+    }
+    return summary, identity
+
+
+def launch_action_path(run_dir, relative, label):
+    if not isinstance(relative, str) or not relative or "\0" in relative or os.path.isabs(relative):
+        fail(f"{label}: launchActions path must be a non-empty relative string")
+    root = os.path.abspath(run_dir)
+    path = os.path.abspath(os.path.join(root, relative))
+    if os.path.commonpath([root, path]) != root or path == root:
+        fail(f"{label}: launchActions path escapes the run directory: {relative!r}")
+    return path
+
+
+def apply_launch_actions(run_dir, actions, when, launch_index, label):
+    if actions is None:
+        return
+    if not isinstance(actions, list):
+        fail(f"{label}: launchActions must be a list")
+    for action in actions:
+        if (not isinstance(action, dict) or set(action) - {"launch", "when", "writeFiles",
+                                                          "remove"}):
+            fail(f"{label}: launchActions entries need launch, when and writeFiles or remove")
+        number = action.get("launch")
+        action_when = action.get("when")
+        if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+            fail(f"{label}: launchActions launch must be a positive integer")
+        if action_when not in ("before", "after"):
+            fail(f"{label}: launchActions when must be before or after")
+        operations = [name for name in ("writeFiles", "remove") if name in action]
+        if len(operations) != 1:
+            fail(f"{label}: a launchActions entry needs exactly one of writeFiles or remove")
+        if operations[0] == "writeFiles":
+            files = action["writeFiles"]
+            if not isinstance(files, dict) or not files:
+                fail(f"{label}: launchActions writeFiles must be a non-empty object")
+            for relative, content in files.items():
+                launch_action_path(run_dir, relative, label)
+                if not isinstance(content, str):
+                    fail(f"{label}: launchActions writeFiles content must be a string")
+        else:
+            removals = action["remove"]
+            if not isinstance(removals, list) or not removals:
+                fail(f"{label}: launchActions remove must be a non-empty list")
+            for relative in removals:
+                launch_action_path(run_dir, relative, label)
+        if number != launch_index or action_when != when:
+            continue
+        if operations[0] == "writeFiles":
+            for relative, content in action["writeFiles"].items():
+                path = launch_action_path(run_dir, relative, label)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as handle:
+                    handle.write(content)
+        else:
+            for relative in action["remove"]:
+                path = launch_action_path(run_dir, relative, label)
+                if not os.path.exists(path) or os.path.isdir(path):
+                    fail(f"{label}: launchActions remove target is missing or not a file: "
+                         f"{relative}")
+                os.remove(path)
 
 
 # The run directory of the run currently being checked, so fail() can print the frontend log.
@@ -1422,6 +1585,14 @@ def stage_chooser(fixture_root, run_dir, chooser, nonce):
 
     manifest_path = stage_avatar_manifest(fixture_root, profiles_root)
     appdata = os.path.join(home, "ES-DE")
+    chooser_schema_version = chooser.get("profileSchemaVersion")
+    if chooser_schema_version is not None:
+        if (isinstance(chooser_schema_version, bool) or
+                not isinstance(chooser_schema_version, int) or
+                chooser_schema_version < 1 or
+                chooser_schema_version > PROFILE_SCHEMA_MAX_USER_VERSION):
+            fail("chooser.profileSchemaVersion must be a positive integer in the SQLite "
+                 "user_version range")
 
     if onboarding:
         # The supervisor starts the wizard without a catalog: the device has no profile. The
@@ -1484,7 +1655,10 @@ def stage_chooser(fixture_root, run_dir, chooser, nonce):
                 fail(f"missing chooser metadata fixture {source}")
             with open(source, encoding="utf-8") as handle:
                 metadata = json.load(handle)
-        seed_profile_database(database_path, profile_spec_from_documents(metadata, []))
+        seed_spec = profile_spec_from_documents(metadata, [])
+        if chooser_schema_version is not None:
+            seed_spec["schema_version"] = chooser_schema_version
+        seed_profile_database(database_path, seed_spec)
 
     os.makedirs(os.path.join(profiles_root, "library"), exist_ok=True)
 
@@ -5187,6 +5361,12 @@ def main():
                     database_baseline[entry["path"]] = database_file_state(
                         os.path.join(run_dir, entry["path"]))
 
+            snapshot_expectation = expectations.get("preUpgradeSnapshot")
+            if snapshot_expectation is not None:
+                if (not isinstance(snapshot_expectation, dict) or
+                        "path" not in snapshot_expectation):
+                    fail(f"{name}: preUpgradeSnapshot must be an object with a path")
+
             manifest_relative = []
             manifest_before = None
             if staging is not None:
@@ -5217,6 +5397,8 @@ def main():
                 env.pop("NITROPIE_DAEMON_SOCKET", None)
 
             launch_captures = []
+            launch_database_state = []
+            snapshot_checks = []
             supervised_state = {}
             try:
                 if staging is not None:
@@ -5275,10 +5457,12 @@ def main():
                             daemon_request.get("revisions"),
                             daemon_request.get("head"))
                         env["NITROPIE_DAEMON_SOCKET"] = socket_path
-                    for script_name in script_names:
+                    for launch_index, script_name in enumerate(script_names, start=1):
                         script = os.path.join(args.scenarios, script_name)
                         if not os.path.isfile(script):
                             fail(f"missing scenario {script}")
+                        apply_launch_actions(run_dir, expectations.get("launchActions"),
+                                             "before", launch_index, name)
                         captures, shutdown_commands = run_launch(
                             args.binary, script, env, run_dir, args.timeout, expected_exit,
                             ready_expected, nonce)
@@ -5302,6 +5486,30 @@ def main():
                         elif shutdown_commands != [expected_shutdown]:
                             fail(f"{name}: shutdown commands {shutdown_commands}, expected "
                                  f"[{expected_shutdown!r}]")
+                        after_launch_databases = [
+                            entry for entry in database_expectations
+                            if entry.get("afterLaunch") == launch_index]
+                        if after_launch_databases:
+                            checked = check_databases(
+                                run_dir, fixture_root, after_launch_databases,
+                                database_baseline, f"{name} launch {launch_index}")
+                            launch_database_state.append(
+                                {"launch": launch_index, "state": checked})
+                        if snapshot_expectation is not None:
+                            if snapshot_expectation.get("absentAfterLaunch") == launch_index:
+                                snapshot_path = os.path.join(run_dir,
+                                                             snapshot_expectation["path"])
+                                if os.path.exists(snapshot_path):
+                                    fail(f"{name}: the pre-upgrade snapshot was published "
+                                         f"although launch {launch_index} should refuse")
+                            after = snapshot_expectation.get("afterLaunch")
+                            if after is None or after == launch_index:
+                                summary, identity = check_pre_upgrade_snapshot(
+                                    run_dir, snapshot_expectation,
+                                    f"{name} launch {launch_index}")
+                                snapshot_checks.append((summary, identity))
+                        apply_launch_actions(run_dir, expectations.get("launchActions"),
+                                             "after", launch_index, name)
             finally:
                 if wifi_daemon is not None:
                     wifi_daemon.stop()
@@ -5419,9 +5627,27 @@ def main():
                 files[entry["path"]] = actual.decode("utf-8", "replace")
 
             database_state = {}
-            if database_expectations:
-                database_state = check_databases(run_dir, fixture_root, database_expectations,
+            final_database_expectations = [
+                entry for entry in database_expectations if entry.get("afterLaunch") is None]
+            if final_database_expectations:
+                database_state = check_databases(run_dir, fixture_root,
+                                                 final_database_expectations,
                                                  database_baseline, name)
+            snapshot_state = {}
+            if snapshot_expectation is not None:
+                if not snapshot_checks:
+                    fail(f"{name}: preUpgradeSnapshot was never checked")
+                stable_snapshot = all(identity == snapshot_checks[0][1]
+                                      for _, identity in snapshot_checks[1:])
+                if snapshot_expectation.get("stableAcrossLaunches"):
+                    if len(snapshot_checks) < 2:
+                        fail(f"{name}: preUpgradeSnapshot stableAcrossLaunches needs at least "
+                             "two launches")
+                    if not stable_snapshot:
+                        fail(f"{name}: the pre-upgrade snapshot changed between launches")
+                snapshot_state = dict(snapshot_checks[-1][0])
+                snapshot_state["checks"] = len(snapshot_checks)
+                snapshot_state["stableAcrossLaunches"] = stable_snapshot
 
             request_state = {}
             if chooser is not None or switch is not None:
@@ -5437,6 +5663,8 @@ def main():
 
             observed.append({"captures": launch_captures, "files": files,
                              "database": database_state,
+                             "launchDatabase": launch_database_state,
+                             "snapshot": snapshot_state,
                              "persisted": gamelist_checks, "wifi": wifi_state,
                              "settings": settings_state, "request": request_state,
                              "unchanged": unchanged_state, "log": log_state,
@@ -5461,6 +5689,11 @@ def main():
                 fail(f"{name}: run {index} persisted different files than run 1")
             if run["database"] != first["database"]:
                 fail(f"{name}: run {index} produced a different profile database than run 1")
+            if run["launchDatabase"] != first["launchDatabase"]:
+                fail(f"{name}: run {index} produced different per-launch database state than "
+                     "run 1")
+            if run["snapshot"] != first["snapshot"]:
+                fail(f"{name}: run {index} produced different snapshot state than run 1")
             if run["persisted"] != first["persisted"]:
                 fail(f"{name}: run {index} persisted different values than run 1")
             if run["wifi"] != first["wifi"]:

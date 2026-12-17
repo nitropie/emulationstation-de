@@ -19,6 +19,7 @@ if(BUILD_TESTS)
                    src/MigrationSplit.cpp
                    src/StagingIo.cpp
                    src/MigrationProfile.cpp
+                   tests/MigrationCliTests.cpp
                    tests/MigrationSplitTests.cpp
                    tests/MigrationProfileTests.cpp
                    ${CMAKE_SOURCE_DIR}/es-core/tests/TestMain.cpp
@@ -30,7 +31,8 @@ if(BUILD_TESTS)
                                ${CMAKE_SOURCE_DIR}/es-app/tests
                                ${CMAKE_SOURCE_DIR}/es-app/src)
     target_compile_definitions(es-migration-tests PRIVATE
-                               MIGRATION_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
+                               MIGRATION_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data"
+                               MIGRATION_TEST_EXECUTABLE="$<TARGET_FILE:es-de-migration>")
     target_link_libraries(es-migration-tests ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS} es-app-objects
                                              es-app-ui-test-stub es-core lunasvg::lunasvg)
     add_dependencies(es-migration-tests es-profile-schema-generated)

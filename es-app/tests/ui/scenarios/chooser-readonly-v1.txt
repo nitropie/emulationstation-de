@@ -1,0 +1,7 @@
+# Chooser mode reads valid v1 profiles through the read-only path: the entries stay resolved,
+# the unselected profiles remain v1 and no pre-upgrade snapshot is created.
+wait-text "chooser focus=0" 300
+assert-text "chooser focus=0 entries=David|Dolly|Unresolved profile"
+assert-text "00:00"
+capture chooser-readonly-v1
+quit

@@ -19,6 +19,7 @@
 #include <sys/stat.h>
 
 #include <cerrno>
+#include <cstdio>
 #include <cstring>
 #include <utility>
 
@@ -117,6 +118,16 @@ void ProfileDatabase::open()
 {
     const bool freshMissingOrEmpty {mMode == OpenMode::readWrite ? fileMissingOrEmpty(mPath) :
                                                                    false};
+    if (mMode == OpenMode::readWrite) {
+        mHadWalSidecarBeforeOpen = fileExists(mPath + "-wal");
+        if (mHadWalSidecarBeforeOpen) {
+            struct stat status {};
+            mHadPendingWalBeforeOpen =
+                ::stat((mPath + "-wal").c_str(), &status) == 0 && status.st_size > 0;
+        }
+        mHadShmSidecarBeforeOpen = fileExists(mPath + "-shm");
+        mHadJournalSidecarBeforeOpen = fileExists(mPath + "-journal");
+    }
     int flags {mMode == OpenMode::readWrite ? SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE :
                                               SQLITE_OPEN_READONLY};
     // Never follow a symlink planted in place of the profile's database.
@@ -567,4 +578,28 @@ void ProfileDatabase::reject(const std::string& reason)
     mLoadErrors.push_back(reason);
     mResolved = false;
     close();
+    removeNewlyCreatedSidecars();
+}
+
+void ProfileDatabase::removeNewlyCreatedSidecars()
+{
+    if (mMode != OpenMode::readWrite || mHadPendingWalBeforeOpen)
+        return;
+    if (!mHadWalSidecarBeforeOpen) {
+        const std::string wal {mPath + "-wal"};
+        struct stat status {};
+        if (::stat(wal.c_str(), &status) == 0 && S_ISREG(status.st_mode) && status.st_size == 0)
+            std::remove(wal.c_str());
+    }
+    struct stat walStatus {};
+    const bool cleanWal {::stat((mPath + "-wal").c_str(), &walStatus) != 0 ||
+                         (S_ISREG(walStatus.st_mode) && walStatus.st_size == 0)};
+    if (cleanWal && !mHadShmSidecarBeforeOpen)
+        std::remove((mPath + "-shm").c_str());
+    if (!mHadJournalSidecarBeforeOpen) {
+        const std::string journal {mPath + "-journal"};
+        struct stat status {};
+        if (::stat(journal.c_str(), &status) == 0 && S_ISREG(status.st_mode) && status.st_size == 0)
+            std::remove(journal.c_str());
+    }
 }

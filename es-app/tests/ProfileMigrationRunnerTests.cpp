@@ -114,6 +114,12 @@ namespace
                                           databasePath.filename().string()));
     }
 
+    void expectNoDatabaseSidecars(const fs::path& databasePath)
+    {
+        for (const char* suffix : {"-wal", "-shm", "-journal"})
+            EXPECT(!fs::exists(databasePath.string() + suffix));
+    }
+
     void expectV2SchemaPersisted(sqlite3* db)
     {
         int version {-1};
@@ -155,6 +161,7 @@ TEST_CASE(migrationPreflightRejectsInvalidVersionsMismatchedShapesAndNonEmptyV0)
     }
     EXPECT(readFileBytes(negative) == negativeBytes);
     expectSnapshotAbsent(negative);
+    expectNoDatabaseSidecars(negative);
 
     // A future version is refused before snapshot or journal changes.
     const fs::path future {root / "future.db"};
@@ -176,6 +183,7 @@ TEST_CASE(migrationPreflightRejectsInvalidVersionsMismatchedShapesAndNonEmptyV0)
     }
     EXPECT(readFileBytes(future) == futureBytes);
     expectSnapshotAbsent(future);
+    expectNoDatabaseSidecars(future);
 
     // A message-only constraint on v0 with unrelated table, index, view and trigger objects.
     const fs::path objectsPath {root / "v0-objects.db"};
@@ -248,6 +256,7 @@ TEST_CASE(migrationPreflightRejectsInvalidVersionsMismatchedShapesAndNonEmptyV0)
     }
     EXPECT(readFileBytes(v1StampedV2) == v1StampedV2Bytes);
     expectSnapshotAbsent(v1StampedV2);
+    expectNoDatabaseSidecars(v1StampedV2);
 
     // A v2-shaped file stamped with version 1 is a version/shape mismatch, not an upgrade.
     const fs::path v2StampedV1 {root / "v2-stamped-v1.db"};
@@ -269,6 +278,7 @@ TEST_CASE(migrationPreflightRejectsInvalidVersionsMismatchedShapesAndNonEmptyV0)
     }
     EXPECT(readFileBytes(v2StampedV1) == v2StampedV1Bytes);
     expectSnapshotAbsent(v2StampedV1);
+    expectNoDatabaseSidecars(v2StampedV1);
 }
 
 TEST_CASE(migrationFreshEmptyFilesStartAtVersionZeroAndSkipSnapshot)

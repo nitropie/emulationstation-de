@@ -107,6 +107,7 @@ private:
     bool setNoCheckpointOnClose(bool enabled);
     bool resolve();
     void close();
+    void removeNewlyCreatedSidecars();
     void reject(const std::string& reason);
 
 #if defined(ES_DE_PROFILE_DATABASE_TEST_HOOKS)
@@ -119,6 +120,10 @@ private:
     bool mResolved {false};
     int mSchemaVersion {-1};
     int mExpectedDataVersion {-1};
+    bool mHadWalSidecarBeforeOpen {false};
+    bool mHadShmSidecarBeforeOpen {false};
+    bool mHadJournalSidecarBeforeOpen {false};
+    bool mHadPendingWalBeforeOpen {false};
     std::string mError;
     std::vector<std::string> mLoadErrors;
 #if defined(ES_DE_PROFILE_DATABASE_TEST_HOOKS)

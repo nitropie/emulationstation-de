@@ -216,6 +216,15 @@ JSON is the scenario; its scripts are named in `launch`, so `profilerestart-part
 }
 ```
 
+`preUpgradeSnapshot` independently opens a retained `profile.db.pre-upgrade` snapshot, checks
+its version, tables and query results, and with `stableAcrossLaunches` requires byte and
+inode/device identity across the launches in one run. `launchActions` creates or removes
+run-relative files around a numbered launch, for example a conflicting snapshot sidecar that is
+removed before the recovery launch. A `chooser` block may set `profileSchemaVersion` to seed
+older v1 databases; read-only chooser scenarios can then assert `unchanged` and `userVersion`.
+`database` entries may carry `afterLaunch` for a check between launches and `userVersion` for a
+read-only version assertion.
+
 The profile is renamed through the popup's own key grid, driven by the controller, because the
 language has no text-append primitive. The popup opens with the name field focused, so the
 first Down selects the first key. The grid is a hardcoded unshifted US layout, and the

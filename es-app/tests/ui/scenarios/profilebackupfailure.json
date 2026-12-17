@@ -1,0 +1,72 @@
+{
+  "runs": 2,
+  "profile": {
+    "fixture": "profileupgrade",
+    "id": "c4a1e8d2-7b39-4c05-9f61-8d2a5e0b7c43",
+    "metadata": "profile.json"
+  },
+  "launch": [
+    "profilebackupfailure-part1.txt",
+    "profilebackupfailure-part2.txt"
+  ],
+  "launchActions": [
+    {
+      "launch": 1,
+      "when": "before",
+      "writeFiles": {
+        "profile/profile.db.pre-upgrade-wal": "foreign snapshot sidecar"
+      }
+    },
+    {
+      "launch": 1,
+      "when": "after",
+      "remove": [
+        "profile/profile.db.pre-upgrade-wal"
+      ]
+    }
+  ],
+  "database": [
+    {
+      "path": "profile/profile.db",
+      "afterLaunch": 1,
+      "unchanged": true,
+      "userVersion": 1
+    },
+    {
+      "path": "profile/profile.db",
+      "golden": "dump-after-upgrade.json"
+    }
+  ],
+  "preUpgradeSnapshot": {
+    "path": "profile/profile.db.pre-upgrade",
+    "absentAfterLaunch": 1,
+    "afterLaunch": 2,
+    "userVersion": 1,
+    "mode": "0600",
+    "requiredTables": [
+      "profile_meta",
+      "play_status",
+      "game_prefs",
+      "system_prefs",
+      "ui_settings",
+      "revisions",
+      "scope_heads"
+    ],
+    "absentTables": [
+      "user_presets",
+      "user_game_defaults",
+      "user_system_defaults",
+      "ad_hoc_configs"
+    ],
+    "queries": [
+      {
+        "sql": "SELECT display_name FROM profile_meta",
+        "value": "Tester"
+      },
+      {
+        "sql": "SELECT playcount FROM play_status WHERE record_path = 'Third Game (USA).sfc'",
+        "value": 5
+      }
+    ]
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "runs": 2,
+  "chooser": {
+    "fixture": "chooser-boot",
+    "lastProfile": "david",
+    "profileSchemaVersion": 1
+  },
+  "launch": [
+    "chooser-readonly-v1.txt"
+  ],
+  "exitStatus": 0,
+  "request": {
+    "expect": "absent"
+  },
+  "database": [
+    {
+      "path": "P/david/profile.db",
+      "unchanged": true,
+      "userVersion": 1
+    },
+    {
+      "path": "P/dolly/profile.db",
+      "unchanged": true,
+      "userVersion": 1
+    }
+  ],
+  "unchanged": true
+}

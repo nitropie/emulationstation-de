@@ -1,0 +1,11 @@
+# The seeded v1 profile cannot publish its pre-upgrade snapshot because a conflicting temporary
+# sidecar exists beside the snapshot target. Startup refuses unresolved, offers only QUIT and
+# never exposes the library or changes the v1 source.
+wait-text "THE PROFILE STATE COULD NOT BE LOADED" 600
+assert-text "pre-upgrade snapshot"
+assert-text "sidecar"
+assert-absent "First fixture game."
+capture backup-failure-gate
+expect-exit
+controller a down
+controller a up

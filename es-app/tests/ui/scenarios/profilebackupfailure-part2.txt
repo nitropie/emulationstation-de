@@ -1,0 +1,19 @@
+# The conflicting sidecar was removed: restarting now publishes the verified v1 snapshot,
+# upgrades to v2, exposes the library and accepts a real favourite toggle save.
+wait-text "Super Nintendo Entertainment System" 600
+assert-text " 3   0"
+capture backup-recovered-system-view
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 60
+key down down
+key down up
+wait-frames 20
+assert-text "Second fixture game."
+key insert down
+key insert up
+wait-frames 20
+assert-text " 3   1"
+capture backup-recovered-favourite-toggled
+quit

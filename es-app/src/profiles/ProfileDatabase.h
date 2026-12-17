@@ -9,11 +9,14 @@
 //  A profile owns exactly one database, P/<profile-id>/profile.db, and ES-DE is its only writer.
 //  The file is opened in WAL mode with synchronous=FULL so that a crash or a power loss on an SD
 //  card leaves either the old or the new state. The schema version lives in PRAGMA user_version;
-//  a file written by a newer frontend is unresolved and is never modified or downgraded. An older
-//  schema is migrated one step at a time on a read-write open; in read-only mode the file is never
-//  created or migrated and an older file stays untouched and readable. A cleanly stopped WAL file
-//  (no -wal, or an empty one) is read as an immutable snapshot, since a read-only connection cannot
-//  create the shared-memory index a normal WAL open needs.
+//  a file written by a newer frontend is unresolved and is never modified or downgraded. A
+//  missing or truly empty writable file starts at version 0 and runs the shared schema plan; an
+//  older valid file first receives one verified private profile.db.pre-upgrade snapshot beside it
+//  for manual recovery and is then upgraded one transactional plan batch at a time. In read-only
+//  mode the file is never created, snapshotted or migrated and an older file stays untouched and
+//  readable. A cleanly stopped WAL file (no -wal, or an empty one) is read as an immutable
+//  snapshot, since a read-only connection cannot create the shared-memory index a normal WAL open
+//  needs. A refused connection leaves the database file and any pending WAL frames untouched.
 //
 
 #ifndef ES_APP_PROFILES_PROFILE_DATABASE_H
@@ -23,8 +26,31 @@
 
 #include <sqlite3.h>
 
+#if defined(ES_DE_PROFILE_DATABASE_TEST_HOOKS)
+#include <functional>
+#endif
+
 #include <string>
 #include <vector>
+
+#if defined(ES_DE_PROFILE_DATABASE_TEST_HOOKS)
+// Test-only fault-injection seams, compiled only into the test object variants. Shipped
+// es-app-objects, es-de and es-de-migration carry no hook storage or injected entry point.
+struct ProfileDatabaseTestHooks {
+    // Runs before the transaction for one batch starts.
+    std::function<void(int targetVersion, sqlite3* db)> beforeStep;
+    // Runs inside the batch transaction before its SQL is executed.
+    std::function<void(int targetVersion, sqlite3* db)> beforeBatchSql;
+    // Runs inside the batch transaction after its SQL and before target-shape validation.
+    std::function<void(int targetVersion, sqlite3* db)> afterBatchSql;
+    // When set, replaces the default PRAGMA user_version stamp for the target version.
+    std::function<bool(int targetVersion, sqlite3* db, std::string& error)> stampVersion;
+    // Runs inside the batch transaction after version readback and before COMMIT.
+    std::function<void(int targetVersion, sqlite3* db)> beforeCommit;
+    // When it returns a non-empty string, replaces the journal or synchronous PRAGMA statement.
+    std::function<std::string(const char* statement)> journalStatement;
+};
+#endif
 
 class ProfileDatabase
 {
@@ -41,8 +67,11 @@ public:
     static constexpr int kSchemaVersion {ProfileSchema::kLatestVersion};
 
     // Opens the database and either resolves it or records why it cannot be used. A rejected file
-    // is left byte-identical on disk.
+    // is left byte-identical on disk, including any pending WAL frames.
     ProfileDatabase(std::string dbPath, OpenMode mode = OpenMode::readWrite);
+#if defined(ES_DE_PROFILE_DATABASE_TEST_HOOKS)
+    ProfileDatabase(std::string dbPath, OpenMode mode, const ProfileDatabaseTestHooks* hooks);
+#endif
     ~ProfileDatabase();
 
     ProfileDatabase(const ProfileDatabase&) = delete;
@@ -70,21 +99,31 @@ private:
     bool configureConnection();
     bool configureJournal();
     bool readSchemaVersion();
-    bool verifySchema();
-    bool verifySchemaV1();
-    bool createSchemaV1();
+    bool validateSchemaShape();
+    bool validateFreshDatabase(bool missingOrEmpty);
+    bool takePreUpgradeSnapshot();
     bool migrateSchema();
-    bool applySchemaV2();
+    bool applySchemaBatch(const ProfileSchema::SchemaBatch& batch, int expectedDataVersion);
+    bool setNoCheckpointOnClose(bool enabled);
+    bool resolve();
     void close();
     void reject(const std::string& reason);
+
+#if defined(ES_DE_PROFILE_DATABASE_TEST_HOOKS)
+    const ProfileDatabaseTestHooks* testHooks() const { return mTestHooks; }
+#endif
 
     std::string mPath;
     OpenMode mMode {OpenMode::readWrite};
     sqlite3* mDb {nullptr};
     bool mResolved {false};
     int mSchemaVersion {-1};
+    int mExpectedDataVersion {-1};
     std::string mError;
     std::vector<std::string> mLoadErrors;
+#if defined(ES_DE_PROFILE_DATABASE_TEST_HOOKS)
+    const ProfileDatabaseTestHooks* mTestHooks {nullptr};
+#endif
 };
 
 #endif // ES_APP_PROFILES_PROFILE_DATABASE_H

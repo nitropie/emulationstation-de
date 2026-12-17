@@ -3,19 +3,22 @@
 //  ES-DE Frontend
 //  ProfileDatabase.cpp
 //
-//  Opens the profile database, applies the connection settings and creates the v1 schema. The
-//  version is read before the journal mode is switched: changing the journal mode writes the
-//  database header, and a rejected file must stay byte-identical on disk.
+//  Opens the profile database, validates the stored version and shape before any persistent
+//  change, snapshots a valid writable older file, runs the shared transactional migration plan
+//  and only then configures WAL with synchronous=FULL. Refused connections disable close-time
+//  checkpoints while unresolved so pending WAL frames stay untouched.
 //
 
 #include "profiles/ProfileDatabase.h"
 
 #include "Log.h"
 #include "profiles/ProfileSchema.h"
+#include "profiles/ProfileSnapshot.h"
 #include "profiles/ProfileSqlite.h"
 
 #include <sys/stat.h>
 
+#include <cerrno>
 #include <cstring>
 #include <utility>
 
@@ -25,6 +28,14 @@ namespace
     {
         struct stat status;
         return ::stat(path.c_str(), &status) == 0;
+    }
+
+    bool fileMissingOrEmpty(const std::string& path)
+    {
+        struct stat status {};
+        if (::stat(path.c_str(), &status) == 0)
+            return S_ISREG(status.st_mode) && status.st_size == 0;
+        return errno == ENOENT;
     }
 
     // True when the file has no WAL side file, or an empty one. The main database file is then
@@ -55,6 +66,30 @@ namespace
         uri += "?immutable=1";
         return uri;
     }
+
+    bool readDataVersionValue(sqlite3* db, int& dataVersion, std::string& error)
+    {
+        error.clear();
+        ProfileSqlite::Statement statement;
+        if (!statement.prepare(db, "PRAGMA data_version", error))
+            return false;
+        const int status {statement.step(error)};
+        if (status != SQLITE_ROW) {
+            if (error.empty())
+                error = "no data_version was returned";
+            return false;
+        }
+        dataVersion = statement.columnInt(0);
+        return true;
+    }
+
+    void rollbackTransaction(ProfileSqlite::Transaction& transaction, const char* method)
+    {
+        std::string rollbackError;
+        transaction.rollback(rollbackError);
+        if (!rollbackError.empty())
+            LOG(LogDebug) << method << "(): rollback failed: " << rollbackError;
+    }
 } // namespace
 
 ProfileDatabase::ProfileDatabase(std::string dbPath, OpenMode mode)
@@ -64,10 +99,24 @@ ProfileDatabase::ProfileDatabase(std::string dbPath, OpenMode mode)
     open();
 }
 
+#if defined(ES_DE_PROFILE_DATABASE_TEST_HOOKS)
+ProfileDatabase::ProfileDatabase(std::string dbPath,
+                                 OpenMode mode,
+                                 const ProfileDatabaseTestHooks* hooks)
+    : mPath {std::move(dbPath)}
+    , mMode {mode}
+    , mTestHooks {hooks}
+{
+    open();
+}
+#endif
+
 ProfileDatabase::~ProfileDatabase() { close(); }
 
 void ProfileDatabase::open()
 {
+    const bool freshMissingOrEmpty {mMode == OpenMode::readWrite ? fileMissingOrEmpty(mPath) :
+                                                                   false};
     int flags {mMode == OpenMode::readWrite ? SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE :
                                               SQLITE_OPEN_READONLY};
     // Never follow a symlink planted in place of the profile's database.
@@ -115,19 +164,21 @@ void ProfileDatabase::open()
     }
     mDb = db;
 
+    if (!setNoCheckpointOnClose(true))
+        return;
     if (!configureConnection())
         return;
     if (!readSchemaVersion())
         return;
 
-    if (mSchemaVersion > kSchemaVersion) {
-        reject("the profile database was written by a newer frontend (schema " +
-               std::to_string(mSchemaVersion) + ")");
-        return;
-    }
     if (mSchemaVersion < 0) {
         reject("the profile database has an invalid schema version " +
                std::to_string(mSchemaVersion));
+        return;
+    }
+    if (mSchemaVersion > kSchemaVersion) {
+        reject("the profile database was written by a newer frontend (schema " +
+               std::to_string(mSchemaVersion) + ")");
         return;
     }
 
@@ -136,59 +187,64 @@ void ProfileDatabase::open()
             reject("the profile database is not initialized");
             return;
         }
-        if (!createSchemaV1())
+        if (!validateFreshDatabase(freshMissingOrEmpty))
             return;
+        std::string error;
+        if (!readDataVersionValue(mDb, mExpectedDataVersion, error)) {
+            reject("cannot read the profile database data version: " + error);
+            return;
+        }
         if (!migrateSchema())
-            return;
-        if (!verifySchema())
             return;
         if (!configureJournal())
             return;
-        mResolved = true;
+        resolve();
         return;
     }
 
-    if (mSchemaVersion == kSchemaVersion) {
-        if (!verifySchema())
-            return;
-        // A read-only connection never changes the journal mode (which rewrites the database
-        // header); only a read-write open activates and verifies WAL.
-        if (mMode == OpenMode::readWrite && !configureJournal())
-            return;
-        mResolved = true;
+    if (!validateSchemaShape())
         return;
-    }
 
     if (mMode == OpenMode::readOnly) {
-        // A read-only open never migrates; any valid supported historical version (1 to latest)
-        // keeps its stored version and is validated with the shared version-aware validator.
+        resolve();
+        return;
+    }
+
+    if (mSchemaVersion < kSchemaVersion) {
         std::string error;
-        if (!ProfileSchema::validateShape(mDb, mSchemaVersion, error)) {
-            reject(error);
+        if (!readDataVersionValue(mDb, mExpectedDataVersion, error)) {
+            reject("cannot read the profile database data version: " + error);
             return;
         }
-        mResolved = true;
-        return;
-    }
-
-    if (mSchemaVersion == 1) {
-        if (!verifySchemaV1())
+        if (!takePreUpgradeSnapshot())
+            return;
+        if (!migrateSchema())
             return;
     }
-    else {
-        reject("the profile database has unsupported schema version " +
-               std::to_string(mSchemaVersion));
-        return;
-    }
 
-    if (!migrateSchema())
-        return;
-    if (!verifySchema())
-        return;
     if (!configureJournal())
         return;
+    resolve();
+}
 
+bool ProfileDatabase::setNoCheckpointOnClose(const bool enabled)
+{
+    const int status {
+        sqlite3_db_config(mDb, SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, enabled ? 1 : 0, nullptr)};
+    if (status != SQLITE_OK) {
+        reject("cannot configure the profile database close behaviour: SQLite returned " +
+               std::to_string(status));
+        return false;
+    }
+    return true;
+}
+
+bool ProfileDatabase::resolve()
+{
+    if (!setNoCheckpointOnClose(false))
+        return false;
     mResolved = true;
+    return true;
 }
 
 bool ProfileDatabase::configureConnection()
@@ -210,11 +266,19 @@ bool ProfileDatabase::configureJournal()
 {
     std::string error;
     // Only a resolved read-write file is switched to WAL, which rewrites the database header.
+    std::string modeStatement {"PRAGMA journal_mode = WAL"};
+#if defined(ES_DE_PROFILE_DATABASE_TEST_HOOKS)
+    if (testHooks() != nullptr && testHooks()->journalStatement) {
+        const std::string replacement {testHooks()->journalStatement(modeStatement.c_str())};
+        if (!replacement.empty())
+            modeStatement = replacement;
+    }
+#endif
     std::string journalMode;
     bool readMode {false};
     {
         ProfileSqlite::Statement mode;
-        if (!mode.prepare(mDb, "PRAGMA journal_mode = WAL", error)) {
+        if (!mode.prepare(mDb, modeStatement.c_str(), error)) {
             reject("cannot switch the WAL journal mode: " + error);
             return false;
         }
@@ -246,8 +310,35 @@ bool ProfileDatabase::configureJournal()
         reject("cannot switch the WAL journal mode: the database reported \"" + journalMode + "\"");
         return false;
     }
-    if (!ProfileSqlite::exec(mDb, "PRAGMA synchronous = FULL", error)) {
+
+    std::string syncStatement {"PRAGMA synchronous = FULL"};
+#if defined(ES_DE_PROFILE_DATABASE_TEST_HOOKS)
+    if (testHooks() != nullptr && testHooks()->journalStatement) {
+        const std::string replacement {testHooks()->journalStatement(syncStatement.c_str())};
+        if (!replacement.empty())
+            syncStatement = replacement;
+    }
+#endif
+    error.clear();
+    if (!ProfileSqlite::exec(mDb, syncStatement.c_str(), error)) {
         reject("cannot set the synchronous mode: " + error);
+        return false;
+    }
+    int syncMode {-1};
+    {
+        ProfileSqlite::Statement synchronous;
+        error.clear();
+        if (!synchronous.prepare(mDb, "PRAGMA synchronous", error) ||
+            synchronous.step(error) != SQLITE_ROW) {
+            reject("cannot verify the synchronous mode: " +
+                   (error.empty() ? std::string {"no synchronous mode returned"} : error));
+            return false;
+        }
+        syncMode = synchronous.columnInt(0);
+    }
+    if (syncMode != 2) {
+        reject("cannot verify the synchronous mode: expected FULL (2), got " +
+               std::to_string(syncMode));
         return false;
     }
     return true;
@@ -267,129 +358,180 @@ bool ProfileDatabase::readSchemaVersion()
     return true;
 }
 
-bool ProfileDatabase::verifySchemaV1()
+bool ProfileDatabase::validateSchemaShape()
 {
     std::string error;
-    if (!ProfileSchema::validateShape(mDb, 1, error)) {
+    if (!ProfileSchema::validateShape(mDb, mSchemaVersion, error)) {
         reject(error);
+        return false;
+    }
+    for (int version {mSchemaVersion + 1}; version <= kSchemaVersion; ++version) {
+        std::string higherError;
+        if (ProfileSchema::validateShape(mDb, version, higherError)) {
+            reject("the profile database schema version " + std::to_string(mSchemaVersion) +
+                   " does not match the stored schema shape (matches schema " +
+                   std::to_string(version) + ")");
+            return false;
+        }
+    }
+    return true;
+}
+
+bool ProfileDatabase::validateFreshDatabase(const bool missingOrEmpty)
+{
+    if (!missingOrEmpty) {
+        reject("the profile database is an unversioned non-empty file");
+        return false;
+    }
+    std::string error;
+    ProfileSqlite::Statement objects;
+    if (!objects.prepare(mDb, "SELECT count(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'",
+                         error) ||
+        objects.step(error) != SQLITE_ROW) {
+        reject("cannot inspect the uninitialized profile database: " +
+               (error.empty() ? std::string {sqlite3_errmsg(mDb)} : error));
+        return false;
+    }
+    if (objects.columnInt(0) != 0) {
+        reject("the profile database is unversioned and contains unrelated schema objects");
         return false;
     }
     return true;
 }
 
-bool ProfileDatabase::verifySchema()
+bool ProfileDatabase::takePreUpgradeSnapshot()
 {
     std::string error;
-    if (!ProfileSchema::validateShape(mDb, kSchemaVersion, error)) {
-        reject(error);
+    if (!ProfileSnapshot::createPreUpgradeSnapshot(mDb, mPath, mSchemaVersion, error)) {
+        reject("cannot create the pre-upgrade snapshot: " + error);
         return false;
     }
-    return true;
-}
-
-bool ProfileDatabase::createSchemaV1()
-{
-    std::string error;
-    ProfileSqlite::Transaction transaction {mDb};
-    if (!transaction.begin(error)) {
-        reject("cannot start the schema transaction: " + error);
-        return false;
-    }
-
-    // Transitional per-version wrapper until the migration runner replaces the create/upgrade
-    // methods with the shared plan loop.
-    const ProfileSchema::SchemaBatch* batch {ProfileSchema::batchForTarget(1)};
-    if (batch == nullptr) {
-        std::string rollbackError;
-        transaction.rollback(rollbackError);
-        if (!rollbackError.empty())
-            LOG(LogDebug) << "ProfileDatabase::createSchemaV1(): rollback failed: "
-                          << rollbackError;
-        reject("cannot create the v1 profile database schema: the schema plan has no batch 1");
-        return false;
-    }
-    if (!ProfileSqlite::exec(mDb, batch->sql, error)) {
-        std::string rollbackError;
-        transaction.rollback(rollbackError);
-        if (!rollbackError.empty())
-            LOG(LogDebug) << "ProfileDatabase::createSchemaV1(): rollback failed: "
-                          << rollbackError;
-        reject("cannot create the v1 profile database schema: " + error);
-        return false;
-    }
-
-    const std::string stamp {"PRAGMA user_version = " + std::to_string(batch->targetVersion)};
-    if (!ProfileSqlite::exec(mDb, stamp.c_str(), error) || !transaction.commit(error)) {
-        std::string rollbackError;
-        transaction.rollback(rollbackError);
-        if (!rollbackError.empty())
-            LOG(LogDebug) << "ProfileDatabase::createSchemaV1(): rollback failed: "
-                          << rollbackError;
-        reject("cannot record the v1 profile database schema version: " + error);
-        return false;
-    }
-
-    mSchemaVersion = batch->targetVersion;
     return true;
 }
 
 bool ProfileDatabase::migrateSchema()
 {
     while (mSchemaVersion < kSchemaVersion) {
-        switch (mSchemaVersion) {
-            case 1:
-                if (!applySchemaV2())
-                    return false;
-                break;
-            default:
-                reject("the profile database has no migration from schema " +
-                       std::to_string(mSchemaVersion));
-                return false;
+        const int targetVersion {mSchemaVersion + 1};
+        const ProfileSchema::SchemaBatch* batch {ProfileSchema::batchForTarget(targetVersion)};
+        if (batch == nullptr) {
+            reject("the profile database has no migration to schema " +
+                   std::to_string(targetVersion));
+            return false;
         }
+        if (!applySchemaBatch(*batch, mExpectedDataVersion))
+            return false;
     }
     return true;
 }
 
-bool ProfileDatabase::applySchemaV2()
+bool ProfileDatabase::applySchemaBatch(const ProfileSchema::SchemaBatch& batch,
+                                       const int expectedDataVersion)
 {
+#if defined(ES_DE_PROFILE_DATABASE_TEST_HOOKS)
+    if (testHooks() != nullptr && testHooks()->beforeStep)
+        testHooks()->beforeStep(batch.targetVersion, mDb);
+#endif
     std::string error;
     ProfileSqlite::Transaction transaction {mDb};
     if (!transaction.begin(error)) {
-        reject("cannot start the schema migration transaction: " + error);
+        reject("cannot start the schema migration transaction to version " +
+               std::to_string(batch.targetVersion) + ": " + error);
         return false;
+    }
+    const auto fail = [&](const std::string& reason) {
+        rollbackTransaction(transaction, "ProfileDatabase::applySchemaBatch");
+        reject(reason);
+        return false;
+    };
+
+    int storedVersion {-1};
+    if (!ProfileSchema::readUserVersion(mDb, storedVersion, error)) {
+        return fail("cannot read the profile database schema version before migrating to " +
+                    std::to_string(batch.targetVersion) + ": " + error);
+    }
+    const int expectedVersion {batch.targetVersion - 1};
+    if (storedVersion != expectedVersion) {
+        return fail("the profile database schema version changed from " +
+                    std::to_string(expectedVersion) + " to " + std::to_string(storedVersion) +
+                    " before migrating to " + std::to_string(batch.targetVersion));
+    }
+    int dataVersion {0};
+    if (!readDataVersionValue(mDb, dataVersion, error)) {
+        return fail("cannot read the profile database data version: " + error);
+    }
+    if (dataVersion != expectedDataVersion) {
+        return fail("the profile database was modified by another writer before migrating to " +
+                    std::to_string(batch.targetVersion));
     }
 
-    // Transitional per-version wrapper until the migration runner replaces the create/upgrade
-    // methods with the shared plan loop.
-    const ProfileSchema::SchemaBatch* batch {ProfileSchema::batchForTarget(2)};
-    if (batch == nullptr) {
-        std::string rollbackError;
-        transaction.rollback(rollbackError);
-        if (!rollbackError.empty())
-            LOG(LogDebug) << "ProfileDatabase::applySchemaV2(): rollback failed: " << rollbackError;
-        reject("cannot migrate the profile database to schema 2: the schema plan has no batch 2");
-        return false;
+#if defined(ES_DE_PROFILE_DATABASE_TEST_HOOKS)
+    if (testHooks() != nullptr && testHooks()->beforeBatchSql)
+        testHooks()->beforeBatchSql(batch.targetVersion, mDb);
+#endif
+    error.clear();
+    if (!ProfileSqlite::exec(mDb, batch.sql, error)) {
+        return fail("cannot migrate the profile database to schema " +
+                    std::to_string(batch.targetVersion) + ": " + error);
     }
-    if (!ProfileSqlite::exec(mDb, batch->sql, error)) {
-        std::string rollbackError;
-        transaction.rollback(rollbackError);
-        if (!rollbackError.empty())
-            LOG(LogDebug) << "ProfileDatabase::applySchemaV2(): rollback failed: " << rollbackError;
-        reject("cannot migrate the profile database to schema 2: " + error);
-        return false;
-    }
-
-    const std::string stamp {"PRAGMA user_version = " + std::to_string(batch->targetVersion)};
-    if (!ProfileSqlite::exec(mDb, stamp.c_str(), error) || !transaction.commit(error)) {
-        std::string rollbackError;
-        transaction.rollback(rollbackError);
-        if (!rollbackError.empty())
-            LOG(LogDebug) << "ProfileDatabase::applySchemaV2(): rollback failed: " << rollbackError;
-        reject("cannot record the profile database schema version 2: " + error);
-        return false;
+#if defined(ES_DE_PROFILE_DATABASE_TEST_HOOKS)
+    if (testHooks() != nullptr && testHooks()->afterBatchSql)
+        testHooks()->afterBatchSql(batch.targetVersion, mDb);
+#endif
+    error.clear();
+    if (!ProfileSchema::validateShape(mDb, batch.targetVersion, error)) {
+        return fail("cannot validate the migrated profile database schema " +
+                    std::to_string(batch.targetVersion) + ": " + error);
     }
 
-    mSchemaVersion = batch->targetVersion;
+    error.clear();
+    bool stamped {false};
+    const std::string stamp {"PRAGMA user_version = " + std::to_string(batch.targetVersion)};
+#if defined(ES_DE_PROFILE_DATABASE_TEST_HOOKS)
+    if (testHooks() != nullptr && testHooks()->stampVersion) {
+        stamped = testHooks()->stampVersion(batch.targetVersion, mDb, error);
+    }
+    else {
+#endif
+        stamped = ProfileSqlite::exec(mDb, stamp.c_str(), error);
+#if defined(ES_DE_PROFILE_DATABASE_TEST_HOOKS)
+    }
+#endif
+    if (!stamped) {
+        return fail("cannot record the profile database schema version " +
+                    std::to_string(batch.targetVersion) + ": " + error);
+    }
+    int readBack {-1};
+    if (!ProfileSchema::readUserVersion(mDb, readBack, error)) {
+        return fail("cannot verify the profile database schema version " +
+                    std::to_string(batch.targetVersion) + ": " + error);
+    }
+    if (readBack != batch.targetVersion) {
+        return fail("the profile database schema version read back as " + std::to_string(readBack) +
+                    " instead of " + std::to_string(batch.targetVersion));
+    }
+#if defined(ES_DE_PROFILE_DATABASE_TEST_HOOKS)
+    if (testHooks() != nullptr && testHooks()->beforeCommit)
+        testHooks()->beforeCommit(batch.targetVersion, mDb);
+#endif
+
+    std::string commitError;
+    std::string rollbackError;
+    if (!transaction.commit(commitError, rollbackError)) {
+        if (!rollbackError.empty())
+            LOG(LogDebug) << "ProfileDatabase::applySchemaBatch(): rollback failed: "
+                          << rollbackError;
+        reject("cannot commit the profile database schema " + std::to_string(batch.targetVersion) +
+               ": " + commitError);
+        return false;
+    }
+    mSchemaVersion = batch.targetVersion;
+
+    if (!readDataVersionValue(mDb, mExpectedDataVersion, error)) {
+        reject("cannot read the profile database data version after committing schema " +
+               std::to_string(batch.targetVersion) + ": " + error);
+        return false;
+    }
     return true;
 }
 

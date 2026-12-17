@@ -85,8 +85,8 @@ namespace ProfileMode
     // the avatar manifest and every unresolved store. Empty when everything is resolved.
     std::string unresolvedReason();
 
-    // SQLite profiles have no backup files; these keep the recovery surface of the frontend and
-    // never offer a recovery.
+    // SQLite profiles keep one private profile.db.pre-upgrade sibling for manual recovery. The
+    // frontend never restores it automatically; these keep the recovery surface and offer none.
     bool hasRecoverableStore();
     bool recoverStores();
 

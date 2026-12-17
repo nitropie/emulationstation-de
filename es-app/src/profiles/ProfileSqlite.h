@@ -169,13 +169,21 @@ namespace ProfileSqlite
 
         bool commit(std::string& error)
         {
+            std::string rollbackError;
+            return commit(error, rollbackError);
+        }
+
+        // Commits and, on failure, rolls back while keeping the commit failure in `error` and any
+        // rollback failure in `rollbackError` for the caller to log separately.
+        bool commit(std::string& error, std::string& rollbackError)
+        {
+            rollbackError.clear();
             if (!mActive) {
                 if (error.empty())
                     error = "no transaction is active";
                 return false;
             }
             if (!exec(mDb, "COMMIT", error)) {
-                std::string rollbackError;
                 rollback(rollbackError);
                 return false;
             }

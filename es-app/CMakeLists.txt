@@ -673,6 +673,7 @@ if(BUILD_TESTS)
                                ${ES_PROFILE_SCHEMA_GENERATED_DIR})
     target_compile_definitions(es-app-codec-test-objects PUBLIC ES_DE_CODEC_UI_TESTS
                                                               ES_DE_LAUNCH_TEST_HOOKS
+                                                              ES_DE_PROFILE_DATABASE_TEST_HOOKS
                                                               ES_DE_PROFILE_SNAPSHOT_TEST_HOOKS)
     add_dependencies(es-app-codec-test-objects es-profile-schema-generated)
 
@@ -696,6 +697,7 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileLoadTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSaveTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileDatabaseTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileMigrationRunnerTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSnapshotTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfilePresetStoreTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/TestEnvironment.cpp

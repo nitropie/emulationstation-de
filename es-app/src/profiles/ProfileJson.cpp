@@ -26,8 +26,7 @@ namespace
             std::set<std::string> keys;
             for (rapidjson::Value::ConstMemberIterator member {value.MemberBegin()};
                  member != value.MemberEnd(); ++member) {
-                const std::string key {member->name.GetString(),
-                                       member->name.GetStringLength()};
+                const std::string key {member->name.GetString(), member->name.GetStringLength()};
                 if (!keys.insert(key).second) {
                     duplicate = key;
                     return true;
@@ -91,9 +90,8 @@ bool ProfileJson::onlyAllowedKeys(const rapidjson::Value& object,
     for (rapidjson::Value::ConstMemberIterator member {object.MemberBegin()};
          member != object.MemberEnd(); ++member) {
         const std::string name {member->name.GetString(), member->name.GetStringLength()};
-        if (std::find_if(allowed.begin(), allowed.end(), [&name](const char* key) {
-                return name == key;
-            }) == allowed.end()) {
+        if (std::find_if(allowed.begin(), allowed.end(),
+                         [&name](const char* key) { return name == key; }) == allowed.end()) {
             error = context + " has an unexpected member \"" + name + "\"";
             return false;
         }
@@ -195,8 +193,7 @@ bool ProfileJson::parseValue(const rapidjson::Value& input, Configurator::Value&
         return true;
     }
     if (input.IsUint64() &&
-        input.GetUint64() <=
-            static_cast<std::uint64_t>(std::numeric_limits<long long>::max())) {
+        input.GetUint64() <= static_cast<std::uint64_t>(std::numeric_limits<long long>::max())) {
         value.kind = Configurator::ValueKind::Integer;
         value.integer = static_cast<long long>(input.GetUint64());
         return true;
@@ -224,8 +221,7 @@ bool ProfileJson::validateOptionSet(const rapidjson::Value& optionSet,
         error = context + " is not an object";
         return false;
     }
-    if (!onlyAllowedKeys(optionSet, {"schema", "version", "system", "components"}, error,
-                         context))
+    if (!onlyAllowedKeys(optionSet, {"schema", "version", "system", "components"}, error, context))
         return false;
 
     std::string schema;
@@ -277,8 +273,8 @@ bool ProfileJson::validateOptionSet(const rapidjson::Value& optionSet,
             return false;
 
         int componentVersion {0};
-        if (!readIntMember(component->value, "version", componentVersion, error,
-                           componentContext, 1))
+        if (!readIntMember(component->value, "version", componentVersion, error, componentContext,
+                           1))
             return false;
 
         const rapidjson::Value* values {nullptr};

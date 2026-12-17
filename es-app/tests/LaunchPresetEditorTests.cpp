@@ -16,6 +16,8 @@
 #include "profiles/ProfilePresetStore.h"
 #include "profiles/ProfileSession.h"
 
+#include "ProfileDatabaseTestSupport.h"
+
 #include <filesystem>
 #include <string>
 
@@ -60,8 +62,7 @@ namespace
         genie.defaultValue.kind = Configurator::ValueKind::Bool;
         genie.defaultValue.boolean = false;
         genie.visibleWhen = Configurator::VisibleWhen {
-            "core", Configurator::Value {Configurator::ValueKind::String, false, "fceumm", 0,
-                                         0.0}};
+            "core", Configurator::Value {Configurator::ValueKind::String, false, "fceumm", 0, 0.0}};
         genie.availability = {false, "gamegenie.nes not installed"};
         descriptor.options.push_back(genie);
         return descriptor;
@@ -74,16 +75,6 @@ namespace
                R"("retroarch":{"version":1,"values":{"core":"fceumm","retroarch.video_threaded":true}}}})";
     }
 
-    fs::path makeTempDirectory()
-    {
-        static int counter {0};
-        const fs::path path {fs::temp_directory_path() /
-                             ("es-de-option-editor-" + std::to_string(++counter))};
-        std::error_code ignored;
-        fs::remove_all(path, ignored);
-        fs::create_directories(path);
-        return path;
-    }
 } // namespace
 
 TEST_CASE(optionEditorVisibleWhenAndUnavailableRules)
@@ -91,8 +82,8 @@ TEST_CASE(optionEditorVisibleWhenAndUnavailableRules)
     LaunchPresets::PresetEditor editor;
     std::string error;
     const std::string source {sourceOptionSet()};
-    EXPECT(editor.load(testDescriptor(), "nes", "source-uuid", "Source", "RetroArch", source,
-                       error));
+    EXPECT(
+        editor.load(testDescriptor(), "nes", "source-uuid", "Source", "RetroArch", source, error));
     EXPECT(error.empty());
     EXPECT(editor.sourceOptionSetJson() == source);
     EXPECT(editor.options().size() == 3);
@@ -126,7 +117,8 @@ TEST_CASE(optionEditorVisibleWhenAndUnavailableRules)
 
 TEST_CASE(optionEditorSaveAsPresetKeepsSourceAndAssignsFreshUuids)
 {
-    const fs::path directory {makeTempDirectory()};
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-option-editor"};
+    const fs::path directory {tempDirectory.path()};
     ProfileDatabase database {(directory / "profile.db").string()};
     EXPECT(database.isResolved());
     if (!database.isResolved())
@@ -191,4 +183,112 @@ TEST_CASE(optionEditorPermissionMatrixBlocksKidAndKiosk)
     EXPECT(!editingAllowed(false, {ProfileRbac::Role::User, true}));
     EXPECT(!editingAllowed(false, {ProfileRbac::Role::Admin, true}));
     EXPECT(!editingAllowed(false, {ProfileRbac::Role::Guest, false}));
+}
+
+TEST_CASE(optionEditorLoadRejectsMalformedDescriptorsAndOptionSets)
+{
+    LaunchPresets::PresetEditor editor;
+    std::string error;
+    const std::string source {sourceOptionSet()};
+    EXPECT(
+        editor.load(testDescriptor(), "nes", "source-uuid", "Source", "RetroArch", source, error));
+    EXPECT(error.empty());
+
+    Configurator::OptionDescriptor wrongSystem {testDescriptor()};
+    wrongSystem.system = "snes";
+    EXPECT(!editor.load(wrongSystem, "nes", "source-uuid", "Source", "RetroArch", source, error));
+    EXPECT(error.find("names system") != std::string::npos);
+    EXPECT(editor.findOption("core") != nullptr);
+    EXPECT(editor.sourceOptionSetJson() == source);
+
+    EXPECT(!editor.load(testDescriptor(), "nes", "source-uuid", "Source", "RetroArch", "not json",
+                        error));
+    EXPECT(!error.empty());
+    EXPECT(!editor.load(testDescriptor(), "nes", "source-uuid", "Source", "RetroArch",
+                        R"({"schema":"wrong","version":1,"system":"nes","components":{}})", error));
+    EXPECT(!error.empty());
+    EXPECT(!editor.load(
+        testDescriptor(), "nes", "source-uuid", "Source", "RetroArch",
+        R"({"schema":"nitropie.option-set","version":1,"system":"nes","components":{}})", error));
+    EXPECT(error.find("no components") != std::string::npos);
+    EXPECT(!editor.load(
+        testDescriptor(), "nes", "source-uuid", "Source", "RetroArch",
+        R"({"schema":"nitropie.option-set","version":1,"system":"nes","components":{"retroarch":{"version":1,"values":{}},"retroarch":{"version":1,"values":{}}}})",
+        error));
+    EXPECT(error.find("duplicate") != std::string::npos);
+    EXPECT(!editor.load(
+        testDescriptor(), "nes", "source-uuid", "Source", "RetroArch",
+        R"({"schema":"nitropie.option-set","version":1,"system":"snes","components":{"retroarch":{"version":1,"values":{}}}})",
+        error));
+    EXPECT(error.find("names system") != std::string::npos);
+    EXPECT(!editor.load(
+        testDescriptor(), "nes", "source-uuid", "Source", "RetroArch",
+        R"({"schema":"nitropie.option-set","version":1,"system":"nes","components":{"retroarch":{"version":1,"values":{"core":[]}}}})",
+        error));
+    EXPECT(error.find("non-scalar") != std::string::npos);
+
+    // A stored value whose scalar type contradicts the descriptor is rejected.
+    EXPECT(!editor.load(
+        testDescriptor(), "nes", "source-uuid", "Source", "RetroArch",
+        R"({"schema":"nitropie.option-set","version":1,"system":"nes","components":{"retroarch":{"version":1,"values":{"retroarch.video_threaded":"yes"}}}})",
+        error));
+    EXPECT(error.find("non-boolean") != std::string::npos);
+    EXPECT(!editor.load(
+        testDescriptor(), "nes", "source-uuid", "Source", "RetroArch",
+        R"({"schema":"nitropie.option-set","version":1,"system":"nes","components":{"retroarch":{"version":1,"values":{"core":7}}}})",
+        error));
+    EXPECT(error.find("non-string") != std::string::npos);
+    EXPECT(editor.findOption("core") != nullptr);
+    EXPECT(editor.optionSetJson() == source);
+}
+
+TEST_CASE(optionEditorSetValueAndSaveAsPresetRejectInvalidInput)
+{
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-option-editor"};
+    const fs::path directory {tempDirectory.path()};
+    LaunchPresets::PresetEditor editor;
+    std::string error;
+    const std::string source {sourceOptionSet()};
+    EXPECT(
+        editor.load(testDescriptor(), "nes", "source-uuid", "Source", "RetroArch", source, error));
+
+    EXPECT(!editor.setEnum("core", "does-not-exist", error));
+    EXPECT(error.find("does not allow") != std::string::npos);
+    EXPECT(editor.setEnum("core", "fceumm", error));
+    EXPECT(!editor.setBool("missing-option", true, error));
+    EXPECT(error.find("unknown option") != std::string::npos);
+    EXPECT(!editor.setEnum("missing-option", "x", error));
+    EXPECT(error.find("unknown option") != std::string::npos);
+
+    Configurator::Value wrongType;
+    wrongType.kind = Configurator::ValueKind::String;
+    wrongType.text = "true";
+    EXPECT(!editor.setValue("retroarch.video_threaded", wrongType, error));
+    EXPECT(error.find("needs a boolean") != std::string::npos);
+    Configurator::Value wrongEnumType;
+    wrongEnumType.kind = Configurator::ValueKind::Integer;
+    wrongEnumType.integer = 1;
+    EXPECT(!editor.setValue("core", wrongEnumType, error));
+    EXPECT(error.find("does not allow") != std::string::npos);
+
+    ProfileDatabase database {(directory / "profile.db").string()};
+    EXPECT(database.isResolved());
+    if (!database.isResolved())
+        return;
+    ProfilePresets::Store store {database};
+    std::string uuid;
+    EXPECT(!editor.saveAsPreset(store, "", uuid, error));
+    EXPECT(error.find("name is required") != std::string::npos);
+    EXPECT(!editor.saveAsPreset(store, "   ", uuid, error));
+    EXPECT(error.find("name is required") != std::string::npos);
+    EXPECT(uuid.empty());
+
+    // A broken/unavailable database rejects the save with a message and no UUID.
+    ProfileDatabase brokenDatabase {(directory / "missing.db").string(),
+                                    ProfileDatabase::OpenMode::readOnly};
+    EXPECT(!brokenDatabase.isResolved());
+    ProfilePresets::Store brokenStore {brokenDatabase};
+    EXPECT(!editor.saveAsPreset(brokenStore, "Name", uuid, error));
+    EXPECT(!error.empty());
+    EXPECT(uuid.empty());
 }

@@ -88,10 +88,10 @@ namespace
         std::string value {"<no row>"};
         if (sqlite3_step(statement) == SQLITE_ROW) {
             const unsigned char* column {sqlite3_column_text(statement, 0)};
-            value = column != nullptr
-                        ? std::string {reinterpret_cast<const char*>(column),
-                                       static_cast<std::size_t>(sqlite3_column_bytes(statement, 0))}
-                        : std::string {"<null>"};
+            value = column != nullptr ?
+                        std::string {reinterpret_cast<const char*>(column),
+                                     static_cast<std::size_t>(sqlite3_column_bytes(statement, 0))} :
+                        std::string {"<null>"};
         }
         sqlite3_finalize(statement);
         return value;
@@ -118,7 +118,8 @@ namespace
 
     struct StoreFixture {
         StoreFixture(const fs::path& path, const std::string& system)
-            : database {path.string()}, revisions {database, clock}
+            : database {path.string()}
+            , revisions {database, clock}
             , store {makeSession(system), database, revisions}
         {
         }
@@ -129,15 +130,9 @@ namespace
         ProfileState::SqliteStore store;
     };
 
-    long long revisionCount(sqlite3* db)
-    {
-        return integer(db, "SELECT count(*) FROM revisions");
-    }
+    long long revisionCount(sqlite3* db) { return integer(db, "SELECT count(*) FROM revisions"); }
 
-    long long headCount(sqlite3* db)
-    {
-        return integer(db, "SELECT count(*) FROM scope_heads");
-    }
+    long long headCount(sqlite3* db) { return integer(db, "SELECT count(*) FROM scope_heads"); }
 
     std::string latestPayload(sqlite3* db, const char* scope, const std::string& key)
     {
@@ -218,9 +213,9 @@ TEST_CASE(sqlitePlayStatusPersistsWithoutTouchingRevisions)
                             "'Super Mario World.sfc'") == "20260101T120000");
         EXPECT(integer(raw.db, "SELECT favorite FROM play_status WHERE system = 'snes' "
                                "AND record_type = 'folder' AND record_path = 'RPG'") == 1);
-        EXPECT(text(raw.db, "SELECT lastplayed FROM play_status WHERE system = 'snes' "
-                            "AND record_type = 'folder' AND record_path = 'RPG'") ==
-               "20260102T080000");
+        EXPECT(text(raw.db,
+                    "SELECT lastplayed FROM play_status WHERE system = 'snes' "
+                    "AND record_type = 'folder' AND record_path = 'RPG'") == "20260102T080000");
     }
 
     // A reopened database reads the exact values back through the store.
@@ -256,7 +251,8 @@ TEST_CASE(sqlitePreferencesCreateScopedRevisionsAndCoalesce)
     EXPECT(openRaw(path, raw));
 
     MetaDataList game {GAME_METADATA};
-    ProfileDatabaseTestSupport::applyPrefs(game, "true", "true", "Sort Me", "2", "snes-pad", "mgba");
+    ProfileDatabaseTestSupport::applyPrefs(game, "true", "true", "Sort Me", "2", "snes-pad",
+                                           "mgba");
     const ProfileRecordKey gameKey {makeKey("snes", ProfileRecordType::game, "A.sfc")};
     EXPECT(fixture.store.capture(gameKey, game));
     fixture.store.setAlternativeEmulator("retroarch-mgba");
@@ -381,8 +377,7 @@ TEST_CASE(sqliteGamePrefsRollbackIsScopedAndAppendOnly)
     EXPECT(integer(raw.db, "SELECT playcount FROM play_status WHERE system = 'snes' "
                            "AND record_type = 'game' AND record_path = 'A.sfc'") == 5);
     EXPECT(text(raw.db, "SELECT lastplayed FROM play_status WHERE system = 'snes' "
-                        "AND record_type = 'game' AND record_path = 'A.sfc'") ==
-           "20260103T100000");
+                        "AND record_type = 'game' AND record_path = 'A.sfc'") == "20260103T100000");
     EXPECT(text(raw.db, "SELECT collectionsortname FROM game_prefs WHERE system = 'snes' "
                         "AND record_type = 'game' AND record_path = 'B.sfc'") == "B-sort");
     EXPECT(text(raw.db, "SELECT alternative_emulator FROM system_prefs "
@@ -514,7 +509,8 @@ TEST_CASE(sqliteProfileMetadataReadsAndWritesTheDatabase)
     }
     EXPECT(text(raw.db, "SELECT display_name FROM profile_meta") == "Dolly");
     EXPECT(text(raw.db, "SELECT avatar_id FROM profile_meta") == "dog");
-    EXPECT(integer(raw.db, "SELECT count(*) FROM revisions WHERE scope_type = 'profile_meta'") == 1);
+    EXPECT(integer(raw.db, "SELECT count(*) FROM revisions WHERE scope_type = 'profile_meta'") ==
+           1);
     EXPECT(text(raw.db, "SELECT source FROM revisions WHERE scope_type = 'profile_meta'") == "ui");
     EXPECT(text(raw.db, "SELECT payload_json FROM revisions WHERE scope_type = 'profile_meta' "
                         "ORDER BY rev_id DESC LIMIT 1") ==
@@ -547,7 +543,8 @@ TEST_CASE(sqliteProfileMetadataReadsAndWritesTheDatabase)
 
 TEST_CASE(sqliteProfileMetadataUnresolvedCasesLeaveTheBytesAlone)
 {
-    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-profile-meta-bad")};
+    const fs::path directory {
+        ProfileDatabaseTestSupport::makeTempDirectory("es-de-profile-meta-bad")};
 
     // Missing database: unresolved and no file created.
     const fs::path missing {directory / "missing.db"};
@@ -564,9 +561,9 @@ TEST_CASE(sqliteProfileMetadataUnresolvedCasesLeaveTheBytesAlone)
     EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(mismatched, sProfileId));
     const std::string mismatchBytes {readFileBytes(mismatched)};
     {
-        ProfileMetadata metadata {
-            ProfileDatabaseTestSupport::metadataPathFor(mismatched).string(),
-            "3f6c2a6e-0e8a-4c5b-9d0a-6f8f0e3b1c2d", ProfileState::systemFileOperations()};
+        ProfileMetadata metadata {ProfileDatabaseTestSupport::metadataPathFor(mismatched).string(),
+                                  "3f6c2a6e-0e8a-4c5b-9d0a-6f8f0e3b1c2d",
+                                  ProfileState::systemFileOperations()};
         EXPECT(!metadata.isResolved());
         EXPECT(!metadata.loadErrors().empty());
         if (!metadata.loadErrors().empty()) {
@@ -632,18 +629,18 @@ TEST_CASE(sqliteProfileModeBlocksAnUnresolvedDatabase)
 
     writeFile(avatars, "{\"version\": 1, \"default\": \"dog\", \"avatars\": [{\"id\": \"dog\", "
                        "\"file\": \"dog.png\", \"label\": \"Dog\"}]}\n");
-    writeFile(catalog,
-              "{\"version\": 1, \"default\": \"" + std::string {sProfileId} +
-                  "\", \"libraryRoot\": \"" + (directory / "appdata").string() +
-                  "\", \"avatarManifest\": \"" + avatars.string() + "\", \"profiles\": [{\"id\": \"" +
-                  std::string {sProfileId} + "\", \"metadata\": \"" + metadataPath.string() +
-                  "\", \"home\": \"" + (directory / "home").string() + "\", \"appdata\": \"" +
-                  (directory / "appdata").string() + "\", \"saves\": \"" +
-                  (directory / "home/saves").string() + "\", \"xdgConfigHome\": \"" +
-                  (directory / "home/.config").string() + "\", \"xdgDataHome\": \"" +
-                  (directory / "home/.local/share").string() + "\", \"xdgStateHome\": \"" +
-                  (directory / "home/.local/state").string() + "\", \"xdgCacheHome\": \"" +
-                  (directory / "home/.cache").string() + "\"}]}\n");
+    writeFile(catalog, "{\"version\": 1, \"default\": \"" + std::string {sProfileId} +
+                           "\", \"libraryRoot\": \"" + (directory / "appdata").string() +
+                           "\", \"avatarManifest\": \"" + avatars.string() +
+                           "\", \"profiles\": [{\"id\": \"" + std::string {sProfileId} +
+                           "\", \"metadata\": \"" + metadataPath.string() + "\", \"home\": \"" +
+                           (directory / "home").string() + "\", \"appdata\": \"" +
+                           (directory / "appdata").string() + "\", \"saves\": \"" +
+                           (directory / "home/saves").string() + "\", \"xdgConfigHome\": \"" +
+                           (directory / "home/.config").string() + "\", \"xdgDataHome\": \"" +
+                           (directory / "home/.local/share").string() + "\", \"xdgStateHome\": \"" +
+                           (directory / "home/.local/state").string() + "\", \"xdgCacheHome\": \"" +
+                           (directory / "home/.cache").string() + "\"}]}\n");
 
     EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(database, sProfileId));
     {
@@ -691,9 +688,8 @@ TEST_CASE(sqliteFlushFailureKeepsPlayStatusStaged)
     RawDatabase raw;
     EXPECT(openRaw(path, raw));
     EXPECT(ProfileDatabaseTestSupport::execute(
-        raw.db,
-        "CREATE TRIGGER fail_play_status BEFORE INSERT ON play_status "
-        "BEGIN SELECT RAISE(ABORT, 'injected play_status failure'); END"));
+        raw.db, "CREATE TRIGGER fail_play_status BEFORE INSERT ON play_status "
+                "BEGIN SELECT RAISE(ABORT, 'injected play_status failure'); END"));
 
     MetaDataList play {GAME_METADATA};
     ProfileDatabaseTestSupport::applyPlayStatus(play, "true", "false", "2", "60",
@@ -724,28 +720,28 @@ TEST_CASE(sqliteFlushCheckpointsTheWal)
 
     writeFile(avatars, "{\"version\": 1, \"default\": \"dog\", \"avatars\": [{\"id\": \"dog\", "
                        "\"file\": \"dog.png\", \"label\": \"Dog\"}]}\n");
-    writeFile(catalog,
-              "{\"version\": 1, \"default\": \"" + std::string {sProfileId} +
-                  "\", \"libraryRoot\": \"" + (directory / "appdata").string() +
-                  "\", \"avatarManifest\": \"" + avatars.string() + "\", \"profiles\": [{\"id\": \"" +
-                  std::string {sProfileId} + "\", \"metadata\": \"" +
-                  (session / "profile.json").string() + "\", \"home\": \"" +
-                  (directory / "home").string() + "\", \"appdata\": \"" +
-                  (directory / "appdata").string() + "\", \"saves\": \"" +
-                  (directory / "home/saves").string() + "\", \"xdgConfigHome\": \"" +
-                  (directory / "home/.config").string() + "\", \"xdgDataHome\": \"" +
-                  (directory / "home/.local/share").string() + "\", \"xdgStateHome\": \"" +
-                  (directory / "home/.local/state").string() + "\", \"xdgCacheHome\": \"" +
-                  (directory / "home/.cache").string() + "\"}]}\n");
+    writeFile(catalog, "{\"version\": 1, \"default\": \"" + std::string {sProfileId} +
+                           "\", \"libraryRoot\": \"" + (directory / "appdata").string() +
+                           "\", \"avatarManifest\": \"" + avatars.string() +
+                           "\", \"profiles\": [{\"id\": \"" + std::string {sProfileId} +
+                           "\", \"metadata\": \"" + (session / "profile.json").string() +
+                           "\", \"home\": \"" + (directory / "home").string() +
+                           "\", \"appdata\": \"" + (directory / "appdata").string() +
+                           "\", \"saves\": \"" + (directory / "home/saves").string() +
+                           "\", \"xdgConfigHome\": \"" + (directory / "home/.config").string() +
+                           "\", \"xdgDataHome\": \"" + (directory / "home/.local/share").string() +
+                           "\", \"xdgStateHome\": \"" + (directory / "home/.local/state").string() +
+                           "\", \"xdgCacheHome\": \"" + (directory / "home/.cache").string() +
+                           "\"}]}\n");
 
     EXPECT(ProfileDatabaseTestSupport::seedProfileMetadata(database, sProfileId));
 
     const fs::path settingsBundle {session / "profile-settings.json"};
-    writeFile(settingsBundle,
-              "{\"schema\": \"nitropie.profile-settings\", \"version\": 1, "
-              "\"policy\": [], \"profiles\": [{\"id\": \"" + std::string {sProfileId} +
-                  "\", \"settingsSeed\": [], \"metadataSeed\": "
-                  "{\"displayName\": \"Tester\", \"avatar\": \"dog\"}}]}\n");
+    writeFile(settingsBundle, "{\"schema\": \"nitropie.profile-settings\", \"version\": 1, "
+                              "\"policy\": [], \"profiles\": [{\"id\": \"" +
+                                  std::string {sProfileId} +
+                                  "\", \"settingsSeed\": [], \"metadataSeed\": "
+                                  "{\"displayName\": \"Tester\", \"avatar\": \"dog\"}}]}\n");
     setenv("NITROPIE_PROFILE_CATALOG", catalog.c_str(), 1);
     setenv("NITROPIE_PROFILE_ID", sProfileId, 1);
     setenv("NITROPIE_PROFILE_SETTINGS", settingsBundle.c_str(), 1);

@@ -12,8 +12,13 @@
 #include "profiles/ProfileDatabase.h"
 #include "profiles/ProfilePresetStore.h"
 
+#include "ProfileDatabaseTestSupport.h"
+
+#include <sqlite3.h>
+
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -22,15 +27,49 @@ namespace
 {
     namespace fs = std::filesystem;
 
-    int sDirectoryCounter {0};
+    struct RawDatabase {
+        ~RawDatabase()
+        {
+            if (db != nullptr)
+                sqlite3_close(db);
+        }
+        sqlite3* db {nullptr};
+    };
 
-    fs::path makeTempDirectory()
+    sqlite3_int64 rawInteger(sqlite3* db, const std::string& sql)
     {
-        const fs::path path {fs::temp_directory_path() /
-                             ("es-de-preset-store-" + std::to_string(++sDirectoryCounter))};
-        fs::remove_all(path);
-        fs::create_directories(path);
-        return path;
+        sqlite3_stmt* statement {nullptr};
+        if (sqlite3_prepare_v2(db, sql.c_str(), -1, &statement, nullptr) != SQLITE_OK)
+            return -1;
+        sqlite3_int64 value {-1};
+        if (sqlite3_step(statement) == SQLITE_ROW)
+            value = sqlite3_column_int64(statement, 0);
+        sqlite3_finalize(statement);
+        return value;
+    }
+
+    std::string rawText(sqlite3* db, const std::string& sql)
+    {
+        sqlite3_stmt* statement {nullptr};
+        if (sqlite3_prepare_v2(db, sql.c_str(), -1, &statement, nullptr) != SQLITE_OK)
+            return {};
+        std::string value;
+        if (sqlite3_step(statement) == SQLITE_ROW) {
+            const unsigned char* column {sqlite3_column_text(statement, 0)};
+            if (column != nullptr)
+                value = std::string {reinterpret_cast<const char*>(column),
+                                     static_cast<std::size_t>(sqlite3_column_bytes(statement, 0))};
+        }
+        sqlite3_finalize(statement);
+        return value;
+    }
+
+    std::string readBytes(const fs::path& path)
+    {
+        std::ifstream file {path, std::ios::binary};
+        std::stringstream buffer;
+        buffer << file.rdbuf();
+        return buffer.str();
     }
 
     ProfilePresets::UserPreset makePreset(const std::string& uuid,
@@ -47,8 +86,7 @@ namespace
         };
     }
 
-    bool samePreset(const ProfilePresets::UserPreset& left,
-                    const ProfilePresets::UserPreset& right)
+    bool samePreset(const ProfilePresets::UserPreset& left, const ProfilePresets::UserPreset& right)
     {
         return left.uuid == right.uuid && left.name == right.name && left.system == right.system &&
                left.launcherLabel == right.launcherLabel &&
@@ -58,7 +96,8 @@ namespace
 
 TEST_CASE(userPresetCrudRoundTripsAndKeepsOpaqueOptionSets)
 {
-    const fs::path directory {makeTempDirectory()};
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-preset-store"};
+    const fs::path directory {tempDirectory.path()};
     const fs::path path {directory / "profile.db"};
     ProfileDatabase database {path.string()};
     EXPECT(database.isResolved());
@@ -93,8 +132,8 @@ TEST_CASE(userPresetCrudRoundTripsAndKeepsOpaqueOptionSets)
     EXPECT(found);
     EXPECT(samePreset(read, updated));
 
-    const ProfilePresets::UserPreset alpha {makePreset("22222222-2222-4222-8222-222222222222",
-                                                       "Alpha", "nes")};
+    const ProfilePresets::UserPreset alpha {
+        makePreset("22222222-2222-4222-8222-222222222222", "Alpha", "nes")};
     const ProfilePresets::UserPreset snes {
         makePreset("33333333-3333-4333-8333-333333333333", "Default", "snes")};
     EXPECT(store.createUserPreset(alpha, error));
@@ -124,7 +163,8 @@ TEST_CASE(userPresetCrudRoundTripsAndKeepsOpaqueOptionSets)
 
 TEST_CASE(duplicateEquivalentPresetsKeepDistinctUuids)
 {
-    const fs::path directory {makeTempDirectory()};
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-preset-store"};
+    const fs::path directory {tempDirectory.path()};
     ProfileDatabase database {(directory / "profile.db").string()};
     EXPECT(database.isResolved());
     if (!database.isResolved())
@@ -176,7 +216,8 @@ TEST_CASE(duplicateEquivalentPresetsKeepDistinctUuids)
 
 TEST_CASE(defaultsRoundTripForPresetsAndAdHocConfigurations)
 {
-    const fs::path directory {makeTempDirectory()};
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-preset-store"};
+    const fs::path directory {tempDirectory.path()};
     ProfileDatabase database {(directory / "profile.db").string()};
     EXPECT(database.isResolved());
     if (!database.isResolved())
@@ -191,18 +232,18 @@ TEST_CASE(defaultsRoundTripForPresetsAndAdHocConfigurations)
 
     EXPECT(store.setUserGameDefault(
         "nes", "Game (USA).nes",
-        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::Preset, "p1"},
+        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::preset, "p1"},
         error));
     ProfilePresets::UserGameDefault gameDefault;
     bool found {false};
     EXPECT(store.getUserGameDefault("nes", "Game (USA).nes", gameDefault, found, error));
     EXPECT(found);
-    EXPECT(gameDefault.kind == ProfilePresets::UserGameDefaultKind::Preset);
+    EXPECT(gameDefault.kind == ProfilePresets::UserGameDefaultKind::preset);
     EXPECT(gameDefault.presetUuid == "p1");
 
     EXPECT(store.setUserGameDefault(
         "nes", "Game (USA).nes",
-        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::Preset, "p2"},
+        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::preset, "p2"},
         error));
     EXPECT(store.getUserGameDefault("nes", "Game (USA).nes", gameDefault, found, error));
     EXPECT(found);
@@ -234,14 +275,14 @@ TEST_CASE(defaultsRoundTripForPresetsAndAdHocConfigurations)
     EXPECT(store.setUserSystemDefault("nes", "p2", error));
     EXPECT(!store.setUserGameDefault(
         "nes", "Game (USA).nes",
-        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::AdHoc, ""},
-        error));
+        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::adHoc, ""}, error));
     EXPECT(!error.empty());
 }
 
 TEST_CASE(adHocConfigurationCrudRoundTripsAndClearsItsDefault)
 {
-    const fs::path directory {makeTempDirectory()};
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-preset-store"};
+    const fs::path directory {tempDirectory.path()};
     ProfileDatabase database {(directory / "profile.db").string()};
     EXPECT(database.isResolved());
     if (!database.isResolved())
@@ -284,12 +325,11 @@ TEST_CASE(adHocConfigurationCrudRoundTripsAndClearsItsDefault)
 
     EXPECT(store.setUserGameDefault(
         "pc", "Game.zip",
-        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::AdHoc, ""},
-        error));
+        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::adHoc, ""}, error));
     ProfilePresets::UserGameDefault gameDefault;
     EXPECT(store.getUserGameDefault("pc", "Game.zip", gameDefault, found, error));
     EXPECT(found);
-    EXPECT(gameDefault.kind == ProfilePresets::UserGameDefaultKind::AdHoc);
+    EXPECT(gameDefault.kind == ProfilePresets::UserGameDefaultKind::adHoc);
     EXPECT(gameDefault.presetUuid.empty());
 
     EXPECT(store.clearAdHocConfiguration("pc", "Game.zip", error));
@@ -301,7 +341,8 @@ TEST_CASE(adHocConfigurationCrudRoundTripsAndClearsItsDefault)
 
 TEST_CASE(deletingAPresetKeepsOtherPresetsAndClearsItsReferences)
 {
-    const fs::path directory {makeTempDirectory()};
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-preset-store"};
+    const fs::path directory {tempDirectory.path()};
     ProfileDatabase database {(directory / "profile.db").string()};
     EXPECT(database.isResolved());
     if (!database.isResolved())
@@ -320,15 +361,15 @@ TEST_CASE(deletingAPresetKeepsOtherPresetsAndClearsItsReferences)
     EXPECT(store.setUserSystemDefault("snes", other.uuid, error));
     EXPECT(store.setUserGameDefault(
         "nes", "PresetGame.nes",
-        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::Preset, base.uuid},
+        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::preset, base.uuid},
         error));
-    EXPECT(store.setAdHocConfiguration({"nes", "AdHocGame.nes", "{\"ad\":true}", base.uuid},
-                                       error));
+    EXPECT(
+        store.setAdHocConfiguration({"nes", "AdHocGame.nes", "{\"ad\":true}", base.uuid}, error));
     EXPECT(store.setUserGameDefault(
         "nes", "AdHocGame.nes",
-        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::AdHoc, ""}, error));
-    EXPECT(store.setAdHocConfiguration({"nes", "KeepAdHoc.nes", "{\"keep\":true}", keep.uuid},
-                                       error));
+        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::adHoc, ""}, error));
+    EXPECT(
+        store.setAdHocConfiguration({"nes", "KeepAdHoc.nes", "{\"keep\":true}", keep.uuid}, error));
 
     EXPECT(store.deleteUserPreset(base.uuid, error));
 
@@ -360,7 +401,8 @@ TEST_CASE(deletingAPresetKeepsOtherPresetsAndClearsItsReferences)
 
 TEST_CASE(devicePresetUuidsPersistInDefaultsAndAdHocConfigs)
 {
-    const fs::path directory {makeTempDirectory()};
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-preset-store"};
+    const fs::path directory {tempDirectory.path()};
     ProfileDatabase database {(directory / "profile.db").string()};
     EXPECT(database.isResolved());
     if (!database.isResolved())
@@ -371,13 +413,13 @@ TEST_CASE(devicePresetUuidsPersistInDefaultsAndAdHocConfigs)
     const std::string deviceUuid {"aaaaaaaa-1111-4111-8111-111111111111"};
     EXPECT(store.setUserGameDefault(
         "nes", "DeviceDefaultGame.nes",
-        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::Preset, deviceUuid},
+        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::preset, deviceUuid},
         error));
     EXPECT(error.empty());
     ProfilePresets::UserGameDefault gameDefault;
     bool found {false};
     EXPECT(store.getUserGameDefault("nes", "DeviceDefaultGame.nes", gameDefault, found, error));
-    EXPECT(found && gameDefault.kind == ProfilePresets::UserGameDefaultKind::Preset &&
+    EXPECT(found && gameDefault.kind == ProfilePresets::UserGameDefaultKind::preset &&
            gameDefault.presetUuid == deviceUuid);
 
     EXPECT(store.setUserSystemDefault("nes", deviceUuid, error));
@@ -387,8 +429,8 @@ TEST_CASE(devicePresetUuidsPersistInDefaultsAndAdHocConfigs)
     EXPECT(found && systemDefault == deviceUuid);
 
     // An ad-hoc configuration copied from a device preset persists with its device source UUID.
-    const ProfilePresets::AdHocConfiguration adHoc {
-        "nes", "DeviceAdHoc.nes", R"({"adHoc":"from-device"})", deviceUuid};
+    const ProfilePresets::AdHocConfiguration adHoc {"nes", "DeviceAdHoc.nes",
+                                                    R"({"adHoc":"from-device"})", deviceUuid};
     EXPECT(store.setAdHocConfiguration(adHoc, error));
     EXPECT(error.empty());
     ProfilePresets::AdHocConfiguration read;
@@ -397,15 +439,16 @@ TEST_CASE(devicePresetUuidsPersistInDefaultsAndAdHocConfigs)
            read.sourcePresetUuid == deviceUuid);
     EXPECT(store.setUserGameDefault(
         "nes", "DeviceAdHoc.nes",
-        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::AdHoc, ""}, error));
+        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::adHoc, ""}, error));
     EXPECT(error.empty());
     EXPECT(store.getUserGameDefault("nes", "DeviceAdHoc.nes", gameDefault, found, error));
-    EXPECT(found && gameDefault.kind == ProfilePresets::UserGameDefaultKind::AdHoc);
+    EXPECT(found && gameDefault.kind == ProfilePresets::UserGameDefaultKind::adHoc);
 }
 
 TEST_CASE(reopeningADatabaseLeavesStoredOptionSetsUntouched)
 {
-    const fs::path directory {makeTempDirectory()};
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-preset-store"};
+    const fs::path directory {tempDirectory.path()};
     const fs::path path {directory / "profile.db"};
     const std::string optionSet {"{ \"b\": 2, \"a\": 1, \"text\": \"  keep  \\n\" }\r\n"};
     const std::string adHocOptionSet {"{\"ad\":\"hoc\",  \"arbitrary\" : [3,2,1]}"};
@@ -416,11 +459,11 @@ TEST_CASE(reopeningADatabaseLeavesStoredOptionSetsUntouched)
             return;
         ProfilePresets::Store store {database};
         std::string error;
-        const ProfilePresets::UserPreset preset {
-            "preset-uuid", "Opaque", "nes", "RetroArch", optionSet};
+        const ProfilePresets::UserPreset preset {"preset-uuid", "Opaque", "nes", "RetroArch",
+                                                 optionSet};
         EXPECT(store.createUserPreset(preset, error));
-        EXPECT(store.setAdHocConfiguration(
-            {"nes", "Opaque.nes", adHocOptionSet, preset.uuid}, error));
+        EXPECT(
+            store.setAdHocConfiguration({"nes", "Opaque.nes", adHocOptionSet, preset.uuid}, error));
         std::string checkpointError;
         EXPECT(database.checkpointTruncate(checkpointError));
     }
@@ -438,5 +481,188 @@ TEST_CASE(reopeningADatabaseLeavesStoredOptionSetsUntouched)
         ProfilePresets::AdHocConfiguration adHoc;
         EXPECT(store.getAdHocConfiguration("nes", "Opaque.nes", adHoc, found, error));
         EXPECT(found && adHoc.optionSetJson == adHocOptionSet);
+    }
+}
+
+TEST_CASE(storeValidatesInputsAndSurfacesErrors)
+{
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-preset-store"};
+    const fs::path directory {tempDirectory.path()};
+    ProfileDatabase database {(directory / "profile.db").string()};
+    EXPECT(database.isResolved());
+    if (!database.isResolved())
+        return;
+    ProfilePresets::Store store {database};
+    std::string error;
+
+    // Preset validation.
+    EXPECT(!store.createUserPreset({"", "Name", "nes", "RetroArch", "{}"}, error));
+    EXPECT(error.find("uuid") != std::string::npos);
+    EXPECT(!store.createUserPreset({"id", "", "nes", "RetroArch", "{}"}, error));
+    EXPECT(error.find("uuid") != std::string::npos || error.find("name") != std::string::npos);
+    EXPECT(!store.createUserPreset({"id", "Name", "", "RetroArch", "{}"}, error));
+    EXPECT(!store.createUserPreset({"id", "Name", "nes", "", "{}"}, error));
+    EXPECT(!store.updateUserPreset({"missing", "Name", "nes", "RetroArch", "{}"}, error));
+    EXPECT(error.find("does not exist") != std::string::npos);
+    EXPECT(!store.deleteUserPreset("", error));
+    EXPECT(error.find("uuid") != std::string::npos);
+    EXPECT(!store.deleteUserPreset("missing", error));
+    EXPECT(error.find("does not exist") != std::string::npos);
+
+    // A preset's system cannot be changed by update.
+    EXPECT(store.createUserPreset({"id", "Name", "nes", "RetroArch", "{}"}, error));
+    EXPECT(!store.updateUserPreset({"id", "Name", "snes", "RetroArch", "{}"}, error));
+    EXPECT(error.find("cannot change the system") != std::string::npos);
+    std::vector<ProfilePresets::UserPreset> listed;
+    EXPECT(!store.listUserPresets("", listed, error));
+    EXPECT(error.find("system") != std::string::npos);
+
+    // Default and ad-hoc validation.
+    EXPECT(!store.setUserGameDefault(
+        "", "Game.nes",
+        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::preset, "id"},
+        error));
+    EXPECT(!store.setUserGameDefault(
+        "nes", "",
+        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::preset, "id"},
+        error));
+    EXPECT(!store.setUserGameDefault(
+        "nes", "Game.nes",
+        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::preset, ""}, error));
+    EXPECT(error.find("preset uuid") != std::string::npos);
+    EXPECT(!store.setUserGameDefault(
+        "nes", "Game.nes",
+        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::adHoc, ""}, error));
+    EXPECT(error.find("no ad-hoc configuration") != std::string::npos);
+    EXPECT(!store.setUserSystemDefault("", "id", error));
+    EXPECT(!store.setUserSystemDefault("nes", "", error));
+    std::string systemDefault;
+    bool foundSystemDefault {false};
+    EXPECT(!store.getUserSystemDefault("", systemDefault, foundSystemDefault, error));
+    EXPECT(!store.clearUserSystemDefault("", error));
+    EXPECT(!store.setAdHocConfiguration({"", "Game.nes", "{}", "id"}, error));
+    EXPECT(!store.setAdHocConfiguration({"nes", "", "{}", "id"}, error));
+    EXPECT(!store.setAdHocConfiguration({"nes", "Game.nes", "{}", ""}, error));
+    EXPECT(error.find("source preset uuid") != std::string::npos);
+    ProfilePresets::AdHocConfiguration adHoc;
+    bool found {false};
+    EXPECT(!store.getAdHocConfiguration("", "Game.nes", adHoc, found, error));
+    EXPECT(error.find("system and a game key") != std::string::npos);
+}
+
+TEST_CASE(storeRejectsReadOnlyV1DatabaseWithoutLaunchPresetTables)
+{
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-preset-store"};
+    const fs::path directory {tempDirectory.path()};
+    const fs::path path {directory / "profile.db"};
+    {
+        ProfileDatabase database {path.string()};
+        EXPECT(database.isResolved());
+        if (!database.isResolved())
+            return;
+        std::string error;
+        EXPECT(database.checkpointTruncate(error));
+    }
+    {
+        RawDatabase raw;
+        EXPECT(sqlite3_open_v2(path.string().c_str(), &raw.db, SQLITE_OPEN_READWRITE, nullptr) ==
+               SQLITE_OK);
+        if (raw.db == nullptr)
+            return;
+        EXPECT(sqlite3_exec(raw.db, "DROP INDEX idx_user_presets_system;", nullptr, nullptr,
+                            nullptr) == SQLITE_OK);
+        EXPECT(sqlite3_exec(raw.db, "DROP TABLE user_game_defaults;", nullptr, nullptr, nullptr) ==
+               SQLITE_OK);
+        EXPECT(sqlite3_exec(raw.db, "DROP TABLE user_system_defaults;", nullptr, nullptr,
+                            nullptr) == SQLITE_OK);
+        EXPECT(sqlite3_exec(raw.db, "DROP TABLE ad_hoc_configs;", nullptr, nullptr, nullptr) ==
+               SQLITE_OK);
+        EXPECT(sqlite3_exec(raw.db, "DROP TABLE user_presets;", nullptr, nullptr, nullptr) ==
+               SQLITE_OK);
+        EXPECT(sqlite3_exec(raw.db, "PRAGMA user_version = 1; PRAGMA wal_checkpoint(TRUNCATE);",
+                            nullptr, nullptr, nullptr) == SQLITE_OK);
+    }
+    const std::string beforeBytes {readBytes(path)};
+    {
+        ProfileDatabase readOnly {path.string(), ProfileDatabase::OpenMode::readOnly};
+        EXPECT(readOnly.isResolved());
+        EXPECT(readOnly.schemaVersion() == 1);
+        if (!readOnly.isResolved())
+            return;
+        ProfilePresets::Store store {readOnly};
+        std::string error;
+        EXPECT(!store.createUserPreset({"id", "Name", "nes", "RetroArch", "{}"}, error));
+        EXPECT(error.find("read-only") != std::string::npos);
+        EXPECT(error.find("schema version 1") != std::string::npos);
+        ProfilePresets::UserPreset preset;
+        bool found {false};
+        EXPECT(!store.getUserPreset("id", preset, found, error));
+        std::vector<ProfilePresets::UserPreset> presets;
+        EXPECT(!store.listUserPresets("nes", presets, error));
+        EXPECT(!store.setUserSystemDefault("nes", "id", error));
+        EXPECT(!store.setAdHocConfiguration({"nes", "Game.nes", "{}", "id"}, error));
+    }
+    EXPECT(readBytes(path) == beforeBytes);
+
+    RawDatabase verify;
+    EXPECT(sqlite3_open_v2(path.string().c_str(), &verify.db, SQLITE_OPEN_READONLY, nullptr) ==
+           SQLITE_OK);
+    if (verify.db != nullptr) {
+        EXPECT(rawInteger(verify.db, "PRAGMA user_version") == 1);
+        EXPECT(rawInteger(verify.db,
+                          "SELECT count(*) FROM sqlite_master WHERE name = 'user_presets'") == 0);
+        EXPECT(rawInteger(verify.db,
+                          "SELECT count(*) FROM sqlite_master WHERE name = 'user_game_defaults'") ==
+               0);
+    }
+}
+
+TEST_CASE(storeOperationsAreVisibleThroughIndependentSqliteHandle)
+{
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-preset-store"};
+    const fs::path directory {tempDirectory.path()};
+    const fs::path path {directory / "profile.db"};
+    {
+        ProfileDatabase database {path.string()};
+        EXPECT(database.isResolved());
+        if (!database.isResolved())
+            return;
+        ProfilePresets::Store store {database};
+        std::string error;
+        EXPECT(store.createUserPreset(
+            {"user-1", "Player One", "nes", "RetroArch", "{\"verbatim\":true}"}, error));
+        EXPECT(store.setUserGameDefault(
+            "nes", "Game.nes",
+            ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::preset, "user-1"},
+            error));
+        EXPECT(store.setUserSystemDefault("nes", "user-1", error));
+        EXPECT(store.setAdHocConfiguration({"nes", "AdHoc.nes", "{\"ad\":true}", "user-1"}, error));
+
+        RawDatabase raw;
+        EXPECT(sqlite3_open_v2(path.string().c_str(), &raw.db, SQLITE_OPEN_READWRITE, nullptr) ==
+               SQLITE_OK);
+        if (raw.db == nullptr)
+            return;
+        EXPECT(rawInteger(raw.db, "SELECT count(*) FROM user_presets") == 1);
+        EXPECT(rawText(raw.db, "SELECT name FROM user_presets WHERE uuid = 'user-1'") ==
+               "Player One");
+        EXPECT(rawText(raw.db, "SELECT option_set_json FROM user_presets WHERE uuid = 'user-1'") ==
+               "{\"verbatim\":true}");
+        EXPECT(rawText(raw.db, "SELECT preset_uuid FROM user_game_defaults "
+                               "WHERE system = 'nes' AND game_key = 'Game.nes'") == "user-1");
+        EXPECT(rawText(raw.db, "SELECT preset_uuid FROM user_system_defaults "
+                               "WHERE system = 'nes'") == "user-1");
+        EXPECT(rawText(raw.db, "SELECT source_preset_uuid FROM ad_hoc_configs "
+                               "WHERE system = 'nes' AND game_key = 'AdHoc.nes'") == "user-1");
+
+        EXPECT(store.deleteUserPreset("user-1", error));
+        EXPECT(rawInteger(raw.db, "SELECT count(*) FROM user_presets") == 0);
+        EXPECT(rawInteger(raw.db,
+                          "SELECT count(*) FROM user_game_defaults WHERE preset_uuid = 'user-1'") ==
+               0);
+        EXPECT(rawInteger(raw.db, "SELECT count(*) FROM user_system_defaults WHERE preset_uuid = "
+                                  "'user-1'") == 0);
+        EXPECT(rawInteger(raw.db, "SELECT count(*) FROM ad_hoc_configs WHERE source_preset_uuid "
+                                  "= 'user-1'") == 0);
     }
 }

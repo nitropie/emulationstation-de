@@ -16,16 +16,16 @@
 #include "UiTestCapture.h"
 #include "UiTestScript.h"
 #include "Window.h"
-#include "guis/GuiPasscodePrompt.h"
+#include "guis/GuiAvatarPicker.h"
 #include "guis/GuiLaunchPresets.h"
 #include "guis/GuiOnboarding.h"
 #include "guis/GuiOptionEditor.h"
+#include "guis/GuiPasscodePrompt.h"
 #include "guis/GuiProfile.h"
+#include "guis/GuiProfileChooser.h"
 #include "guis/GuiProfileSecurity.h"
 #include "guis/GuiSettingScopeDialog.h"
-#include "guis/GuiProfileChooser.h"
 #include "guis/GuiWelcome.h"
-#include "guis/GuiAvatarPicker.h"
 #include "profiles/PasscodeHash.h"
 #include "renderers/Renderer.h"
 #include "utils/PlatformUtil.h"
@@ -119,8 +119,7 @@ namespace
             sSceneText.clear();
             GuiComponent* top {Window::getInstance()->peekGui()};
             collectText(top, true, {0.0f, 0.0f}, sSceneText, 0);
-            collectText(Window::getInstance()->getInfoPopup(), true, {0.0f, 0.0f}, sSceneText,
-                        0);
+            collectText(Window::getInstance()->getInfoPopup(), true, {0.0f, 0.0f}, sSceneText, 0);
             // The chooser draws its focus graphically, so expose the selection state as text for
             // the scenario assertions. Only the UI test driver reads it.
             if (auto* chooser = dynamic_cast<GuiProfileChooser*>(top))
@@ -210,8 +209,8 @@ namespace
         // later capture with the same name in one run overwrites the earlier file.
         const char* captureDir {getenv("ES_DE_UI_TEST_CAPTURE_DIR")};
         if (captureDir != nullptr && *captureDir != '\0') {
-            const std::filesystem::path target {
-                std::filesystem::path {captureDir} / (UiTestCapture::sanitizeName(name) + ".png")};
+            const std::filesystem::path target {std::filesystem::path {captureDir} /
+                                                (UiTestCapture::sanitizeName(name) + ".png")};
             const bool existed {std::filesystem::exists(target)};
             std::string error;
             if (!UiTestCapture::writePng(target.string(), pixels.data(), width, height, error)) {
@@ -432,9 +431,8 @@ namespace
                 std::vector<unsigned char> key;
                 std::string error;
                 const bool parsed {PasscodeHash::parseStored(stored, salt, key, error)};
-                sPasscodeResult = (parsed && PasscodeHash::verify(stored, expected)) ?
-                                      "saved" :
-                                      "saved-invalid";
+                sPasscodeResult =
+                    (parsed && PasscodeHash::verify(stored, expected)) ? "saved" : "saved-invalid";
             },
             [] { sPasscodeResult = "cancelled"; }, mode != "set-nocancel"));
     }
@@ -632,30 +630,10 @@ void UiTest::frame()
                 ++sIndex;
                 break;
             }
-            case Verb::openOptionEditor: {
-                ViewController* controller {ViewController::getInstance()};
-                FileData* game {nullptr};
-                if (controller->getState().viewing == ViewController::ViewMode::GAMELIST) {
-                    const std::shared_ptr<GamelistView> view {
-                        controller->getGamelistView(controller->getState().getSystem())};
-                    game = view ? view->getCursor() : nullptr;
-                }
-                if (game == nullptr || game->getType() != GAME) {
-                    fail(step, "there is no active game for the option editor");
-                    return;
-                }
-                std::string error;
-                const bool opened {OptionEditor::open(game, step.text, error)};
-                std::printf("[ui-test] open-option-editor preset=%s opened=%s%s\n",
-                            step.text.c_str(), opened ? "true" : "false",
-                            error.empty() ? "" : (" error=" + error).c_str());
-                ++sIndex;
-                break;
-            }
             case Verb::passcodeVerify:
             case Verb::passcodeVerifyNoCancel: {
                 const std::string mode {step.verb == Verb::passcodeVerify ? "verify" :
-                                                                           "verify-nocancel"};
+                                                                            "verify-nocancel"};
                 std::printf("[ui-test] passcode-%s\n", mode.c_str());
                 openPasscodePrompt(mode, "");
                 ++sIndex;

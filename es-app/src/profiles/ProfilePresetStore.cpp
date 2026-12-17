@@ -291,7 +291,7 @@ namespace ProfilePresets
             return false;
         if (!validateGameKey(system, gameKey, error))
             return false;
-        const bool adHoc {value.kind == UserGameDefaultKind::AdHoc};
+        const bool adHoc {value.kind == UserGameDefaultKind::adHoc};
         if (!adHoc && value.presetUuid.empty()) {
             error = "a preset game default needs a preset uuid";
             return false;
@@ -365,7 +365,7 @@ namespace ProfilePresets
         const int status {statement.step(error)};
         if (status == SQLITE_ROW) {
             const bool adHoc {statement.columnInt(1) != 0};
-            value.kind = adHoc ? UserGameDefaultKind::AdHoc : UserGameDefaultKind::Preset;
+            value.kind = adHoc ? UserGameDefaultKind::adHoc : UserGameDefaultKind::preset;
             value.presetUuid = adHoc ? std::string() : statement.columnText(0);
             found = true;
             return true;

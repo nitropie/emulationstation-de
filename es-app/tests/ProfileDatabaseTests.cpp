@@ -3,16 +3,18 @@
 //  ES-DE Frontend
 //  ProfileDatabaseTests.cpp
 //
-//  Test cases for the profile's SQLite database and its scoped revision store: the v1 schema and
-//  connection settings, the refusal of too-new, corrupt and incomplete files without touching
-//  them, atomic commits, scoped append-only rollback, retention, the WAL checkpoint and the
-//  SHA-256 helper.
+//  Test cases for the profile's SQLite database and its scoped revision store: the current
+//  schema (v1 tables plus the v2 launch-preset tables) and connection settings, the refusal of
+//  too-new, corrupt and incomplete files without touching them, atomic commits, scoped
+//  append-only rollback, retention, the WAL checkpoint and the SHA-256 helper.
 //
 
 #include "TestHarness.h"
 
 #include "profiles/ProfileDatabase.h"
 #include "profiles/RevisionStore.h"
+
+#include "ProfileDatabaseTestSupport.h"
 
 #include <sqlite3.h>
 
@@ -28,17 +30,6 @@
 namespace
 {
     namespace fs = std::filesystem;
-
-    int sDirectoryCounter {0};
-
-    fs::path makeTempDirectory()
-    {
-        const fs::path path {fs::temp_directory_path() /
-                             ("es-de-profile-db-" + std::to_string(++sDirectoryCounter))};
-        fs::remove_all(path);
-        fs::create_directories(path);
-        return path;
-    }
 
     std::string readFileBytes(const fs::path& path)
     {
@@ -119,11 +110,11 @@ namespace
             return values;
         while (sqlite3_step(statement) == SQLITE_ROW) {
             const unsigned char* column {sqlite3_column_text(statement, 0)};
-            values.emplace_back(column == nullptr
-                                    ? std::string {}
-                                    : std::string {reinterpret_cast<const char*>(column),
-                                                   static_cast<std::size_t>(
-                                                       sqlite3_column_bytes(statement, 0))});
+            values.emplace_back(
+                column == nullptr ?
+                    std::string {} :
+                    std::string {reinterpret_cast<const char*>(column),
+                                 static_cast<std::size_t>(sqlite3_column_bytes(statement, 0))});
         }
         sqlite3_finalize(statement);
         return values;
@@ -132,9 +123,8 @@ namespace
     std::string schemaSnapshot(sqlite3* db)
     {
         const std::vector<std::string> objects {textColumn(
-            db,
-            "SELECT type || ':' || name || ':' || COALESCE(sql, '') FROM sqlite_master "
-            "WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name")};
+            db, "SELECT type || ':' || name || ':' || COALESCE(sql, '') FROM sqlite_master "
+                "WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name")};
         std::string snapshot;
         for (const std::string& object : objects) {
             snapshot += object;
@@ -212,10 +202,7 @@ namespace
         return false;
     }
 
-    bool materializeNothing(sqlite3*, const std::string&, std::string&)
-    {
-        return true;
-    }
+    bool materializeNothing(sqlite3*, const std::string&, std::string&) { return true; }
 
     std::vector<sqlite3_int64> revisionIds(const std::vector<RevisionRecord>& revisions)
     {
@@ -235,25 +222,26 @@ TEST_CASE(sha256MatchesNistVectors)
            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
     EXPECT(ProfileRevision::sha256Hex("abc") ==
            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-    EXPECT(ProfileRevision::sha256Hex(
-               "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") ==
+    EXPECT(ProfileRevision::sha256Hex("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") ==
            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
     EXPECT(ProfileRevision::sha256Hex(std::string(1000000, 'a')) ==
            "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
 }
 
-TEST_CASE(schemaV1CreatesEveryObjectAndAppliesTheConnectionSettings)
+TEST_CASE(currentSchemaCreatesEveryObjectAndAppliesTheConnectionSettings)
 {
-    const fs::path directory {makeTempDirectory()};
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-profile-db"};
+    const fs::path directory {tempDirectory.path()};
     const fs::path path {directory / "profile.db"};
 
-    const std::vector<std::string> expectedTables {
-        "ad_hoc_configs",       "custom_collection_items", "custom_collections",
-        "game_launch_configs",  "game_launch_files",       "game_prefs",
-        "override_blobs",       "play_status",             "profile_meta",
-        "revisions",            "scope_heads",             "system_prefs",
-        "ui_settings",          "user_game_defaults",      "user_presets",
-        "user_system_defaults"};
+    const std::vector<std::string> expectedTables {"ad_hoc_configs",     "custom_collection_items",
+                                                   "custom_collections", "game_launch_configs",
+                                                   "game_launch_files",  "game_prefs",
+                                                   "override_blobs",     "play_status",
+                                                   "profile_meta",       "revisions",
+                                                   "scope_heads",        "system_prefs",
+                                                   "ui_settings",        "user_game_defaults",
+                                                   "user_presets",       "user_system_defaults"};
 
     {
         ProfileDatabase database {path.string()};
@@ -283,24 +271,27 @@ TEST_CASE(schemaV1CreatesEveryObjectAndAppliesTheConnectionSettings)
         EXPECT(textColumn(db, "SELECT name FROM pragma_table_info('revisions') ORDER BY cid") ==
                (std::vector<std::string> {"rev_id", "scope_type", "scope_key", "parent_rev_id",
                                           "restored_from", "created_at", "source", "label",
-                                          "pinned", "summary", "payload_json",
-                                          "payload_sha256"}));
+                                          "pinned", "summary", "payload_json", "payload_sha256"}));
         EXPECT(textColumn(db, "SELECT name FROM pragma_table_info('user_presets') ORDER BY cid") ==
                (std::vector<std::string> {"uuid", "name", "system", "launcher_label",
                                           "option_set_json"}));
-        EXPECT(textColumn(db, "SELECT name FROM pragma_table_info('user_game_defaults') ORDER BY cid") ==
+        EXPECT(textColumn(
+                   db, "SELECT name FROM pragma_table_info('user_game_defaults') ORDER BY cid") ==
                (std::vector<std::string> {"system", "game_key", "preset_uuid", "ad_hoc"}));
-        EXPECT(textColumn(db, "SELECT name FROM pragma_table_info('user_system_defaults') ORDER BY cid") ==
+        EXPECT(textColumn(
+                   db, "SELECT name FROM pragma_table_info('user_system_defaults') ORDER BY cid") ==
                (std::vector<std::string> {"system", "preset_uuid"}));
-        EXPECT(textColumn(db, "SELECT name FROM pragma_table_info('ad_hoc_configs') ORDER BY cid") ==
-               (std::vector<std::string> {"system", "game_key", "option_set_json",
-                                          "source_preset_uuid"}));
+        EXPECT(
+            textColumn(db, "SELECT name FROM pragma_table_info('ad_hoc_configs') ORDER BY cid") ==
+            (std::vector<std::string> {"system", "game_key", "option_set_json",
+                                       "source_preset_uuid"}));
         // Preset UUID columns may name device presets as well as user presets, so the v2 tables
         // deliberately carry no foreign keys into user_presets.
         EXPECT(integer(db, "SELECT count(*) FROM pragma_foreign_key_list('user_game_defaults')") ==
                0);
-        EXPECT(integer(db, "SELECT count(*) FROM pragma_foreign_key_list('user_system_defaults')") ==
-               0);
+        EXPECT(
+            integer(db, "SELECT count(*) FROM pragma_foreign_key_list('user_system_defaults')") ==
+            0);
         EXPECT(integer(db, "SELECT count(*) FROM pragma_foreign_key_list('ad_hoc_configs')") == 0);
     }
 
@@ -321,7 +312,8 @@ TEST_CASE(schemaV1CreatesEveryObjectAndAppliesTheConnectionSettings)
 
 TEST_CASE(freshCreateEqualsStepwiseMigrationAndKeepsV1Data)
 {
-    const fs::path directory {makeTempDirectory()};
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-profile-db"};
+    const fs::path directory {tempDirectory.path()};
     const fs::path freshPath {directory / "fresh.db"};
     const fs::path stepwisePath {directory / "stepwise.db"};
 
@@ -378,8 +370,7 @@ TEST_CASE(freshCreateEqualsStepwiseMigrationAndKeepsV1Data)
         EXPECT(readOnly.isResolved());
         EXPECT(readOnly.schemaVersion() == 1);
         if (readOnly.isResolved())
-            EXPECT(text(readOnly.handle(), "SELECT display_name FROM profile_meta") ==
-                   "Migrated");
+            EXPECT(text(readOnly.handle(), "SELECT display_name FROM profile_meta") == "Migrated");
     }
     EXPECT(readFileBytes(v1ReadOnlyPath) == v1ReadOnlyBytes);
 
@@ -404,7 +395,8 @@ TEST_CASE(freshCreateEqualsStepwiseMigrationAndKeepsV1Data)
 
 TEST_CASE(tooNewCorruptAndIncompleteFilesAreRefusedWithoutTouchingThem)
 {
-    const fs::path directory {makeTempDirectory()};
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-profile-db"};
+    const fs::path directory {tempDirectory.path()};
 
     // A complete current-schema file that a newer frontend has stamped with a higher schema
     // version. Its tables are intact, so only the version guard can refuse it.
@@ -481,7 +473,8 @@ TEST_CASE(tooNewCorruptAndIncompleteFilesAreRefusedWithoutTouchingThem)
 
 TEST_CASE(readOnlyRefusesMissingUninitializedAndNewerFiles)
 {
-    const fs::path directory {makeTempDirectory()};
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-profile-db"};
+    const fs::path directory {tempDirectory.path()};
 
     // A missing file is not created.
     const fs::path missing {directory / "missing.db"};
@@ -569,12 +562,13 @@ TEST_CASE(readOnlyRefusesMissingUninitializedAndNewerFiles)
 
 TEST_CASE(readOnlyReadsACleanlyStoppedWalDatabaseWithoutSideFiles)
 {
-    const fs::path directory {makeTempDirectory()};
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-profile-db"};
+    const fs::path directory {tempDirectory.path()};
     const fs::path path {directory / "profile.db"};
     const fs::path wal {path.string() + "-wal"};
     const fs::path shm {path.string() + "-shm"};
 
-    // A v1 database with one committed revision and its materialized row.
+    // A current-schema database with one committed revision and its materialized row.
     {
         ProfileDatabase database {path.string()};
         EXPECT(database.isResolved());
@@ -638,7 +632,8 @@ TEST_CASE(readOnlyReadsACleanlyStoppedWalDatabaseWithoutSideFiles)
 
 TEST_CASE(commitIsAtomicCoalescesIdenticalPayloadsAndRollsBackFailures)
 {
-    const fs::path directory {makeTempDirectory()};
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-profile-db"};
+    const fs::path directory {tempDirectory.path()};
     const fs::path path {directory / "profile.db"};
 
     ProfileDatabase database {path.string()};
@@ -715,7 +710,8 @@ TEST_CASE(commitIsAtomicCoalescesIdenticalPayloadsAndRollsBackFailures)
 
 TEST_CASE(rollbackAppendsAndNeverTouchesAnotherScope)
 {
-    const fs::path directory {makeTempDirectory()};
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-profile-db"};
+    const fs::path directory {tempDirectory.path()};
     const fs::path path {directory / "profile.db"};
 
     ProfileDatabase database {path.string()};
@@ -773,9 +769,8 @@ TEST_CASE(rollbackAppendsAndNeverTouchesAnotherScope)
                            "WHERE system = 'snes' AND record_path = 'Super Mario World.sfc'") == 3);
 
     // Rolling the UI settings back appends a revision and restores the first payload.
-    const CommitResult rolledBack {store.rollbackScope(RevisionScopeType::uiSettings, uiKey, 1,
-                                                       "restore the first theme",
-                                                       materializeUiTheme)};
+    const CommitResult rolledBack {store.rollbackScope(
+        RevisionScopeType::uiSettings, uiKey, 1, "restore the first theme", materializeUiTheme)};
     EXPECT(rolledBack.status == CommitStatus::committed);
     EXPECT(rolledBack.revId == 4);
     EXPECT(integer(raw.db, "SELECT count(*) FROM revisions") == 4);
@@ -802,9 +797,8 @@ TEST_CASE(rollbackAppendsAndNeverTouchesAnotherScope)
     EXPECT(integer(raw.db, "SELECT count(*) FROM revisions WHERE rev_id = 1") == 1);
 
     // Rolling the rollback back returns to the later payload without losing the first one.
-    const CommitResult forward {store.rollbackScope(RevisionScopeType::uiSettings, uiKey, 3,
-                                                    "restore the second theme",
-                                                    materializeUiTheme)};
+    const CommitResult forward {store.rollbackScope(
+        RevisionScopeType::uiSettings, uiKey, 3, "restore the second theme", materializeUiTheme)};
     EXPECT(forward.status == CommitStatus::committed);
     EXPECT(forward.revId == 5);
     EXPECT(text(raw.db, "SELECT value_text FROM ui_settings WHERE key = 'theme'") == "light");
@@ -830,7 +824,8 @@ TEST_CASE(rollbackAppendsAndNeverTouchesAnotherScope)
 
 TEST_CASE(retentionKeepsPinnedRevisionsAndTheActiveHead)
 {
-    const fs::path directory {makeTempDirectory()};
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-profile-db"};
+    const fs::path directory {tempDirectory.path()};
     const fs::path path {directory / "profile.db"};
 
     ProfileDatabase database {path.string()};
@@ -857,16 +852,16 @@ TEST_CASE(retentionKeepsPinnedRevisionsAndTheActiveHead)
             EXPECT(store.setLabelAndPin(RevisionScopeType::uiSettings, key, 1, "baseline", true,
                                         error));
             EXPECT(error.empty());
-            EXPECT(store.setLabelAndPin(RevisionScopeType::uiSettings, key, 5, "preset", true,
-                                        error));
+            EXPECT(
+                store.setLabelAndPin(RevisionScopeType::uiSettings, key, 5, "preset", true, error));
             EXPECT(error.empty());
         }
     }
 
     const std::vector<sqlite3_int64> expectedIds {
-        1,  5,  11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
-        28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46,
-        47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60};
+        1,  5,  11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
+        27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44,
+        45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60};
     EXPECT(revisionIds(store.listRevisions(RevisionScopeType::uiSettings, key)) == expectedIds);
     EXPECT(store.listRevisions(RevisionScopeType::uiSettings, key).size() == 52);
 
@@ -920,7 +915,8 @@ TEST_CASE(retentionKeepsPinnedRevisionsAndTheActiveHead)
 
 TEST_CASE(checkpointTruncateLeavesTheCommittedDataReadable)
 {
-    const fs::path directory {makeTempDirectory()};
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-profile-db"};
+    const fs::path directory {tempDirectory.path()};
     const fs::path path {directory / "profile.db"};
     const fs::path wal {path.string() + "-wal"};
 
@@ -966,5 +962,5 @@ TEST_CASE(createdAtIsConvertedToTheSchemaTimestamp)
     EXPECT(!RevisionStore::formatCreatedAt("20261128T1555000").has_value());
 }
 
-// The v1 schema and the revision chains are unit-tested here; the per-profile stores that use
-// them are covered by their own unit test suites.
+// The current schema and the revision chains are unit-tested here; the per-profile stores that
+// use them are covered by their own unit test suites.

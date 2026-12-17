@@ -10,7 +10,7 @@ key return up
 wait-frames 5
 key return down
 key return up
-wait-text "LAUNCH PRESETS" 300
+wait-text "launch-presets screen=presets" 300
 key return down
 key return up
 wait-text "PRESET ACTIONS: fceumm" 300

@@ -21,7 +21,7 @@
 namespace SystemCommands
 {
     std::vector<LaunchCommand> parseLaunchCommands(const pugi::xml_node& system,
-                                                    const std::string& systemName);
+                                                   const std::string& systemName);
 } // namespace SystemCommands
 
 #endif // ES_APP_SYSTEM_COMMAND_PARSER_H

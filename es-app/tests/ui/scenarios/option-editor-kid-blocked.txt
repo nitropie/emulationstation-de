@@ -5,8 +5,22 @@ key return up
 wait-view gamelist 300
 wait-frames 30
 
-open-option-editor "fceumm"
-wait-text "NOT AVAILABLE IN KID OR KIOSK MODE" 300
+key return down
+key return up
+wait-frames 5
+key return down
+key return up
+wait-text "launch-presets screen=presets" 300
+assert-text "launch-presets screen=presets system=nes launchOnly=1"
+key return down
+key return up
+wait-text "PRESET ACTIONS: fceumm" 300
+assert-text "launch-presets screen=actions system=nes launchOnly=1 selected=aaaaaaaa-1111-4111-8111-111111111111"
+assert-absent "action[name=configure"
+assert-absent "CONFIGURE"
+key backspace down
+key backspace up
+wait-text "launch-presets screen=presets" 300
 assert-absent "LAUNCH OPTIONS"
 assert-absent "fceumm.game_genie["
 wait-frames 10

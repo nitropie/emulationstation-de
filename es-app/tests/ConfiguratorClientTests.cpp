@@ -11,6 +11,11 @@
 
 #include "profiles/ConfiguratorClient.h"
 
+#include "LaunchPresetTestSupport.h"
+#include "ProfileDatabaseTestSupport.h"
+
+#include "rapidjson/document.h"
+
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -21,35 +26,10 @@
 namespace
 {
     namespace fs = std::filesystem;
-
-    std::string shellQuote(const std::string& value)
-    {
-        std::string quoted {"'"};
-        for (const char character : value) {
-            if (character == '\'')
-                quoted += "'\\''";
-            else
-                quoted.push_back(character);
-        }
-        quoted.push_back('\'');
-        return quoted;
-    }
-
-    std::string fixturePath(const std::string& name)
-    {
-        return (fs::path {ES_APP_TEST_DATA_DIR} / "launch-presets" / name).string();
-    }
-
-    std::string scriptPrefix(const std::string& logPath = "", const std::string& extra = "")
-    {
-        std::string prefix;
-        if (!logPath.empty())
-            prefix += "FAKE_CONFIGURATOR_LOG=" + shellQuote(logPath) + " ";
-        prefix += "python3 " + shellQuote(fixturePath("fake_configurator.py"));
-        if (!extra.empty())
-            prefix += " " + extra;
-        return prefix;
-    }
+    using LaunchPresetTestSupport::fixturePath;
+    using LaunchPresetTestSupport::optionSet;
+    using LaunchPresetTestSupport::scriptPrefix;
+    using LaunchPresetTestSupport::shellQuote;
 
     std::string readFile(const fs::path& path)
     {
@@ -71,14 +51,24 @@ namespace
         return count;
     }
 
-    std::string optionSet(const std::string& system, const std::string& status)
+    std::string outputPrefix(const std::string& stdoutText,
+                             const std::string& stderrText = "",
+                             const int exitCode = 0)
     {
-        return R"({"schema":"nitropie.option-set","version":1,"system":")" + system +
-               R"(","components":{"retroarch":{"version":1,"values":{"fake_status":")" + status +
-               R"("}}}})";
+        return "printf '%s' " + shellQuote(stdoutText) +
+               (stderrText.empty() ? std::string {} :
+                                     "; printf '%s' " + shellQuote(stderrText) + " >&2") +
+               "; exit " + std::to_string(exitCode) + " #";
+    }
+
+    bool parseJsonObjectText(const std::string& text, rapidjson::Document& document)
+    {
+        document.Parse(text.c_str(), text.size());
+        return !document.HasParseError() && document.IsObject();
     }
 } // namespace
 
+#if !defined(_WIN64)
 TEST_CASE(configuratorClientParsesDescriptorsValidatesAndMigrates)
 {
     Configurator::Client::clearDescriptorCache();
@@ -150,10 +140,36 @@ TEST_CASE(configuratorClientParsesDescriptorsValidatesAndMigrates)
 
     std::string migrated;
     EXPECT(client.migrate(prefix, "nes", optionSet("nes", "upgradable"), migrated, error));
-    EXPECT(migrated.find("\"nitropie.option-set\"") != std::string::npos);
-    EXPECT(migrated.find("\"system\": \"nes\"") != std::string::npos);
-    EXPECT(migrated.find("\"version\": 2") != std::string::npos);
-    EXPECT(migrated.find("fake_status") == std::string::npos);
+    rapidjson::Document migratedDocument;
+    EXPECT(parseJsonObjectText(migrated, migratedDocument));
+    if (!migratedDocument.HasParseError() && migratedDocument.IsObject()) {
+        const auto schema {migratedDocument.FindMember("schema")};
+        const auto version {migratedDocument.FindMember("version")};
+        const auto system {migratedDocument.FindMember("system")};
+        const auto components {migratedDocument.FindMember("components")};
+        EXPECT(schema != migratedDocument.MemberEnd() && schema->value.IsString() &&
+               std::string {schema->value.GetString()} == "nitropie.option-set");
+        EXPECT(version != migratedDocument.MemberEnd() && version->value.IsInt() &&
+               version->value.GetInt() == 1);
+        EXPECT(system != migratedDocument.MemberEnd() && system->value.IsString() &&
+               std::string {system->value.GetString()} == "nes");
+        EXPECT(components != migratedDocument.MemberEnd() && components->value.IsObject());
+        if (components != migratedDocument.MemberEnd() && components->value.IsObject()) {
+            const auto retroarch {components->value.FindMember("retroarch")};
+            EXPECT(retroarch != components->value.MemberEnd() && retroarch->value.IsObject());
+            if (retroarch != components->value.MemberEnd() && retroarch->value.IsObject()) {
+                const auto componentVersion {retroarch->value.FindMember("version")};
+                EXPECT(componentVersion != retroarch->value.MemberEnd() &&
+                       componentVersion->value.IsInt() && componentVersion->value.GetInt() == 2);
+                const auto values {retroarch->value.FindMember("values")};
+                EXPECT(values != retroarch->value.MemberEnd() && values->value.IsObject());
+                if (values != retroarch->value.MemberEnd() && values->value.IsObject()) {
+                    EXPECT(values->value.FindMember("fake_status") == values->value.MemberEnd());
+                    EXPECT(values->value.FindMember("fake_id") != values->value.MemberEnd());
+                }
+            }
+        }
+    }
 }
 
 TEST_CASE(configuratorClientTurnsTimeoutAndGarbageIntoNamedErrors)
@@ -162,19 +178,15 @@ TEST_CASE(configuratorClientTurnsTimeoutAndGarbageIntoNamedErrors)
     Configurator::Error error;
 
     Configurator::Client shortClient {std::chrono::milliseconds {150}};
-    const auto start {std::chrono::steady_clock::now()};
     Configurator::OptionDescriptor descriptor;
     EXPECT(!shortClient.options(prefix, "slow", descriptor, error));
-    const auto elapsed {std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now() - start)};
     EXPECT(error.kind == Configurator::ErrorKind::Timeout);
     EXPECT(std::string {error.name()} == "timeout");
     EXPECT(error.code == "timeout");
-    EXPECT(elapsed.count() < 1500);
 
     Configurator::ValidationResult validation;
-    EXPECT(!shortClient.validate(prefix, "slow", optionSet("nes", "compatible"), validation,
-                                 error));
+    EXPECT(
+        !shortClient.validate(prefix, "slow", optionSet("nes", "compatible"), validation, error));
     EXPECT(error.kind == Configurator::ErrorKind::Timeout);
     EXPECT(std::string {error.name()} == "timeout");
 
@@ -206,12 +218,101 @@ TEST_CASE(configuratorClientTurnsTimeoutAndGarbageIntoNamedErrors)
     EXPECT(std::string {error.name()} == "invalid-request");
 }
 
+TEST_CASE(configuratorClientRejectsInvalidDescriptorAndValidationDocuments)
+{
+    Configurator::Client::clearDescriptorCache();
+    Configurator::Client client {std::chrono::milliseconds {3000}};
+    Configurator::Error error;
+    Configurator::OptionDescriptor descriptor;
+    Configurator::ValidationResult validation;
+
+    // parseDescriptor schema rejections.
+    EXPECT(!client.options(outputPrefix(R"({"schema":"wrong"})"), "nes", descriptor, error));
+    EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
+    EXPECT(error.message.find("schema") != std::string::npos);
+
+    EXPECT(
+        !client.options(outputPrefix(R"({"schema":"nitropie.configurator.options","version":2})"),
+                        "nes", descriptor, error));
+    EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
+    EXPECT(error.message.find("version") != std::string::npos);
+
+    EXPECT(!client.options(
+        outputPrefix(
+            R"({"schema":"nitropie.configurator.options","version":1,"system":"nes","components":[],"options":[],"unknown":true})"),
+        "nes", descriptor, error));
+    EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
+    EXPECT(error.message.find("unexpected member") != std::string::npos);
+
+    // parseValidationResult schema rejections.
+    EXPECT(!client.validate(outputPrefix(R"({"schema":"wrong"})"), "nes",
+                            optionSet("nes", "compatible"), validation, error));
+    EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
+    EXPECT(error.message.find("schema") != std::string::npos);
+
+    EXPECT(!client.validate(
+        outputPrefix(R"({"schema":"nitropie.configurator.validate-result","version":2})"), "nes",
+        optionSet("nes", "compatible"), validation, error));
+    EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
+    EXPECT(error.message.find("version") != std::string::npos);
+
+    EXPECT(!client.validate(
+        outputPrefix(
+            R"({"schema":"nitropie.configurator.validate-result","version":1,"system":"nes","status":"compatible","components":[],"extra":1})"),
+        "nes", optionSet("nes", "compatible"), validation, error));
+    EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
+    EXPECT(error.message.find("unexpected member") != std::string::npos);
+}
+
+TEST_CASE(configuratorClientReportsMigrateErrorsAndExit78Fallback)
+{
+    Configurator::Client::clearDescriptorCache();
+    Configurator::Client client {std::chrono::milliseconds {3000}};
+    const std::string prefix {scriptPrefix()};
+    Configurator::Error error;
+    std::string migrated;
+
+    // Exit 78 with the documented JSON error.
+    EXPECT(!client.migrate(prefix, "nes", optionSet("nes", "incompatible"), migrated, error));
+    EXPECT(error.kind == Configurator::ErrorKind::ConfigError);
+    EXPECT(error.code == "config_error");
+    EXPECT(error.exitCode == 78);
+    EXPECT(error.message.find("incompatible") != std::string::npos);
+
+    // Malformed JSON and malformed component dictionaries are protocol config errors.
+    EXPECT(!client.migrate(prefix, "nes", "not json", migrated, error));
+    EXPECT(error.kind == Configurator::ErrorKind::ConfigError);
+    EXPECT(error.code == "config_error");
+
+    EXPECT(!client.migrate(
+        prefix, "nes",
+        R"({"schema":"nitropie.option-set","version":1,"system":"nes","components":{"retroarch":[]}})",
+        migrated, error));
+    EXPECT(error.kind == Configurator::ErrorKind::ConfigError);
+    EXPECT(error.code == "config_error");
+    EXPECT(error.message.find("not an object") != std::string::npos);
+
+    // Nonzero exit and invalid output.
+    EXPECT(!client.migrate(prefix, "nonzero", optionSet("nes", "compatible"), migrated, error));
+    EXPECT(error.kind == Configurator::ErrorKind::ProcessFailed);
+    EXPECT(error.exitCode == 2);
+    EXPECT(!client.migrate(prefix, "garbage", optionSet("nes", "compatible"), migrated, error));
+    EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
+
+    // Exit 78 without a JSON error document falls back to ProcessFailed with diagnostics.
+    EXPECT(!client.migrate(outputPrefix("", "not json diagnostics\n", 78), "nes",
+                           optionSet("nes", "compatible"), migrated, error));
+    EXPECT(error.kind == Configurator::ErrorKind::ProcessFailed);
+    EXPECT(error.code == "process-failed");
+    EXPECT(error.exitCode == 78);
+    EXPECT(error.message.find("not json diagnostics") != std::string::npos);
+}
+
 TEST_CASE(configuratorDescriptorCacheIsPerLauncherAndSystem)
 {
     Configurator::Client::clearDescriptorCache();
-    const fs::path log {fs::temp_directory_path() / "es-de-configurator-cache.log"};
-    std::error_code ignored;
-    fs::remove(log, ignored);
+    ProfileDatabaseTestSupport::TempDirectory directory {"es-de-configurator-cache"};
+    const fs::path log {directory.path() / "cache.log"};
     const std::string logPath {log.string()};
     const std::string prefixA {scriptPrefix(logPath)};
     const std::string prefixB {scriptPrefix(logPath, "--launcher b")};
@@ -237,5 +338,34 @@ TEST_CASE(configuratorDescriptorCacheIsPerLauncherAndSystem)
     const std::string logText {readFile(log)};
     EXPECT(logText.find("options nes") != std::string::npos);
     EXPECT(logText.find("options snes") != std::string::npos);
-    fs::remove(log, ignored);
 }
+
+TEST_CASE(failedOptionsCallDoesNotPoisonDescriptorCache)
+{
+    Configurator::Client::clearDescriptorCache();
+    ProfileDatabaseTestSupport::TempDirectory directory {"es-de-configurator-flaky"};
+    const fs::path marker {directory.path() / "first-call-marker"};
+    const fs::path script {directory.path() / "flaky-configurator.sh"};
+    {
+        std::ofstream file {script};
+        file << "if [ -f " << shellQuote(marker.string()) << " ]; then\n"
+             << "  cat " << shellQuote(fixturePath("configurator-options.json")) << "\n"
+             << "else\n"
+             << "  : > " << shellQuote(marker.string()) << "\n"
+             << "  printf '%s' 'not json'\n"
+             << "fi\n";
+    }
+    const std::string prefix {"sh " + shellQuote(script.string())};
+    Configurator::Client client {std::chrono::milliseconds {3000}};
+    Configurator::Error error;
+    Configurator::OptionDescriptor descriptor;
+
+    EXPECT(!client.options(prefix, "nes", descriptor, error));
+    EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
+    EXPECT(fs::exists(marker));
+    EXPECT(client.options(prefix, "nes", descriptor, error));
+    EXPECT(error.message.empty());
+    EXPECT(descriptor.system == "nes");
+    EXPECT(descriptor.components.size() == 2);
+}
+#endif

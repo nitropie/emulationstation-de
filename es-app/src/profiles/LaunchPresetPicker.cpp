@@ -85,7 +85,7 @@ namespace
             return false;
         }
         if (inputs.userGameDefaultFound &&
-            inputs.userGameDefault.kind == ProfilePresets::UserGameDefaultKind::AdHoc) {
+            inputs.userGameDefault.kind == ProfilePresets::UserGameDefaultKind::adHoc) {
             if (!store->getAdHocConfiguration(system, gameKey, inputs.activeAdHoc,
                                               inputs.activeAdHocFound, error)) {
                 error = "cannot read the ad-hoc configuration: " + error;
@@ -138,7 +138,7 @@ namespace
                 activeAdHocMatched = true;
             }
             else if (inputs.userGameDefaultFound &&
-                     inputs.userGameDefault.kind == ProfilePresets::UserGameDefaultKind::Preset &&
+                     inputs.userGameDefault.kind == ProfilePresets::UserGameDefaultKind::preset &&
                      inputs.userGameDefault.presetUuid == uuid) {
                 entry.userGameDefault = true;
             }
@@ -475,7 +475,7 @@ namespace LaunchPresets
             return false;
         return store.setUserGameDefault(
             mSystem, mGameKey,
-            ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::Preset,
+            ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::preset,
                                              preset.uuid},
             error);
     }

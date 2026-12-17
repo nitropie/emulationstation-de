@@ -6,7 +6,21 @@ key return up
 wait-view gamelist 300
 wait-frames 30
 
-open-option-editor "fceumm"
+# Open the picker from the launch splash, choose fceumm and open its option editor.
+key return down
+key return up
+wait-frames 5
+key return down
+key return up
+wait-text "launch-presets screen=presets" 300
+key return down
+key return up
+wait-text "PRESET ACTIONS: fceumm" 300
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
 wait-text "LAUNCH OPTIONS" 300
 wait-text "Threaded video" 300
 
@@ -19,13 +33,14 @@ key return up
 wait-text "retroarch.video_threaded[visible=1,available=1,value=false]" 120
 capture editor-edited
 
-# Cursor is on Threaded video: down -> Lock-on Game Genie, down -> LAUNCH, down -> SAVE AS PRESET.
+# Cursor is on Threaded video: down -> Lock-on Game Genie, down -> LAUNCH footer button,
+# right -> SAVE AS PRESET footer button.
 key down down
 key down up
 key down down
 key down up
-key down down
-key down up
+key right down
+key right up
 wait-frames 10
 key return down
 key return up

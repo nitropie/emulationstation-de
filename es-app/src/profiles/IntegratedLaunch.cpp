@@ -3,6 +3,8 @@
 //  ES-DE Frontend
 //  IntegratedLaunch.cpp
 //
+//  Per-launch option-set file, launcher command assembly, and ad-hoc persistence helpers.
+//
 
 #include "profiles/IntegratedLaunch.h"
 
@@ -138,7 +140,7 @@ namespace LaunchPresets
         std::string error;
         if (!store->getUserGameDefault(system, gameKey, gameDefault, foundDefault, error))
             return false;
-        if (!foundDefault || gameDefault.kind != ProfilePresets::UserGameDefaultKind::AdHoc)
+        if (!foundDefault || gameDefault.kind != ProfilePresets::UserGameDefaultKind::adHoc)
             return false;
         ProfilePresets::AdHocConfiguration adHoc;
         bool foundAdHoc {false};

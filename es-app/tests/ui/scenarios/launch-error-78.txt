@@ -8,6 +8,15 @@ wait-frames 30
 capture error-78-before
 key return down
 key return up
+wait-frames 5
+key return down
+key return up
+wait-text "launch-presets screen=presets" 300
+key return down
+key return up
+wait-text "PRESET ACTIONS: fceumm" 300
+key return down
+key return up
 wait-text "CONFIGURATION ERROR" 600
 assert-text "gamegenie.nes not installed"
 assert-absent "AD-HOC LAUNCH FAILED"
@@ -17,7 +26,32 @@ key return up
 wait-frames 30
 assert-absent "CONFIGURATION ERROR"
 
-open-option-editor "22222222-2222-4222-8222-222222222222"
+# Open the picker from the launch splash and choose Upgradable Choice (row 6, index 5).
+key return down
+key return up
+wait-frames 5
+key return down
+key return up
+wait-text "launch-presets screen=presets" 300
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "PRESET ACTIONS: Upgradable Choice" 300
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
 wait-text "LAUNCH OPTIONS" 300
 key down down
 key down up

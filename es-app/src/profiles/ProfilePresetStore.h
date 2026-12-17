@@ -28,12 +28,12 @@ namespace ProfilePresets
     };
 
     enum class UserGameDefaultKind {
-        Preset,
-        AdHoc
+        preset,
+        adHoc
     };
 
     struct UserGameDefault {
-        UserGameDefaultKind kind {UserGameDefaultKind::Preset};
+        UserGameDefaultKind kind {UserGameDefaultKind::preset};
         // Empty for an ad-hoc default; the ad-hoc configuration is stored in ad_hoc_configs.
         std::string presetUuid;
     };

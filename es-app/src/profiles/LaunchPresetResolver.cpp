@@ -3,6 +3,8 @@
 //  ES-DE Frontend
 //  LaunchPresetResolver.cpp
 //
+//  Effective launch-preset precedence resolution and configurator classification.
+//
 
 #include "profiles/LaunchPresetResolver.h"
 
@@ -82,7 +84,7 @@ namespace
         }
         if (!foundGameDefault)
             return true;
-        if (gameDefault.kind == ProfilePresets::UserGameDefaultKind::AdHoc) {
+        if (gameDefault.kind == ProfilePresets::UserGameDefaultKind::adHoc) {
             ProfilePresets::AdHocConfiguration adHoc;
             bool foundAdHoc {false};
             if (!store->getAdHocConfiguration(system, gameKey, adHoc, foundAdHoc, error)) {

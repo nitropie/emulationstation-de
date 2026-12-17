@@ -52,8 +52,8 @@ namespace ProfileSqlite
 
         bool bindText(const int index, const std::string& value, std::string& error)
         {
-            if (sqlite3_bind_text(mStatement, index, value.c_str(),
-                                  static_cast<int>(value.size()), SQLITE_TRANSIENT) != SQLITE_OK) {
+            if (sqlite3_bind_text(mStatement, index, value.c_str(), static_cast<int>(value.size()),
+                                  SQLITE_TRANSIENT) != SQLITE_OK) {
                 error = sqlite3_errmsg(mDb);
                 return false;
             }
@@ -120,10 +120,7 @@ namespace ProfileSqlite
                                 static_cast<std::size_t>(sqlite3_column_bytes(mStatement, column))};
         }
 
-        int columnInt(const int column) const
-        {
-            return sqlite3_column_int(mStatement, column);
-        }
+        int columnInt(const int column) const { return sqlite3_column_int(mStatement, column); }
 
         int changes() const { return mDb != nullptr ? sqlite3_changes(mDb) : 0; }
 
@@ -150,7 +147,10 @@ namespace ProfileSqlite
     class Transaction
     {
     public:
-        explicit Transaction(sqlite3* db) : mDb {db} {}
+        explicit Transaction(sqlite3* db)
+            : mDb {db}
+        {
+        }
         ~Transaction() { rollback(); }
         Transaction(const Transaction&) = delete;
         Transaction& operator=(const Transaction&) = delete;

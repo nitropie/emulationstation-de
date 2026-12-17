@@ -17,6 +17,9 @@
 #include "profiles/ProfileDatabase.h"
 #include "profiles/ProfilePresetStore.h"
 
+#include "LaunchPresetTestSupport.h"
+#include "ProfileDatabaseTestSupport.h"
+
 #include <chrono>
 #include <filesystem>
 #include <string>
@@ -25,63 +28,19 @@
 namespace
 {
     namespace fs = std::filesystem;
-
-    std::string shellQuote(const std::string& value)
-    {
-        std::string quoted {"'"};
-        for (const char character : value) {
-            if (character == '\'')
-                quoted += "'\\''";
-            else
-                quoted.push_back(character);
-        }
-        quoted.push_back('\'');
-        return quoted;
-    }
-
-    std::string fixturePath(const std::string& name)
-    {
-        return (fs::path {ES_APP_TEST_DATA_DIR} / "launch-presets" / name).string();
-    }
-
-    std::string scriptPrefix()
-    {
-        return "python3 " + shellQuote(fixturePath("fake_configurator.py"));
-    }
-
-    std::string optionSet(const std::string& system,
-                          const std::string& fakeId,
-                          const std::string& status)
-    {
-        return R"({"schema":"nitropie.option-set","version":1,"system":")" + system +
-               R"(","components":{"retroarch":{"version":1,"values":{"fake_id":")" + fakeId +
-               R"(","fake_status":")" + status + R"("}}}})";
-    }
-
-    fs::path makeTempDirectory()
-    {
-        static int counter {0};
-        const fs::path path {fs::temp_directory_path() /
-                             ("es-de-preset-picker-" + std::to_string(++counter))};
-        std::error_code ignored;
-        fs::remove_all(path, ignored);
-        fs::create_directories(path);
-        return path;
-    }
-
-    bool loadDevices(LaunchPresets::DevicePresetReader& reader, std::string& error)
-    {
-        return reader.loadFile(fixturePath("device-presets.json"), error) &&
-               reader.loadLaunchDefaultsFile(fixturePath("launch-defaults.json"), error);
-    }
+    using LaunchPresetTestSupport::fixturePath;
+    using LaunchPresetTestSupport::loadDevices;
+    using LaunchPresetTestSupport::optionSet;
+    using LaunchPresetTestSupport::scriptPrefix;
 
     std::vector<LaunchCommand> integratedCommands()
     {
         return {LaunchCommand {scriptPrefix(), "RetroArch", true, "nes"}};
     }
 
-    const LaunchPresets::PickerAction* findAction(const std::vector<LaunchPresets::PickerAction>& actions,
-                                                  const LaunchPresets::PickerActionKind kind)
+    const LaunchPresets::PickerAction* findAction(
+        const std::vector<LaunchPresets::PickerAction>& actions,
+        const LaunchPresets::PickerActionKind kind)
     {
         for (const LaunchPresets::PickerAction& action : actions) {
             if (action.kind == kind)
@@ -91,9 +50,11 @@ namespace
     }
 } // namespace
 
+#if !defined(_WIN64)
 TEST_CASE(pickerListsPresetsMarksEffectiveAndClassifies)
 {
-    const fs::path directory {makeTempDirectory()};
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-preset-picker"};
+    const fs::path directory {tempDirectory.path()};
     ProfileDatabase database {(directory / "profile.db").string()};
     EXPECT(database.isResolved());
     if (!database.isResolved())
@@ -103,14 +64,12 @@ TEST_CASE(pickerListsPresetsMarksEffectiveAndClassifies)
     EXPECT(store.createUserPreset(
         {"user-ok", "Player Choice", "nes", "RetroArch", optionSet("nes", "user-ok", "compatible")},
         error));
-    EXPECT(store.createUserPreset(
-        {"user-up", "Upgradable Choice", "nes", "RetroArch",
-         optionSet("nes", "user-up", "upgradable")},
-        error));
-    EXPECT(store.createUserPreset(
-        {"user-bad", "Broken Choice", "nes", "RetroArch",
-         optionSet("nes", "user-bad", "incompatible")},
-        error));
+    EXPECT(store.createUserPreset({"user-up", "Upgradable Choice", "nes", "RetroArch",
+                                   optionSet("nes", "user-up", "upgradable")},
+                                  error));
+    EXPECT(store.createUserPreset({"user-bad", "Broken Choice", "nes", "RetroArch",
+                                   optionSet("nes", "user-bad", "incompatible")},
+                                  error));
 
     LaunchPresets::DevicePresetReader devices;
     EXPECT(loadDevices(devices, error));
@@ -155,14 +114,13 @@ TEST_CASE(pickerListsPresetsMarksEffectiveAndClassifies)
     // User game default beats device game default.
     EXPECT(store.setUserGameDefault(
         "nes", "Device Game (USA).nes",
-        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::Preset, "user-ok"},
+        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::preset, "user-ok"},
         error));
     EXPECT(picker.load("nes", "Device Game (USA).nes", integratedCommands(), devices, &store,
                        client, error));
     const LaunchPresets::PickerPreset* userEffective {picker.findPreset("user-ok")};
     const LaunchPresets::PickerPreset* deviceNotEffective {picker.findPreset("dev-game")};
-    EXPECT(userEffective != nullptr && userEffective->effective &&
-           userEffective->userGameDefault);
+    EXPECT(userEffective != nullptr && userEffective->effective && userEffective->userGameDefault);
     if (userEffective != nullptr)
         EXPECT(userEffective->effectiveSource == LaunchPresets::PresetSource::UserGameDefault);
     EXPECT(deviceNotEffective != nullptr && !deviceNotEffective->effective &&
@@ -171,32 +129,30 @@ TEST_CASE(pickerListsPresetsMarksEffectiveAndClassifies)
     // User system default is used for a game without a game default.
     EXPECT(store.clearUserGameDefault("nes", "Device Game (USA).nes", error));
     EXPECT(store.setUserSystemDefault("nes", "user-ok", error));
-    EXPECT(picker.load("nes", "Precedence Game.nes", integratedCommands(), devices, &store,
-                       client, error));
+    EXPECT(picker.load("nes", "Precedence Game.nes", integratedCommands(), devices, &store, client,
+                       error));
     const LaunchPresets::PickerPreset* systemEffective {picker.findPreset("user-ok")};
     EXPECT(systemEffective != nullptr && systemEffective->effective &&
            systemEffective->userSystemDefault);
     if (systemEffective != nullptr)
-        EXPECT(systemEffective->effectiveSource ==
-               LaunchPresets::PresetSource::UserSystemDefault);
+        EXPECT(systemEffective->effectiveSource == LaunchPresets::PresetSource::UserSystemDefault);
 
     // Without user defaults the device system default is effective.
     EXPECT(store.clearUserSystemDefault("nes", error));
-    EXPECT(picker.load("nes", "Precedence Game.nes", integratedCommands(), devices, &store,
-                       client, error));
+    EXPECT(picker.load("nes", "Precedence Game.nes", integratedCommands(), devices, &store, client,
+                       error));
     const LaunchPresets::PickerPreset* deviceSystem {picker.findPreset("dev-default")};
     EXPECT(deviceSystem != nullptr && deviceSystem->effective);
     if (deviceSystem != nullptr)
-        EXPECT(deviceSystem->effectiveSource ==
-               LaunchPresets::PresetSource::DeviceSystemDefault);
+        EXPECT(deviceSystem->effectiveSource == LaunchPresets::PresetSource::DeviceSystemDefault);
 
     // A device preset can be effective at the user-game or user-system source level.
     EXPECT(store.setUserGameDefault(
         "nes", "Precedence Game.nes",
-        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::Preset, "dev-other"},
+        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::preset, "dev-other"},
         error));
-    EXPECT(picker.load("nes", "Precedence Game.nes", integratedCommands(), devices, &store,
-                       client, error));
+    EXPECT(picker.load("nes", "Precedence Game.nes", integratedCommands(), devices, &store, client,
+                       error));
     const LaunchPresets::PickerPreset* deviceUserGame {picker.findPreset("dev-other")};
     EXPECT(deviceUserGame != nullptr && deviceUserGame->effective &&
            deviceUserGame->userGameDefault);
@@ -204,19 +160,19 @@ TEST_CASE(pickerListsPresetsMarksEffectiveAndClassifies)
         EXPECT(deviceUserGame->effectiveSource == LaunchPresets::PresetSource::UserGameDefault);
     EXPECT(store.clearUserGameDefault("nes", "Precedence Game.nes", error));
     EXPECT(store.setUserSystemDefault("nes", "dev-default", error));
-    EXPECT(picker.load("nes", "Precedence Game.nes", integratedCommands(), devices, &store,
-                       client, error));
+    EXPECT(picker.load("nes", "Precedence Game.nes", integratedCommands(), devices, &store, client,
+                       error));
     const LaunchPresets::PickerPreset* deviceUserSystem {picker.findPreset("dev-default")};
     EXPECT(deviceUserSystem != nullptr && deviceUserSystem->effective &&
            deviceUserSystem->userSystemDefault);
     if (deviceUserSystem != nullptr)
-        EXPECT(deviceUserSystem->effectiveSource ==
-               LaunchPresets::PresetSource::UserSystemDefault);
+        EXPECT(deviceUserSystem->effectiveSource == LaunchPresets::PresetSource::UserSystemDefault);
 }
 
 TEST_CASE(pickerStructureLoadsBeforeClassification)
 {
-    const fs::path directory {makeTempDirectory()};
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-preset-picker"};
+    const fs::path directory {tempDirectory.path()};
     ProfileDatabase database {(directory / "profile.db").string()};
     EXPECT(database.isResolved());
     if (!database.isResolved())
@@ -234,8 +190,8 @@ TEST_CASE(pickerStructureLoadsBeforeClassification)
 
     // The structural pass lists every preset immediately without running the configurator;
     // classification and the effective marker are filled in by the later classification pass.
-    EXPECT(picker.loadStructure("nes", "Precedence Game.nes", integratedCommands(), devices,
-                                &store, error));
+    EXPECT(picker.loadStructure("nes", "Precedence Game.nes", integratedCommands(), devices, &store,
+                                error));
     EXPECT(error.empty());
     const LaunchPresets::PickerPreset* deviceDefaultBefore {picker.findPreset("dev-default")};
     const LaunchPresets::PickerPreset* brokenDeviceBefore {picker.findPreset("dev-bad")};
@@ -247,8 +203,7 @@ TEST_CASE(pickerStructureLoadsBeforeClassification)
         EXPECT(deviceDefaultBefore->classification == Configurator::Classification::Compatible);
     }
     if (brokenDeviceBefore != nullptr) {
-        EXPECT(brokenDeviceBefore->classification ==
-               Configurator::Classification::Compatible);
+        EXPECT(brokenDeviceBefore->classification == Configurator::Classification::Compatible);
         EXPECT(brokenDeviceBefore->classificationReason.empty());
     }
 
@@ -257,17 +212,16 @@ TEST_CASE(pickerStructureLoadsBeforeClassification)
     const LaunchPresets::PickerPreset* deviceDefaultAfter {picker.findPreset("dev-default")};
     const LaunchPresets::PickerPreset* brokenDeviceAfter {picker.findPreset("dev-bad")};
     EXPECT(deviceDefaultAfter != nullptr && deviceDefaultAfter->effective &&
-           deviceDefaultAfter->effectiveSource ==
-               LaunchPresets::PresetSource::DeviceSystemDefault);
+           deviceDefaultAfter->effectiveSource == LaunchPresets::PresetSource::DeviceSystemDefault);
     EXPECT(brokenDeviceAfter != nullptr &&
-           brokenDeviceAfter->classification ==
-               Configurator::Classification::Incompatible &&
+           brokenDeviceAfter->classification == Configurator::Classification::Incompatible &&
            brokenDeviceAfter->classificationReason == "fake incompatible");
 }
 
 TEST_CASE(pickerActionPermissionsFollowModeAndClassification)
 {
-    const fs::path directory {makeTempDirectory()};
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-preset-picker"};
+    const fs::path directory {tempDirectory.path()};
     ProfileDatabase database {(directory / "profile.db").string()};
     EXPECT(database.isResolved());
     if (!database.isResolved())
@@ -277,17 +231,16 @@ TEST_CASE(pickerActionPermissionsFollowModeAndClassification)
     EXPECT(store.createUserPreset(
         {"user-ok", "Player Choice", "nes", "RetroArch", optionSet("nes", "user-ok", "compatible")},
         error));
-    EXPECT(store.createUserPreset(
-        {"user-bad", "Broken Choice", "nes", "RetroArch",
-         optionSet("nes", "user-bad", "incompatible")},
-        error));
+    EXPECT(store.createUserPreset({"user-bad", "Broken Choice", "nes", "RetroArch",
+                                   optionSet("nes", "user-bad", "incompatible")},
+                                  error));
 
     LaunchPresets::DevicePresetReader devices;
     EXPECT(loadDevices(devices, error));
     Configurator::Client client {std::chrono::milliseconds {3000}};
     LaunchPresets::Picker picker;
-    EXPECT(picker.load("nes", "Precedence Game.nes", integratedCommands(), devices, &store,
-                       client, error));
+    EXPECT(picker.load("nes", "Precedence Game.nes", integratedCommands(), devices, &store, client,
+                       error));
 
     const LaunchPresets::PickerPreset* userOk {picker.findPreset("user-ok")};
     const LaunchPresets::PickerPreset* userBad {picker.findPreset("user-bad")};
@@ -361,12 +314,11 @@ TEST_CASE(pickerActionPermissionsFollowModeAndClassification)
            !findAction(badDeviceActions, LaunchPresets::PickerActionKind::Configure)->enabled);
     EXPECT(findAction(badDeviceActions, LaunchPresets::PickerActionKind::SetGameDefault) !=
                nullptr &&
-           !findAction(badDeviceActions, LaunchPresets::PickerActionKind::SetGameDefault)
-                ->enabled);
-    EXPECT(findAction(badDeviceActions, LaunchPresets::PickerActionKind::SetSystemDefault) !=
-               nullptr &&
-           !findAction(badDeviceActions, LaunchPresets::PickerActionKind::SetSystemDefault)
-                ->enabled);
+           !findAction(badDeviceActions, LaunchPresets::PickerActionKind::SetGameDefault)->enabled);
+    EXPECT(
+        findAction(badDeviceActions, LaunchPresets::PickerActionKind::SetSystemDefault) !=
+            nullptr &&
+        !findAction(badDeviceActions, LaunchPresets::PickerActionKind::SetSystemDefault)->enabled);
 
     EXPECT(LaunchPresets::pickerLaunchOnly(false, {ProfileRbac::Role::User, false}) == false);
     EXPECT(LaunchPresets::pickerLaunchOnly(false, {ProfileRbac::Role::Admin, false}) == false);
@@ -378,7 +330,8 @@ TEST_CASE(pickerActionPermissionsFollowModeAndClassification)
 
 TEST_CASE(pickerMutationsPersistAndNakedSystemsStayCompatible)
 {
-    const fs::path directory {makeTempDirectory()};
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-preset-picker"};
+    const fs::path directory {tempDirectory.path()};
     ProfileDatabase database {(directory / "profile.db").string()};
     EXPECT(database.isResolved());
     if (!database.isResolved())
@@ -388,17 +341,16 @@ TEST_CASE(pickerMutationsPersistAndNakedSystemsStayCompatible)
     EXPECT(store.createUserPreset(
         {"user-ok", "Player Choice", "nes", "RetroArch", optionSet("nes", "user-ok", "compatible")},
         error));
-    EXPECT(store.createUserPreset(
-        {"user-bad", "Broken Choice", "nes", "RetroArch",
-         optionSet("nes", "user-bad", "incompatible")},
-        error));
+    EXPECT(store.createUserPreset({"user-bad", "Broken Choice", "nes", "RetroArch",
+                                   optionSet("nes", "user-bad", "incompatible")},
+                                  error));
 
     LaunchPresets::DevicePresetReader devices;
     EXPECT(loadDevices(devices, error));
     Configurator::Client client {std::chrono::milliseconds {3000}};
     LaunchPresets::Picker picker;
-    EXPECT(picker.load("nes", "Precedence Game.nes", integratedCommands(), devices, &store,
-                       client, error));
+    EXPECT(picker.load("nes", "Precedence Game.nes", integratedCommands(), devices, &store, client,
+                       error));
     const LaunchPresets::PickerPreset* userOk {picker.findPreset("user-ok")};
     const LaunchPresets::PickerPreset* userBad {picker.findPreset("user-bad")};
     const LaunchPresets::PickerPreset* device {picker.findPreset("dev-default")};
@@ -410,7 +362,7 @@ TEST_CASE(pickerMutationsPersistAndNakedSystemsStayCompatible)
     ProfilePresets::UserGameDefault gameDefault;
     bool found {false};
     EXPECT(store.getUserGameDefault("nes", "Precedence Game.nes", gameDefault, found, error));
-    EXPECT(found && gameDefault.kind == ProfilePresets::UserGameDefaultKind::Preset &&
+    EXPECT(found && gameDefault.kind == ProfilePresets::UserGameDefaultKind::preset &&
            gameDefault.presetUuid == "user-ok");
     EXPECT(picker.setSystemDefault(store, *userOk, error));
     std::string systemDefault;
@@ -449,14 +401,13 @@ TEST_CASE(pickerMutationsPersistAndNakedSystemsStayCompatible)
     LaunchPresets::DevicePresetReader nakedDevices;
     EXPECT(nakedDevices.loadFromJson(
         R"({"schema":"nitropie.launch-presets","version":1,"systems":{}})", error));
-    EXPECT(nakedDevices.loadLaunchDefaultsFromJson(
-        R"({"snes":{"Naked Game.sfc":"Beta"}})", error));
+    EXPECT(nakedDevices.loadLaunchDefaultsFromJson(R"({"snes":{"Naked Game.sfc":"Beta"}})", error));
     const std::vector<LaunchCommand> nakedCommands {
         LaunchCommand {"true %ROM%", "Alpha", false, ""},
         LaunchCommand {"true %ROM%", "Beta", false, ""}};
     LaunchPresets::Picker nakedPicker;
-    EXPECT(nakedPicker.load("snes", "Naked Game.sfc", nakedCommands, nakedDevices, nullptr,
-                            client, error));
+    EXPECT(nakedPicker.load("snes", "Naked Game.sfc", nakedCommands, nakedDevices, nullptr, client,
+                            error));
     EXPECT(!nakedPicker.hasIntegratedLauncher());
     EXPECT(nakedPicker.presets().size() == 2);
     for (const LaunchPresets::PickerPreset& preset : nakedPicker.presets()) {
@@ -484,3 +435,98 @@ TEST_CASE(pickerMutationsPersistAndNakedSystemsStayCompatible)
     if (alpha != nullptr)
         EXPECT(alpha->effectiveSource == LaunchPresets::PresetSource::DeviceSystemDefault);
 }
+
+TEST_CASE(pickerRejectsInvalidLoadsAndActions)
+{
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-preset-picker"};
+    const fs::path directory {tempDirectory.path()};
+    ProfileDatabase database {(directory / "profile.db").string()};
+    EXPECT(database.isResolved());
+    if (!database.isResolved())
+        return;
+    ProfilePresets::Store store {database};
+    LaunchPresets::DevicePresetReader devices;
+    std::string error;
+    EXPECT(loadDevices(devices, error));
+    Configurator::Client client {std::chrono::milliseconds {3000}};
+
+    LaunchPresets::Picker picker;
+    EXPECT(!picker.loadStructure("", "Game.nes", integratedCommands(), devices, &store, error));
+    EXPECT(error.find("system and a game key") != std::string::npos);
+    EXPECT(!picker.loadStructure("nes", "", integratedCommands(), devices, &store, error));
+    EXPECT(error.find("system and a game key") != std::string::npos);
+    EXPECT(!picker.classify(integratedCommands(), devices, &store, client, error));
+    EXPECT(error.find("system and a game key") != std::string::npos);
+
+    // The editor cannot set a game key default before a game key is loaded.
+    LaunchPresets::PickerPreset userPreset;
+    userPreset.uuid = "user-id";
+    userPreset.name = "User";
+    userPreset.kind = LaunchPresets::PickerPresetKind::User;
+    EXPECT(!picker.setGameDefault(store, userPreset, error));
+    EXPECT(error.find("game key") != std::string::npos);
+    EXPECT(!picker.unsetGameDefault(store, error));
+    EXPECT(error.find("game key") != std::string::npos);
+
+    // Non-user/non-device presets are rejected as defaults and cannot be deleted.
+    LaunchPresets::PickerPreset nakedPreset {userPreset};
+    nakedPreset.kind = LaunchPresets::PickerPresetKind::Naked;
+    EXPECT(!picker.setSystemDefault(store, nakedPreset, error));
+    EXPECT(error.find("only device or user") != std::string::npos);
+    EXPECT(!picker.deleteUserPreset(store, nakedPreset, error));
+    EXPECT(error.find("command presets") != std::string::npos);
+    LaunchPresets::PickerPreset adHocPreset {userPreset};
+    adHocPreset.kind = LaunchPresets::PickerPresetKind::AdHoc;
+    EXPECT(!picker.deleteUserPreset(store, adHocPreset, error));
+    EXPECT(error.find("ad-hoc presets") != std::string::npos);
+
+    // A configurator failure during structural classification surfaces as an error.
+    LaunchPresets::Picker failingPicker;
+    EXPECT(failingPicker.loadStructure("nes", "Precedence Game.nes",
+                                       {LaunchCommand {"", "RetroArch", true, "nes"}}, devices,
+                                       &store, error));
+    EXPECT(!failingPicker.classify({LaunchCommand {"", "RetroArch", true, "nes"}}, devices, &store,
+                                   client, error));
+    EXPECT(error.find("configurator validate failed") != std::string::npos);
+}
+
+TEST_CASE(pickerClassifiesConfiguratorExit78AsIncompatible)
+{
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-preset-picker"};
+    const fs::path directory {tempDirectory.path()};
+    ProfileDatabase database {(directory / "profile.db").string()};
+    EXPECT(database.isResolved());
+    if (!database.isResolved())
+        return;
+    ProfilePresets::Store store {database};
+    std::string error;
+    EXPECT(store.createUserPreset(
+        {"user-ok", "Player Choice", "nes", "RetroArch", optionSet("nes", "user-ok", "compatible")},
+        error));
+    LaunchPresets::DevicePresetReader devices;
+    EXPECT(loadDevices(devices, error));
+    Configurator::Client client {std::chrono::milliseconds {3000}};
+    LaunchPresets::Picker picker;
+    EXPECT(picker.loadStructure(
+        "nes", "Precedence Game.nes",
+        {LaunchCommand {LaunchPresetTestSupport::configErrorPrefix("incompatible"), "RetroArch",
+                        true, "nes"}},
+        devices, &store, error));
+    EXPECT(
+        picker.classify({LaunchCommand {LaunchPresetTestSupport::configErrorPrefix("incompatible"),
+                                        "RetroArch", true, "nes"}},
+                        devices, &store, client, error));
+    EXPECT(error.empty());
+    const LaunchPresets::PickerPreset* user {picker.findPreset("user-ok")};
+    const LaunchPresets::PickerPreset* deviceDefault {picker.findPreset("dev-default")};
+    EXPECT(user != nullptr && deviceDefault != nullptr);
+    if (user != nullptr) {
+        EXPECT(user->classification == Configurator::Classification::Incompatible);
+        EXPECT(!user->effective);
+    }
+    if (deviceDefault != nullptr) {
+        EXPECT(deviceDefault->classification == Configurator::Classification::Incompatible);
+        EXPECT(!deviceDefault->effective);
+    }
+}
+#endif

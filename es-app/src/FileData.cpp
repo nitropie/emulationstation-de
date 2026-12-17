@@ -41,9 +41,9 @@
 
 #include "rapidjson/document.h"
 
+#include <algorithm>
 #include <fstream>
 #include <iterator>
-#include <algorithm>
 
 #if defined(__ANDROID__)
 #include "utils/PlatformUtilAndroid.h"
@@ -147,10 +147,7 @@ namespace
 } // namespace
 
 #if defined(ES_DE_LAUNCH_TEST_HOOKS)
-void FileDataDetail::setLaunchTestHooks(const LaunchTestHooks* hooks)
-{
-    sLaunchTestHooks = hooks;
-}
+void FileDataDetail::setLaunchTestHooks(const LaunchTestHooks* hooks) { sLaunchTestHooks = hooks; }
 #endif
 
 std::string FileDataDetail::substituteFileVariables(const std::string& command,
@@ -162,12 +159,12 @@ std::string FileDataDetail::substituteFileVariables(const std::string& command,
     std::string expanded {command};
 
     expanded = Utils::String::replace(expanded, "%ROM%", rom);
-    expanded = Utils::String::replace(
-        expanded, "%BASENAME%",
-        escapeNames ? Utils::FileSystem::getEscapedPath(baseName) : baseName);
-    expanded = Utils::String::replace(
-        expanded, "%FILENAME%",
-        escapeNames ? Utils::FileSystem::getEscapedPath(fileName) : fileName);
+    expanded = Utils::String::replace(expanded, "%BASENAME%",
+                                      escapeNames ? Utils::FileSystem::getEscapedPath(baseName) :
+                                                    baseName);
+    expanded = Utils::String::replace(expanded, "%FILENAME%",
+                                      escapeNames ? Utils::FileSystem::getEscapedPath(fileName) :
+                                                    fileName);
 
     return expanded;
 }
@@ -260,9 +257,9 @@ std::string FileData::profileGameKey()
     SystemData* gameSystem {source->mSystem};
     SystemEnvironmentData* envData {source->mEnvData};
     const std::string systemName {gameSystem != nullptr ? gameSystem->getName() : std::string {}};
-    const auto key {ProfileRecordKey::fromRootPath(
-        systemName, ProfileRecordType::game, envData != nullptr ? envData->mStartPath : "",
-        source->mPath)};
+    const auto key {ProfileRecordKey::fromRootPath(systemName, ProfileRecordType::game,
+                                                   envData != nullptr ? envData->mStartPath : "",
+                                                   source->mPath)};
     if (key)
         return key->path();
     std::string relative {source->mPath};
@@ -294,8 +291,7 @@ bool FileData::hasActiveAdHocConfiguration()
 
 std::string FileData::getGamelistName()
 {
-    return LaunchPresets::gamelistDisplayName(metadata.get("name"),
-                                              hasActiveAdHocConfiguration());
+    return LaunchPresets::gamelistDisplayName(metadata.get("name"), hasActiveAdHocConfiguration());
 }
 
 const bool FileData::getFavorite()
@@ -658,10 +654,7 @@ const std::string FileData::getVideoPath() const
     return findMediaFile("videos", sVideoExtensions);
 }
 
-const std::string FileData::getManualPath() const
-{
-    return findMediaFile("manuals", {".pdf"});
-}
+const std::string FileData::getManualPath() const { return findMediaFile("manuals", {".pdf"}); }
 
 const std::vector<FileData*>& FileData::getChildrenListToDisplay()
 {
@@ -942,8 +935,7 @@ void FileData::sortImpl(ComparisonFunction& comparator,
     }
 
     mChildren.clear();
-    mChildren.reserve(favoriteFolders.size() + folders.size() + favorites.size() +
-                      others.size());
+    mChildren.reserve(favoriteFolders.size() + folders.size() + favorites.size() + others.size());
     mChildren.insert(mChildren.end(), favoriteFolders.begin(), favoriteFolders.end());
     mChildren.insert(mChildren.end(), folders.begin(), folders.end());
     mChildren.insert(mChildren.end(), favorites.begin(), favorites.end());
@@ -1045,8 +1037,8 @@ std::string FileData::getDefaultLaunchPresetLabel()
     if (!Utils::FileSystem::exists(file))
         return "";
 
-    SystemData* gameSystem {(mSystem->isCollection() ? SystemData::getSystemByName(mSystemName) :
-                                                       mSystem)};
+    SystemData* gameSystem {
+        (mSystem->isCollection() ? SystemData::getSystemByName(mSystemName) : mSystem)};
 
     if (gameSystem == nullptr)
         return "";
@@ -1167,9 +1159,8 @@ LaunchPresets::LaunchOutcome FileData::launchGameInternal(const std::string& sel
     std::string prepareError;
     const LaunchPresets::PrepareIntegratedStatus prepareStatus {
         LaunchPresets::prepareIntegratedLaunch(systemName, gameKey, mPath, mType == GAME,
-                                               launchCommands, request,
-                                               ProfileMode::presetStore(), integratedPlan,
-                                               prepareError)};
+                                               launchCommands, request, ProfileMode::presetStore(),
+                                               integratedPlan, prepareError)};
     if (prepareStatus == LaunchPresets::PrepareIntegratedStatus::Failed) {
         LOG(LogError) << prepareError;
         window->setAllowTextScrolling(true);
@@ -1187,8 +1178,7 @@ LaunchPresets::LaunchOutcome FileData::launchGameInternal(const std::string& sel
         display.swapBuffers = [] { swapLaunchBuffers(); };
         const std::string gameName {metadata.get("name")};
         const std::string sourceSystemName {getSourceFileData()->getSystem()->getName()};
-        const std::string sourceSystemFullName {
-            getSourceFileData()->getSystem()->getFullName()};
+        const std::string sourceSystemFullName {getSourceFileData()->getSystem()->getFullName()};
         const std::string eventRomPath {Utils::FileSystem::getEscapedPath(mPath)};
         display.onLaunchStarted = [&integratedPlan, &gameName, &sourceSystemName,
                                    &sourceSystemFullName, &eventRomPath] {
@@ -1207,9 +1197,8 @@ LaunchPresets::LaunchOutcome FileData::launchGameInternal(const std::string& sel
         display.deinitDisplay = [window] { deinitDisplayForLaunch(window); };
         display.initDisplay = [window] { initDisplayAfterLaunch(window); };
 #endif
-        LaunchPresets::LaunchOutcome outcome {
-            LaunchPresets::executePreparedIntegratedLaunch(integratedPlan,
-                                                           ProfileMode::presetStore(), display)};
+        LaunchPresets::LaunchOutcome outcome {LaunchPresets::executePreparedIntegratedLaunch(
+            integratedPlan, ProfileMode::presetStore(), display)};
         Scripting::fireEvent("game-end", eventRomPath, gameName, sourceSystemName,
                              sourceSystemFullName);
         window->setAllowTextScrolling(true);
@@ -1243,100 +1232,99 @@ LaunchPresets::LaunchOutcome FileData::launchGameInternal(const std::string& sel
     }
 
     const std::string legacySelectedLabel {selectedLabel};
-        // A preset was selected explicitly, for example from GuiLaunchPresets.
-        if (!legacySelectedLabel.empty()) {
-            command = gameSystem->getLaunchCommandFromLabel(legacySelectedLabel);
-            if (command.empty())
-                LOG(LogWarning) << "Invalid launch preset \"" << legacySelectedLabel << "\"";
-            else
-                LOG(LogDebug) << "FileData::launchGame(): Using launch preset \""
-                              << legacySelectedLabel << "\"";
-        }
+    // A preset was selected explicitly, for example from GuiLaunchPresets.
+    if (!legacySelectedLabel.empty()) {
+        command = gameSystem->getLaunchCommandFromLabel(legacySelectedLabel);
+        if (command.empty())
+            LOG(LogWarning) << "Invalid launch preset \"" << legacySelectedLabel << "\"";
+        else
+            LOG(LogDebug) << "FileData::launchGame(): Using launch preset \"" << legacySelectedLabel
+                          << "\"";
+    }
 
-        // Check if there is a game-specific alternative emulator configured.
-        // This takes precedence over any system-wide alternative emulator configuration.
-        if (legacySelectedLabel.empty() &&
-            Settings::getInstance()->getBool("AlternativeEmulatorPerGame") &&
-            !metadata.get("altemulator").empty()) {
-            command = gameSystem->getLaunchCommandFromLabel(metadata.get("altemulator"));
-            if (command == "") {
-                LOG(LogWarning) << "Invalid alternative emulator \"" << metadata.get("altemulator")
-                                << "\" configured for game";
-            }
-            else {
-                LOG(LogDebug) << "FileData::launchGame(): Using alternative emulator \""
-                              << metadata.get("altemulator")
-                              << "\" as configured for the specific game";
-            }
-        }
-        // Check if there is a system-wide alternative emulator configured.
-        else if (legacySelectedLabel.empty() && command == "" && alternativeEmulator != "") {
-            command = gameSystem->getLaunchCommandFromLabel(alternativeEmulator);
-            if (command == "") {
-                LOG(LogWarning) << "Invalid alternative emulator \""
-                                << alternativeEmulator.substr(9, alternativeEmulator.length() - 9)
-                                << "\" configured for system \"" << gameSystem->getName() << "\"";
-            }
-            else {
-                LOG(LogDebug) << "FileData::launchGame(): Using alternative emulator \""
-                              << gameSystem->getAlternativeEmulator() << "\""
-                              << " as configured for system \"" << gameSystem->getName() << "\"";
-            }
+    // Check if there is a game-specific alternative emulator configured.
+    // This takes precedence over any system-wide alternative emulator configuration.
+    if (legacySelectedLabel.empty() &&
+        Settings::getInstance()->getBool("AlternativeEmulatorPerGame") &&
+        !metadata.get("altemulator").empty()) {
+        command = gameSystem->getLaunchCommandFromLabel(metadata.get("altemulator"));
+        if (command == "") {
+            LOG(LogWarning) << "Invalid alternative emulator \"" << metadata.get("altemulator")
+                            << "\" configured for game";
         }
         else {
-            if (!mEnvData->mLaunchCommands.front().label.empty()) {
-                LOG(LogDebug) << "FileData::launchGame(): Using default emulator \""
-                              << mEnvData->mLaunchCommands.front().label << "\"";
-            }
-            else {
-                LOG(LogDebug) << "FileData::launchGame(): Using default emulator";
-            }
+            LOG(LogDebug) << "FileData::launchGame(): Using alternative emulator \""
+                          << metadata.get("altemulator")
+                          << "\" as configured for the specific game";
         }
+    }
+    // Check if there is a system-wide alternative emulator configured.
+    else if (legacySelectedLabel.empty() && command == "" && alternativeEmulator != "") {
+        command = gameSystem->getLaunchCommandFromLabel(alternativeEmulator);
+        if (command == "") {
+            LOG(LogWarning) << "Invalid alternative emulator \""
+                            << alternativeEmulator.substr(9, alternativeEmulator.length() - 9)
+                            << "\" configured for system \"" << gameSystem->getName() << "\"";
+        }
+        else {
+            LOG(LogDebug) << "FileData::launchGame(): Using alternative emulator \""
+                          << gameSystem->getAlternativeEmulator() << "\""
+                          << " as configured for system \"" << gameSystem->getName() << "\"";
+        }
+    }
+    else {
+        if (!mEnvData->mLaunchCommands.front().label.empty()) {
+            LOG(LogDebug) << "FileData::launchGame(): Using default emulator \""
+                          << mEnvData->mLaunchCommands.front().label << "\"";
+        }
+        else {
+            LOG(LogDebug) << "FileData::launchGame(): Using default emulator";
+        }
+    }
 
 #if defined(__ANDROID__)
-        if (Settings::getInstance()->getBool("LaunchOnOtherScreen")) {
-            launchOnOtherScreen = gameSystem->getLaunchOnOtherScreen();
-            std::string screenValue {metadata.get("screen")};
+    if (Settings::getInstance()->getBool("LaunchOnOtherScreen")) {
+        launchOnOtherScreen = gameSystem->getLaunchOnOtherScreen();
+        std::string screenValue {metadata.get("screen")};
 
-            if (screenValue != "" && screenValue != "other" && screenValue != "primary")
-                screenValue = "";
+        if (screenValue != "" && screenValue != "other" && screenValue != "primary")
+            screenValue = "";
 
-            if (screenValue == "") {
-                if (launchOnOtherScreen) {
-                    LOG(LogDebug)
-                        << "FileData::launchGame(): Launching game on other screen as configured "
-                           "for system \""
-                        << gameSystem->getName() << "\"";
-                }
-                else {
-                    LOG(LogDebug)
-                        << "FileData::launchGame(): Launching game on primary screen as "
-                           "configured for system \""
-                        << gameSystem->getName() << "\"";
-                }
+        if (screenValue == "") {
+            if (launchOnOtherScreen) {
+                LOG(LogDebug)
+                    << "FileData::launchGame(): Launching game on other screen as configured "
+                       "for system \""
+                    << gameSystem->getName() << "\"";
             }
-            else if (screenValue == "other") {
-                LOG(LogDebug) << "FileData::launchGame(): Launching on other screen as configured "
-                                 "for the specific game";
-                launchOnOtherScreen = true;
-            }
-            else if (screenValue == "primary") {
-                LOG(LogDebug) << "FileData::launchGame(): Launching on primary screen as "
-                                 "configured for the specific game";
-                launchOnOtherScreen = false;
+            else {
+                LOG(LogDebug) << "FileData::launchGame(): Launching game on primary screen as "
+                                 "configured for system \""
+                              << gameSystem->getName() << "\"";
             }
         }
+        else if (screenValue == "other") {
+            LOG(LogDebug) << "FileData::launchGame(): Launching on other screen as configured "
+                             "for the specific game";
+            launchOnOtherScreen = true;
+        }
+        else if (screenValue == "primary") {
+            LOG(LogDebug) << "FileData::launchGame(): Launching on primary screen as "
+                             "configured for the specific game";
+            launchOnOtherScreen = false;
+        }
+    }
 #endif
 
-        if (command.empty()) {
-            const std::string launchDefault {getDefaultLaunchPresetLabel()};
+    if (command.empty()) {
+        const std::string launchDefault {getDefaultLaunchPresetLabel()};
 
-            if (!launchDefault.empty())
-                command = gameSystem->getLaunchCommandFromLabel(launchDefault);
+        if (!launchDefault.empty())
+            command = gameSystem->getLaunchCommandFromLabel(launchDefault);
 
-            if (command.empty())
-                command = mEnvData->mLaunchCommands.front().command;
-        }
+        if (command.empty())
+            command = mEnvData->mLaunchCommands.front().command;
+    }
 
     std::string commandRaw {command};
     std::string romPath {Utils::FileSystem::getEscapedPath(mPath)};
@@ -1944,9 +1932,8 @@ LaunchPresets::LaunchOutcome FileData::launchGameInternal(const std::string& sel
                 startDirectory, "%EMUDIR%",
                 Utils::FileSystem::getParent(Utils::String::replace(emulator.first, "\"", "")));
 
-            startDirectory = Utils::String::replace(
-                startDirectory, "%GAMEDIR%",
-                Utils::FileSystem::getParent(romPathRaw));
+            startDirectory = Utils::String::replace(startDirectory, "%GAMEDIR%",
+                                                    Utils::FileSystem::getParent(romPathRaw));
 
             startDirectory = Utils::String::replace(startDirectory, "%GAMEENTRYDIR%", romPathRaw);
 #else
@@ -1954,9 +1941,8 @@ LaunchPresets::LaunchOutcome FileData::launchGameInternal(const std::string& sel
                 startDirectory, "%EMUDIR%",
                 Utils::FileSystem::getParent(Utils::String::replace(emulator.first, "\\", "")));
 
-            startDirectory = Utils::String::replace(
-                startDirectory, "%GAMEDIR%",
-                Utils::FileSystem::getParent(romPathRaw));
+            startDirectory = Utils::String::replace(startDirectory, "%GAMEDIR%",
+                                                    Utils::FileSystem::getParent(romPathRaw));
 
             startDirectory = Utils::String::replace(startDirectory, "%GAMEENTRYDIR%", romPathRaw);
 #endif
@@ -2149,8 +2135,7 @@ LaunchPresets::LaunchOutcome FileData::launchGameInternal(const std::string& sel
     if (isShortcut) {
         // Note that the following is not an attempt to implement the entire FreeDesktop standard
         // for .desktop files, for example argument parsing is not really usable in this context.
-        if (Utils::FileSystem::exists(romPathRaw) &&
-            !Utils::FileSystem::isDirectory(romPathRaw)) {
+        if (Utils::FileSystem::exists(romPathRaw) && !Utils::FileSystem::isDirectory(romPathRaw)) {
             LOG(LogInfo) << "Parsing desktop file \"" << romPathRaw << "\"";
             bool validFile {false};
             bool execEntry {false};
@@ -2372,9 +2357,8 @@ LaunchPresets::LaunchOutcome FileData::launchGameInternal(const std::string& sel
                         // mark variables to actual escaped quotation marks so they can be passed
                         // in the Intent.
                         extraValue = Utils::String::replace(extraValue, "%QUOTATION%", "\\\"");
-                        extraValue =
-                            Utils::String::replace(extraValue, "%GAMEDIRRAW%",
-                                                   Utils::FileSystem::getParent(romPathRaw));
+                        extraValue = Utils::String::replace(
+                            extraValue, "%GAMEDIRRAW%", Utils::FileSystem::getParent(romPathRaw));
                         extraValue =
                             Utils::String::replace(extraValue, "%ROMPATHRAW%", getROMDirectory());
                         extraValue = Utils::String::replace(extraValue, "%ROMRAW%", romRaw);
@@ -2574,9 +2558,9 @@ LaunchPresets::LaunchOutcome FileData::launchGameInternal(const std::string& sel
         androidExtrasInteger, androidExtrasBool, androidActivityFlags, launchOnOtherScreen);
 #else
 #if defined(DEINIT_ON_LAUNCH)
-    returnValue = launchGameWithDisplayHandoff(window, command, startDirectory);
+returnValue = launchGameWithDisplayHandoff(window, command, startDirectory);
 #else
-    returnValue = Utils::Platform::launchGameUnix(command, startDirectory, runInBackground);
+returnValue = Utils::Platform::launchGameUnix(command, startDirectory, runInBackground);
 #endif
 #endif
 

@@ -21,10 +21,16 @@
 #include "profiles/ProfileStateStore.h"
 #include "profiles/RevisionStore.h"
 
+#include "LaunchPresetTestSupport.h"
 #include "ProfileDatabaseTestSupport.h"
 
-#include <sys/wait.h>
+#include <sqlite3.h>
 
+#if !defined(_WIN64)
+#include <sys/wait.h>
+#endif
+
+#include <cctype>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -110,13 +116,17 @@ namespace
   "ui_settings_payload": "{\"MaxPlayTimeTracking\":{\"type\":\"int\",\"value\":\"3\"},\"ShowHiddenGames\":{\"type\":\"bool\",\"value\":\"false\"},\"Theme\":{\"type\":\"string\",\"value\":\"linear \\\"es-de\\\" \\\\ custom\"}}"
 })JSON"};
 
+#if !defined(_WIN64)
     // Runs the UI harness's seeding CLI. Missing python3 exits non-zero through the shell, so the
     // caller's EXPECT reports a failure instead of a silent skip.
     bool runSeeder(const fs::path& database, const fs::path& spec, std::string& output)
     {
-        const std::string command {"python3 '" + std::string {ES_APP_UI_TEST_DIR} +
-                                   "/run_ui_tests.py' --seed-profile-db '" + database.string() +
-                                   "' --seed-spec '" + spec.string() + "' 2>&1"};
+        const std::string command {
+            LaunchPresetTestSupport::shellQuote(PYTHON3_EXECUTABLE) + " " +
+            LaunchPresetTestSupport::shellQuote(std::string {ES_APP_UI_TEST_DIR} +
+                                                "/run_ui_tests.py") +
+            " --seed-profile-db " + LaunchPresetTestSupport::shellQuote(database.string()) +
+            " --seed-spec " + LaunchPresetTestSupport::shellQuote(spec.string()) + " 2>&1"};
         std::FILE* pipe {popen(command.c_str(), "r")};
         if (pipe == nullptr) {
             output = "popen failed";
@@ -126,7 +136,7 @@ namespace
         while (std::fgets(buffer, sizeof(buffer), pipe) != nullptr)
             output += buffer;
         const int status {pclose(pipe)};
-        if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        if (status == -1 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
             std::fprintf(stderr, "run_ui_tests.py --seed-profile-db failed:\n%s\n", output.c_str());
             return false;
         }
@@ -136,9 +146,11 @@ namespace
     // Prints the canonical payload the Python seeder would derive from these seed entries.
     bool runSettingsEmitter(const std::string& seedJson, std::string& output)
     {
-        const std::string command {"python3 '" + std::string {ES_APP_UI_TEST_DIR} +
-                                   "/run_ui_tests.py' --emit-ui-settings '" + seedJson +
-                                   "' 2>&1"};
+        const std::string command {LaunchPresetTestSupport::shellQuote(PYTHON3_EXECUTABLE) + " " +
+                                   LaunchPresetTestSupport::shellQuote(
+                                       std::string {ES_APP_UI_TEST_DIR} + "/run_ui_tests.py") +
+                                   " --emit-ui-settings " +
+                                   LaunchPresetTestSupport::shellQuote(seedJson) + " 2>&1"};
         std::FILE* pipe {popen(command.c_str(), "r")};
         if (pipe == nullptr) {
             output = "popen failed";
@@ -148,13 +160,14 @@ namespace
         while (std::fgets(buffer, sizeof(buffer), pipe) != nullptr)
             output += buffer;
         const int status {pclose(pipe)};
-        if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        if (status == -1 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
             std::fprintf(stderr, "run_ui_tests.py --emit-ui-settings failed:\n%s\n",
                          output.c_str());
             return false;
         }
         return true;
     }
+#endif
 
     std::optional<RevisionRecord> onlyRevision(RevisionStore& revisions,
                                                RevisionScopeType scope,
@@ -208,9 +221,11 @@ namespace
     }
 } // namespace
 
+#if !defined(_WIN64)
 TEST_CASE(seededUiFixtureMatchesTheCppProfileDatabase)
 {
-    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-profile-seed")};
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-profile-seed"};
+    const fs::path directory {tempDirectory.path()};
     const fs::path databasePath {directory / "profile.db"};
     const fs::path metadataPath {directory / "profile.json"};
     const fs::path specPath {directory / "seed-spec.json"};
@@ -283,9 +298,8 @@ TEST_CASE(seededUiFixtureMatchesTheCppProfileDatabase)
         EXPECT(gameRevision->payloadJson == expectedGamePayload());
         EXPECT(gameRevision->payloadSha256 == ProfileRevision::sha256Hex(expectedGamePayload()));
         EXPECT(gameRevision->createdAt == "2026-01-01T00:00:00Z");
-        const std::optional<RevisionRecord> head {
-            revisions.getActiveHead(RevisionScopeType::gamePrefs,
-                                    "snes:game:First Game (USA).sfc")};
+        const std::optional<RevisionRecord> head {revisions.getActiveHead(
+            RevisionScopeType::gamePrefs, "snes:game:First Game (USA).sfc")};
         EXPECT(head.has_value());
         if (head)
             EXPECT(head->revId == gameRevision->revId);
@@ -324,8 +338,8 @@ TEST_CASE(seededUiFixtureMatchesTheCppProfileDatabase)
     {
         Settings::Value value;
         std::string error;
-        EXPECT(ProfileSettings::parseValueText(Settings::Type::String,
-                                               "linear \"es-de\" \\ custom", value, error));
+        EXPECT(ProfileSettings::parseValueText(Settings::Type::String, "linear \"es-de\" \\ custom",
+                                               value, error));
         EXPECT(Settings::getInstance()->setValue("Theme", value));
         EXPECT(ProfileSettings::parseValueText(Settings::Type::Bool, "false", value, error));
         EXPECT(Settings::getInstance()->setValue("ShowHiddenGames", value));
@@ -339,10 +353,10 @@ TEST_CASE(seededUiFixtureMatchesTheCppProfileDatabase)
     // status is unversioned and adds none.
     EXPECT(revisions.listRevisions(RevisionScopeType::gamePrefs, "snes:game:missing").empty());
 
-    ProfileState::SqliteStore store {
-        ProfileState::Session {sProfileId, directory.string(),
-                               (directory / "profile-state").string(), "snes"},
-        database, revisions};
+    ProfileState::SqliteStore store {ProfileState::Session {sProfileId, directory.string(),
+                                                            (directory / "profile-state").string(),
+                                                            "snes"},
+                                     database, revisions};
     EXPECT(store.isResolved());
 
     EXPECT(store.hasAlternativeEmulator());
@@ -412,10 +426,91 @@ TEST_CASE(seededUiPayloadMatchesTheCppCanonicalPayload)
     EXPECT(ProfileSettings::parseValueText(Settings::Type::Int, "8", value, error));
     EXPECT(Settings::getInstance()->setValue("MaxPlayTimeTracking", value));
 
-    const fs::path directory {ProfileDatabaseTestSupport::makeTempDirectory("es-de-profile-emit")};
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-profile-emit"};
+    const fs::path directory {tempDirectory.path()};
     ProfileDatabase database {(directory / "profile.db").string()};
     EXPECT(database.isResolved());
     RevisionStore revisions {database};
     ProfileSettings::Store store {database, revisions};
     EXPECT(store.buildPayload() == emitted);
 }
+
+namespace
+{
+    std::string normalizedDdl(const std::string& sql)
+    {
+        std::string normalized;
+        bool pendingSpace {false};
+        for (const unsigned char character : sql) {
+            if (std::isspace(character)) {
+                pendingSpace = !normalized.empty();
+                continue;
+            }
+            if (pendingSpace) {
+                normalized.push_back(' ');
+                pendingSpace = false;
+            }
+            normalized.push_back(static_cast<char>(character));
+        }
+        return normalized;
+    }
+
+    std::vector<std::string> schemaDdl(sqlite3* db)
+    {
+        std::vector<std::string> rows;
+        sqlite3_stmt* statement {nullptr};
+        const char* sql {
+            "SELECT type || ':' || name || ':' || COALESCE(sql, '') FROM sqlite_master "
+            "WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name"};
+        if (sqlite3_prepare_v2(db, sql, -1, &statement, nullptr) != SQLITE_OK)
+            return rows;
+        while (sqlite3_step(statement) == SQLITE_ROW) {
+            const unsigned char* column {sqlite3_column_text(statement, 0)};
+            rows.emplace_back(
+                column == nullptr ?
+                    std::string {} :
+                    normalizedDdl(std::string {
+                        reinterpret_cast<const char*>(column),
+                        static_cast<std::size_t>(sqlite3_column_bytes(statement, 0))}));
+        }
+        sqlite3_finalize(statement);
+        return rows;
+    }
+} // namespace
+
+TEST_CASE(seededUiSchemaDdlMatchesCppCurrentSchema)
+{
+    ProfileDatabaseTestSupport::TempDirectory directory {"es-de-profile-ddl"};
+    const fs::path databasePath {directory.path() / "seeded.db"};
+    const fs::path cppDatabasePath {directory.path() / "cpp.db"};
+    const fs::path specPath {directory.path() / "spec.json"};
+    {
+        std::ofstream spec {specPath, std::ios::binary | std::ios::trunc};
+        spec
+            << R"({"profile_meta":{"profile_id":"bbb35f7a-a579-4721-8510-2f777c27225a","display_name":"David","avatar_id":"dog"}})";
+    }
+    std::string output;
+    EXPECT(runSeeder(databasePath, specPath, output));
+    if (!fs::exists(databasePath))
+        return;
+
+    ProfileDatabase seeded {databasePath.string(), ProfileDatabase::OpenMode::readOnly};
+    ProfileDatabase cpp {cppDatabasePath.string()};
+    EXPECT(seeded.isResolved());
+    EXPECT(cpp.isResolved());
+    if (!seeded.isResolved() || !cpp.isResolved())
+        return;
+    const std::vector<std::string> seededSchema {schemaDdl(seeded.handle())};
+    const std::vector<std::string> cppSchema {schemaDdl(cpp.handle())};
+    EXPECT(!seededSchema.empty());
+    EXPECT(seededSchema == cppSchema);
+    if (seededSchema != cppSchema) {
+        std::printf("    Python schema objects: %zu, C++ schema objects: %zu\n",
+                    seededSchema.size(), cppSchema.size());
+        for (const std::string& row : seededSchema)
+            std::printf("    python %s\n", row.c_str());
+        for (const std::string& row : cppSchema)
+            std::printf("    cpp    %s\n", row.c_str());
+    }
+}
+#endif

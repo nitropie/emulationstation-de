@@ -125,10 +125,7 @@ public:
     }
 
     void onFileChanged(FileData* file, bool reloadGamelist);
-    void triggerGameLaunch(FileData* game)
-    {
-        mGameToLaunch = game;
-    };
+    void triggerGameLaunch(FileData* game) { mGameToLaunch = game; };
     const bool getGameLaunchTriggered() { return (mGameToLaunch != nullptr); }
 
     bool input(InputConfig* config, Input input) override;
@@ -212,8 +209,7 @@ private:
     void doLaunch(FileData* game,
                   const std::string& label,
                   const FileData::LaunchSelection* selection = nullptr);
-    void presentLaunchOutcome(FileData* game,
-                              const LaunchPresets::LaunchOutcome& outcome);
+    void presentLaunchOutcome(FileData* game, const LaunchPresets::LaunchOutcome& outcome);
     void cancelSplashLaunch();
 
     Renderer* mRenderer;

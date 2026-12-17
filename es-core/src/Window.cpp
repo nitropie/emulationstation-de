@@ -125,8 +125,8 @@ std::string Window::getSplashImagePath()
 {
     const std::string splashScreenStyle {
         Utils::String::trim(Settings::getInstance()->getString("SplashScreenStyle"))};
-    return splashScreenStyle == "nitropie-neon" ? ":/graphics/splash_nitropie_neon.svg"
-                                                : ":/graphics/splash.svg";
+    return splashScreenStyle == "nitropie-neon" ? ":/graphics/splash_nitropie_neon.svg" :
+                                                  ":/graphics/splash.svg";
 }
 
 bool Window::init(bool resized)
@@ -776,8 +776,7 @@ void Window::render()
         // the screensaver in the background when running a game.
         else if (mGameLaunchedState)
             mTimeSinceLastInput = 0;
-        else if (!isProcessing() && mScreensaver != nullptr &&
-                 !mScreensaver->isScreensaverActive())
+        else if (!isProcessing() && mScreensaver != nullptr && !mScreensaver->isScreensaverActive())
             startScreensaver(true);
     }
 
@@ -862,10 +861,10 @@ void Window::renderSplashScreen(SplashScreenState state, float progress)
     if (mSplashNeonMode) {
         const glm::vec2 splashSize {mSplash->getSize()};
         const bool fullyLit {state == SplashScreenState::RELOADING || progress >= 1.0f};
-        const auto nowMs {static_cast<std::uint32_t>(
-            std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::chrono::steady_clock::now().time_since_epoch())
-                .count())};
+        const auto nowMs {
+            static_cast<std::uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                           std::chrono::steady_clock::now().time_since_epoch())
+                                           .count())};
         const auto intensities {mSplashNeonAnimation.evaluate(progress, nowMs, fullyLit)};
 
         if (fullyLit) {
@@ -1015,10 +1014,9 @@ void Window::setHelpPrompts(const std::vector<HelpPrompt>& prompts)
 
     // Preserve caller order when prompts contain empty-label icon groups; otherwise
     // sort so prompts are always displayed in the standard order on screen.
-    const bool hasIconGroup {std::any_of(addPrompts.cbegin(), addPrompts.cend(),
-                                         [](const HelpPrompt& prompt) {
-                                             return prompt.second.empty();
-                                         })};
+    const bool hasIconGroup {
+        std::any_of(addPrompts.cbegin(), addPrompts.cend(),
+                    [](const HelpPrompt& prompt) { return prompt.second.empty(); })};
     if (!hasIconGroup) {
         std::sort(addPrompts.begin(), addPrompts.end(),
                   [](const HelpPrompt& a, const HelpPrompt& b) -> bool {

@@ -34,9 +34,9 @@
 #include "animations/MoveCameraAnimation.h"
 #include "guis/GuiApplicationUpdater.h"
 #include "guis/GuiGameImporter.h"
-#include "guis/GuiLaunchPresets.h"
 #include "guis/GuiGuestMenu.h"
 #include "guis/GuiKioskMenu.h"
+#include "guis/GuiLaunchPresets.h"
 #include "guis/GuiMenu.h"
 #include "guis/GuiOptionEditor.h"
 #include "guis/GuiTextEditKeyboardPopup.h"
@@ -472,9 +472,9 @@ void ViewController::profileUnresolvedDialog()
 
     const bool recoverable {ProfileMode::hasRecoverableStore()};
     if (recoverable) {
-        message += "\n\n" +
-                   _("A BACKUP IS AVAILABLE. RECOVERING IT RESTORES THE LAST GOOD COPY AND "
-                     "DISCARDS THE CHANGES THAT COULD NOT BE READ.");
+        message +=
+            "\n\n" + _("A BACKUP IS AVAILABLE. RECOVERING IT RESTORES THE LAST GOOD COPY AND "
+                       "DISCARDS THE CHANGES THAT COULD NOT BE READ.");
     }
 
     const auto quit = [] {
@@ -501,8 +501,8 @@ void ViewController::profileUnresolvedDialog()
                                      0.55f * (1.778f / mRenderer->getScreenAspectRatio())};
 
     if (recoverable) {
-        mWindow->pushGui(new GuiMsgBox(message, _("RECOVER FROM BACKUP"), recover, _("QUIT"),
-                                       quit, "", nullptr, "", nullptr, nullptr, true, true,
+        mWindow->pushGui(new GuiMsgBox(message, _("RECOVER FROM BACKUP"), recover, _("QUIT"), quit,
+                                       "", nullptr, "", nullptr, nullptr, true, true,
                                        widthMultiplier));
     }
     else {
@@ -1222,16 +1222,15 @@ void ViewController::presentLaunchOutcome(FileData* game,
     if (mCurrentView)
         mCurrentView->pauseViewVideos();
     if (outcome.configurationError) {
-        mWindow->pushGui(new GuiMsgBox(std::string {_("CONFIGURATION ERROR")} + "\n\n" +
-                                      outcome.configError));
+        mWindow->pushGui(
+            new GuiMsgBox(std::string {_("CONFIGURATION ERROR")} + "\n\n" + outcome.configError));
         return;
     }
     if (outcome.adHocFailure) {
-        const bool editingAllowed {
-            !UIModeController::getInstance()->isUIModeKid() &&
-            ProfileRbac::canManageOwnSettings(ProfileRbac::current())};
-        const std::string dialogText {Utils::String::format(
-            _("AD-HOC LAUNCH FAILED\n\nEXIT STATUS %i"), outcome.exitCode)};
+        const bool editingAllowed {!UIModeController::getInstance()->isUIModeKid() &&
+                                   ProfileRbac::canManageOwnSettings(ProfileRbac::current())};
+        const std::string dialogText {
+            Utils::String::format(_("AD-HOC LAUNCH FAILED\n\nEXIT STATUS %i"), outcome.exitCode)};
         if (!editingAllowed) {
             mWindow->pushGui(new GuiMsgBox(dialogText));
             return;
@@ -1242,23 +1241,21 @@ void ViewController::presentLaunchOutcome(FileData* game,
         const std::string sourceUuid {outcome.sourcePresetUuid};
         const std::string launcherLabel {outcome.launcherLabel};
         const std::string optionSetJson {outcome.optionSetJson};
-        const std::function<void()> resetCallback {
-            [editedAdHoc, system, gameKey, game] {
-                if (!ProfileRbac::canManageOwnSettings(ProfileRbac::current()) ||
-                    UIModeController::getInstance()->isUIModeKid()) {
-                    LOG(LogWarning) << "Ad-hoc reset is not available in this session mode";
-                    return;
+        const std::function<void()> resetCallback {[editedAdHoc, system, gameKey, game] {
+            if (!ProfileRbac::canManageOwnSettings(ProfileRbac::current()) ||
+                UIModeController::getInstance()->isUIModeKid()) {
+                LOG(LogWarning) << "Ad-hoc reset is not available in this session mode";
+                return;
+            }
+            if (!editedAdHoc) {
+                ProfilePresets::Store* store {ProfileMode::presetStore()};
+                std::string resetError;
+                if (!LaunchPresets::discardAdHocDefault(store, system, gameKey, resetError)) {
+                    LOG(LogWarning) << "Could not discard the ad-hoc configuration: " << resetError;
                 }
-                if (!editedAdHoc) {
-                    ProfilePresets::Store* store {ProfileMode::presetStore()};
-                    std::string resetError;
-                    if (!LaunchPresets::discardAdHocDefault(store, system, gameKey, resetError)) {
-                        LOG(LogWarning) << "Could not discard the ad-hoc configuration: "
-                                        << resetError;
-                    }
-                }
-                ViewController::getInstance()->refreshAdHocGameViews(game);
-            }};
+            }
+            ViewController::getInstance()->refreshAdHocGameViews(game);
+        }};
         const std::function<void()> reconfigureCallback {
             [game, sourceUuid, launcherLabel, optionSetJson] {
                 std::string openError;
@@ -1269,7 +1266,7 @@ void ViewController::presentLaunchOutcome(FileData* game,
                 }
             }};
         mWindow->pushGui(new GuiMsgBox(dialogText, _("RESET"), resetCallback, _("RECONFIGURE"),
-                                      reconfigureCallback));
+                                       reconfigureCallback));
         return;
     }
     if (!outcome.adHocPersistError.empty()) {
@@ -1345,7 +1342,7 @@ void ViewController::refreshAdHocGameViews(FileData* game)
     refreshAdHocMarkers();
     FileData* source {game->getSourceFileData()};
     CollectionSystemsManager::getInstance()->refreshCollectionSystems(source != nullptr ? source :
-                                                                                    game);
+                                                                                          game);
     std::vector<SystemData*> targets;
     SystemData* sourceSystem {source != nullptr ? source->getSystem() : game->getSystem()};
     if (sourceSystem != nullptr)

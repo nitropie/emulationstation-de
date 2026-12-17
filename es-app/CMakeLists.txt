@@ -611,6 +611,9 @@ if(BUILD_TESTS)
                             "build")
     endif()
 
+    # REQUIRED: a missing interpreter must fail the configure, never skip the UI test.
+    find_program(PYTHON3_EXECUTABLE python3 REQUIRED)
+
     # Give the codec suite its own frontend. The normal executable and the legacy UI suite
     # continue using the existing driver without codec test instrumentation.
     add_library(es-app-codec-test-objects OBJECT ${ES_APP_OBJECT_SOURCES} ${ES_HEADERS}
@@ -628,6 +631,7 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/GamelistPathTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/FileDataSortTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/LaunchCommandTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/LaunchPresetTestSupport.h
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/SystemCommandParserTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ConfiguratorClientTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/LaunchPresetTests.cpp
@@ -681,7 +685,8 @@ if(BUILD_TESTS)
                                ES_APP_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data"
                                ES_CORE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../es-core/tests/data"
                                ES_APP_UI_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/ui"
-                               ES_APP_RESOURCES_DIR="${CMAKE_SOURCE_DIR}/resources")
+                               ES_APP_RESOURCES_DIR="${CMAKE_SOURCE_DIR}/resources"
+                               PYTHON3_EXECUTABLE="${PYTHON3_EXECUTABLE}")
     # Same link line as es-app, as linking es-core pulls in the static LunaSVG library. The
     # application objects come first so the linker resolves their es-core references.
     target_link_libraries(es-app-tests ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS}
@@ -701,8 +706,6 @@ if(BUILD_TESTS)
                           es-app-codec-test-objects es-core lunasvg::lunasvg)
 
     # Runs the real frontend headless and drives it with injected SDL input.
-    # REQUIRED: a missing interpreter must fail the configure, never skip the UI test.
-    find_program(PYTHON3_EXECUTABLE python3 REQUIRED)
     if(PYTHON3_EXECUTABLE)
         add_test(NAME es-ui-tests
                  COMMAND ${PYTHON3_EXECUTABLE}

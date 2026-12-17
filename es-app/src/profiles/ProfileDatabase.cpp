@@ -126,9 +126,10 @@ namespace
     };
 
     const char* const kSchemaV1Tables[] {
-        "play_status",       "revisions",         "scope_heads",        "profile_meta",
-        "ui_settings",       "system_prefs",      "game_prefs",         "custom_collections",
-        "custom_collection_items", "override_blobs", "game_launch_configs", "game_launch_files",
+        "play_status",    "revisions",           "scope_heads",
+        "profile_meta",   "ui_settings",         "system_prefs",
+        "game_prefs",     "custom_collections",  "custom_collection_items",
+        "override_blobs", "game_launch_configs", "game_launch_files",
     };
 
     const char* const kSchemaV1Indexes[] {"idx_revisions_scope"};
@@ -179,11 +180,8 @@ namespace
     const char* const kSchemaV2Indexes[] {"idx_user_presets_system"};
 
     // True when an object of `type` ("table" or "index") with that exact name exists.
-    bool objectExists(sqlite3* db,
-                      const char* type,
-                      const char* name,
-                      bool& exists,
-                      std::string& error)
+    bool objectExists(
+        sqlite3* db, const char* type, const char* name, bool& exists, std::string& error)
     {
         exists = false;
         ProfileSqlite::Statement statement;
@@ -235,20 +233,18 @@ namespace
 } // namespace
 
 ProfileDatabase::ProfileDatabase(std::string dbPath, OpenMode mode)
-    : mPath {std::move(dbPath)}, mMode {mode}
+    : mPath {std::move(dbPath)}
+    , mMode {mode}
 {
     open();
 }
 
-ProfileDatabase::~ProfileDatabase()
-{
-    close();
-}
+ProfileDatabase::~ProfileDatabase() { close(); }
 
 void ProfileDatabase::open()
 {
-    int flags {mMode == OpenMode::readWrite ? SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE
-                                            : SQLITE_OPEN_READONLY};
+    int flags {mMode == OpenMode::readWrite ? SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE :
+                                              SQLITE_OPEN_READONLY};
     // Never follow a symlink planted in place of the profile's database.
     flags |= SQLITE_OPEN_NOFOLLOW;
 
@@ -275,8 +271,7 @@ void ProfileDatabase::open()
         }
 
         if (status != SQLITE_OK) {
-            const std::string reason {db != nullptr ? sqlite3_errmsg(db)
-                                                    : "cannot open the file"};
+            const std::string reason {db != nullptr ? sqlite3_errmsg(db) : "cannot open the file"};
             if (db != nullptr)
                 sqlite3_close(db);
             reject("cannot open " + mPath + ": " + reason);
@@ -286,8 +281,7 @@ void ProfileDatabase::open()
     else {
         status = sqlite3_open_v2(mPath.c_str(), &db, flags, nullptr);
         if (status != SQLITE_OK) {
-            const std::string reason {db != nullptr ? sqlite3_errmsg(db)
-                                                    : "cannot open the file"};
+            const std::string reason {db != nullptr ? sqlite3_errmsg(db) : "cannot open the file"};
             if (db != nullptr)
                 sqlite3_close(db);
             reject("cannot open " + mPath + ": " + reason);
@@ -303,7 +297,7 @@ void ProfileDatabase::open()
 
     if (mSchemaVersion > kSchemaVersion) {
         reject("the profile database was written by a newer frontend (schema " +
-               std::to_string(mSchemaVersion) + ")" );
+               std::to_string(mSchemaVersion) + ")");
         return;
     }
     if (mSchemaVersion < 0) {
@@ -424,8 +418,7 @@ bool ProfileDatabase::configureJournal()
         return true;
     };
     if (!equalsIgnoreCase(journalMode, "wal")) {
-        reject("cannot switch the WAL journal mode: the database reported \"" + journalMode +
-               "\"");
+        reject("cannot switch the WAL journal mode: the database reported \"" + journalMode + "\"");
         return false;
     }
     if (!ProfileSqlite::exec(mDb, "PRAGMA synchronous = FULL", error)) {
@@ -536,8 +529,7 @@ bool ProfileDatabase::createSchemaV1()
         }
     }
 
-    if (!ProfileSqlite::exec(mDb, "PRAGMA user_version = 1", error) ||
-        !transaction.commit(error)) {
+    if (!ProfileSqlite::exec(mDb, "PRAGMA user_version = 1", error) || !transaction.commit(error)) {
         std::string rollbackError;
         transaction.rollback(rollbackError);
         reject("cannot record the v1 profile database schema version: " + error);
@@ -583,8 +575,7 @@ bool ProfileDatabase::applySchemaV2()
         }
     }
 
-    if (!ProfileSqlite::exec(mDb, "PRAGMA user_version = 2", error) ||
-        !transaction.commit(error)) {
+    if (!ProfileSqlite::exec(mDb, "PRAGMA user_version = 2", error) || !transaction.commit(error)) {
         std::string rollbackError;
         transaction.rollback(rollbackError);
         reject("cannot record the profile database schema version 2: " + error);
@@ -604,8 +595,8 @@ bool ProfileDatabase::checkpointTruncate(std::string& error)
 
     int logFrames {0};
     int checkpointedFrames {0};
-    const int status {sqlite3_wal_checkpoint_v2(
-        mDb, nullptr, SQLITE_CHECKPOINT_TRUNCATE, &logFrames, &checkpointedFrames)};
+    const int status {sqlite3_wal_checkpoint_v2(mDb, nullptr, SQLITE_CHECKPOINT_TRUNCATE,
+                                                &logFrames, &checkpointedFrames)};
     if (status != SQLITE_OK) {
         error = "cannot checkpoint the profile database: " + std::string {sqlite3_errmsg(mDb)};
         return false;

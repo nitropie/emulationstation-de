@@ -30,7 +30,6 @@ namespace UiTest
         key,
         controller,
         text,
-        openOptionEditor,
         passcodeVerify,
         passcodeVerifyNoCancel,
         passcodeSet,

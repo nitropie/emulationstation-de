@@ -66,9 +66,7 @@ namespace LaunchPresets
                       const Configurator::Value& value,
                       std::string& error);
         bool setBool(const std::string& optionId, bool value, std::string& error);
-        bool setEnum(const std::string& optionId,
-                     const std::string& value,
-                     std::string& error);
+        bool setEnum(const std::string& optionId, const std::string& value, std::string& error);
 
         void refreshVisibility();
 

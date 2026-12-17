@@ -1,18 +1,7 @@
 {
   "ad_hoc_configs": [],
   "game_prefs": [],
-  "play_status": [
-    {
-      "completed": 0,
-      "favorite": 0,
-      "lastplayed": "20261215T160659",
-      "playcount": 2,
-      "playtime_sec": 0,
-      "record_path": "Test Game.nes",
-      "record_type": "game",
-      "system": "nes"
-    }
-  ],
+  "play_status": [],
   "profile_meta": [
     {
       "avatar_id": "dog",

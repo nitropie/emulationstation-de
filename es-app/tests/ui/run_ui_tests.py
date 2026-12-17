@@ -29,6 +29,7 @@ import threading
 import time
 import urllib.parse
 import xml.etree.ElementTree as ET
+import xml.sax.saxutils
 import zlib
 
 SHUTDOWN_RE = re.compile(r"^\[ui-test\] shutdown-command (\S+)$")
@@ -472,7 +473,7 @@ def _insert_history_revision(connection, heads, entry, where):
 
 
 def seed_profile_database(path, spec):
-    """Creates a cleanly checkpointed v1 profile.db from a seeding spec.
+    """Creates a cleanly checkpointed profile.db at schema_version (current schema by default).
 
     Every seeded profile_meta, system_prefs and game_prefs row gets exactly one seed revision and
     one scope head, in a deterministic order: profile_meta first, then the system preferences by
@@ -499,7 +500,8 @@ def seed_profile_database(path, spec):
             fail(f"{path}: could not switch the seeded database to WAL")
         connection.execute("PRAGMA foreign_keys = ON")
         schema_version = spec.get("schema_version", PROFILE_DB_SCHEMA_VERSION)
-        if not isinstance(schema_version, int) or schema_version < 1:
+        if (isinstance(schema_version, bool) or not isinstance(schema_version, int) or
+                schema_version < 1):
             fail(f"{path}: schema_version must be a positive integer")
         for statement in PROFILE_DB_SCHEMA_V1:
             connection.execute(statement)
@@ -1159,7 +1161,8 @@ def stage_gamelist_data(fixture_root, home, appdata, copy_profile_state=True):
     run_dir = os.path.dirname(appdata)
     with open(os.path.join(fixture_root, "custom_systems", "es_systems.xml"),
               encoding="utf-8") as handle:
-        es_systems = handle.read().replace("@RUN@", run_dir)
+        es_systems = handle.read().replace(
+            "@RUN@", xml.sax.saxutils.escape(run_dir, {'"': "&quot;", "'": "&apos;"}))
     with open(os.path.join(appdata, "custom_systems", "es_systems.xml"), "w",
               encoding="utf-8") as handle:
         handle.write(es_systems)
@@ -1207,7 +1210,10 @@ def stage_gamelist(fixture_root, run_dir):
     home = os.path.join(run_dir, "home")
     appdata = os.path.join(run_dir, "appdata")
     stage_gamelist_data(fixture_root, home, appdata)
-    return home, appdata, {}
+    runtime_dir = os.path.join(run_dir, "runtime")
+    os.makedirs(runtime_dir, exist_ok=True)
+    os.chmod(runtime_dir, 0o700)
+    return home, appdata, {"XDG_RUNTIME_DIR": runtime_dir}
 
 
 def profile_bundle_inputs(fixture_root, profile, extra_seed=(), extra_policy=()):
@@ -1681,13 +1687,19 @@ def check_unchanged(run_dir, relatives, before, label):
 
 
 def check_log(appdata, expectations, label):
-    """Checks `logAbsent` and `logPresent` against the frontend's own log."""
+    """Checks `logAbsent`, `logPresent` and `logCounts` against the frontend's own log."""
     absent = expectations.get("logAbsent", [])
     present = expectations.get("logPresent", [])
+    counts = expectations.get("logCounts", {})
     for patterns in (absent, present):
         if not isinstance(patterns, list) or not all(isinstance(p, str) and p for p in patterns):
             fail(f"{label}: log patterns must be non-empty strings")
-    if not absent and not present:
+    if not isinstance(counts, dict) or not all(
+            isinstance(pattern, str) and pattern and
+            isinstance(count, int) and not isinstance(count, bool) and count >= 0
+            for pattern, count in counts.items()):
+        fail(f"{label}: logCounts must map non-empty strings to non-negative integers")
+    if not absent and not present and not counts:
         return {}
     path = os.path.join(appdata, "logs", "es_log.txt")
     if not os.path.isfile(path):
@@ -1700,10 +1712,11 @@ def check_log(appdata, expectations, label):
     for pattern in present:
         if pattern not in text:
             fail(f"{label}: es_log.txt does not contain {pattern!r}")
-    for pattern, count in expectations.get("logCounts", {}).items():
-        if text.count(pattern) != count:
-            fail(f"{label}: expected {count} occurrences of {pattern!r}, got {text.count(pattern)}")
-    return {"absent": list(absent), "present": list(present)}
+    for pattern, count in counts.items():
+        actual = text.count(pattern)
+        if actual != count:
+            fail(f"{label}: expected {count} occurrences of {pattern!r}, got {actual}")
+    return {"absent": list(absent), "present": list(present), "counts": dict(counts)}
 
 
 def check_same_frames(captures, pairs, label):

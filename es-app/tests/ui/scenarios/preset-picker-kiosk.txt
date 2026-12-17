@@ -22,7 +22,7 @@ key return up
 wait-frames 5
 key return down
 key return up
-wait-text "LAUNCH PRESETS" 300
+wait-text "launch-presets screen=presets" 300
 assert-text "launch-presets screen=presets system=nes launchOnly=1"
 key return down
 key return up

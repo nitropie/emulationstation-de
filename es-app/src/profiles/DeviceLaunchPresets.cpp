@@ -3,6 +3,7 @@
 //  ES-DE Frontend
 //  DeviceLaunchPresets.cpp
 //
+//  Parser and lookup tables for the device launch presets and legacy launch defaults files.
 //
 
 #include "profiles/DeviceLaunchPresets.h"
@@ -153,8 +154,7 @@ namespace LaunchPresets
         std::map<std::string, DeviceSystem> parsedSystems;
         for (rapidjson::Value::ConstMemberIterator system {systems->MemberBegin()};
              system != systems->MemberEnd(); ++system) {
-            const std::string systemName {system->name.GetString(),
-                                          system->name.GetStringLength()};
+            const std::string systemName {system->name.GetString(), system->name.GetStringLength()};
             if (systemName.empty()) {
                 error = "the launch presets document has an empty system name";
                 return false;
@@ -226,8 +226,7 @@ namespace LaunchPresets
         return loadLaunchDefaultsFromJson(text, error);
     }
 
-    bool DevicePresetReader::loadLaunchDefaultsFromJson(const std::string& json,
-                                                        std::string& error)
+    bool DevicePresetReader::loadLaunchDefaultsFromJson(const std::string& json, std::string& error)
     {
         rapidjson::Document document;
         if (!ProfileJson::parseObject(json, document, error))
@@ -241,8 +240,7 @@ namespace LaunchPresets
         std::map<std::string, std::map<std::string, std::string>> parsed;
         for (rapidjson::Value::ConstMemberIterator system {document.MemberBegin()};
              system != document.MemberEnd(); ++system) {
-            const std::string systemName {system->name.GetString(),
-                                          system->name.GetStringLength()};
+            const std::string systemName {system->name.GetString(), system->name.GetStringLength()};
             if (systemName.empty()) {
                 error = "launch_defaults.json has an empty system name";
                 return false;
@@ -285,10 +283,9 @@ namespace LaunchPresets
         const DeviceSystem* entry {findSystem(system)};
         if (entry == nullptr)
             return nullptr;
-        const auto found {std::find_if(entry->presets.begin(), entry->presets.end(),
-                                       [&uuid](const DevicePreset& preset) {
-                                           return preset.uuid == uuid;
-                                       })};
+        const auto found {
+            std::find_if(entry->presets.begin(), entry->presets.end(),
+                         [&uuid](const DevicePreset& preset) { return preset.uuid == uuid; })};
         return found == entry->presets.end() ? nullptr : &*found;
     }
 
@@ -297,10 +294,9 @@ namespace LaunchPresets
         const DeviceSystem* entry {findSystem(system)};
         if (entry == nullptr)
             return nullptr;
-        const auto found {std::find_if(entry->presets.begin(), entry->presets.end(),
-                                       [](const DevicePreset& preset) {
-                                           return preset.systemDefault;
-                                       })};
+        const auto found {
+            std::find_if(entry->presets.begin(), entry->presets.end(),
+                         [](const DevicePreset& preset) { return preset.systemDefault; })};
         return found == entry->presets.end() ? nullptr : &*found;
     }
 
@@ -325,8 +321,7 @@ namespace LaunchPresets
     }
 
     const DevicePreset* DevicePresetReader::resolveLaunchDefaultLabel(
-        const std::string& system,
-        const std::string& label) const
+        const std::string& system, const std::string& label) const
     {
         if (const DevicePreset* alias {findAlias(system, label)})
             return alias;

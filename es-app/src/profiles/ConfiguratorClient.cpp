@@ -3,6 +3,9 @@
 //  ES-DE Frontend
 //  ConfiguratorClient.cpp
 //
+//  Subprocess client and schema validation for the configurator options, validate and migrate
+//  protocol. Descriptors are cached per launcher prefix and system.
+//
 
 #include "profiles/ConfiguratorClient.h"
 
@@ -64,8 +67,7 @@ namespace
         return true;
     }
 
-    bool parseClassification(const std::string& text,
-                             Configurator::Classification& classification)
+    bool parseClassification(const std::string& text, Configurator::Classification& classification)
     {
         if (text == "compatible")
             classification = Configurator::Classification::Compatible;
@@ -127,8 +129,8 @@ namespace
                                             "descriptor component", 1))
                 return failParse(error, parseError);
             if (parsed.findComponent(entry.id) != nullptr)
-                return failParse(error, "options descriptor has duplicate component \"" +
-                                            entry.id + "\"");
+                return failParse(error,
+                                 "options descriptor has duplicate component \"" + entry.id + "\"");
             parsed.components.push_back(std::move(entry));
         }
 
@@ -158,8 +160,8 @@ namespace
                 return failParse(error, "descriptor option \"" + entry.id +
                                             "\" names an unknown component");
             if (parsed.findOption(entry.id) != nullptr)
-                return failParse(error, "options descriptor has duplicate option \"" + entry.id +
-                                            "\"");
+                return failParse(error,
+                                 "options descriptor has duplicate option \"" + entry.id + "\"");
 
             std::string typeText;
             if (!ProfileJson::readStringMember(option, "type", typeText, parseError,
@@ -170,16 +172,16 @@ namespace
             else if (typeText == "enum")
                 entry.type = Configurator::OptionType::Enum;
             else
-                return failParse(error, "descriptor option \"" + entry.id +
-                                            "\" has an unknown type");
+                return failParse(error,
+                                 "descriptor option \"" + entry.id + "\" has an unknown type");
 
             const rapidjson::Value* defaultValue {nullptr};
             if (!ProfileJson::requireMember(option, "default", defaultValue, parseError,
                                             "descriptor option"))
                 return failParse(error, parseError);
             if (!ProfileJson::parseValue(*defaultValue, entry.defaultValue))
-                return failParse(error, "descriptor option \"" + entry.id +
-                                            "\" has an invalid default");
+                return failParse(error,
+                                 "descriptor option \"" + entry.id + "\" has an invalid default");
 
             const auto valuesMember {option.FindMember("values")};
             if (valuesMember != option.MemberEnd()) {
@@ -201,19 +203,19 @@ namespace
             }
             if (entry.type == Configurator::OptionType::Bool) {
                 if (!entry.values.empty())
-                    return failParse(error, "bool descriptor option \"" + entry.id +
-                                                "\" has enum values");
+                    return failParse(error,
+                                     "bool descriptor option \"" + entry.id + "\" has enum values");
                 if (entry.defaultValue.kind != Configurator::ValueKind::Bool)
                     return failParse(error, "descriptor option \"" + entry.id +
                                                 "\" has a non-boolean default");
             }
             else {
                 if (entry.values.empty())
-                    return failParse(error, "enum descriptor option \"" + entry.id +
-                                                "\" has no values");
+                    return failParse(error,
+                                     "enum descriptor option \"" + entry.id + "\" has no values");
                 if (entry.defaultValue.kind != Configurator::ValueKind::String ||
-                    std::find(entry.values.begin(), entry.values.end(),
-                              entry.defaultValue.text) == entry.values.end())
+                    std::find(entry.values.begin(), entry.values.end(), entry.defaultValue.text) ==
+                        entry.values.end())
                     return failParse(error, "descriptor option \"" + entry.id +
                                                 "\" has a default outside its values");
             }
@@ -258,8 +260,8 @@ namespace
             if (!reason->IsNull()) {
                 if (!reason->IsString())
                     return failParse(error, "availability has a non-string reason");
-                entry.availability.reason = std::string {reason->GetString(),
-                                                         reason->GetStringLength()};
+                entry.availability.reason =
+                    std::string {reason->GetString(), reason->GetStringLength()};
             }
 
             parsed.options.push_back(std::move(entry));
@@ -344,10 +346,9 @@ namespace
         for (const rapidjson::Value& component : components->GetArray()) {
             if (!component.IsObject())
                 return failParse(error, "validate component is not an object");
-            if (!ProfileJson::onlyAllowedKeys(component,
-                                              {"id", "version", "status", "targetVersion",
-                                               "reason"},
-                                              parseError, "validate component"))
+            if (!ProfileJson::onlyAllowedKeys(
+                    component, {"id", "version", "status", "targetVersion", "reason"}, parseError,
+                    "validate component"))
                 return failParse(error, parseError);
             Configurator::ComponentClassification entry;
             if (!ProfileJson::readStringMember(component, "id", entry.id, parseError,
@@ -356,8 +357,8 @@ namespace
                                             "validate component", 1))
                 return failParse(error, parseError);
             if (!componentIds.insert(entry.id).second)
-                return failParse(error, "validate result has duplicate component \"" + entry.id +
-                                            "\"");
+                return failParse(error,
+                                 "validate result has duplicate component \"" + entry.id + "\"");
             std::string componentStatus;
             if (!ProfileJson::readStringMember(component, "status", componentStatus, parseError,
                                                "validate component"))
@@ -433,8 +434,7 @@ namespace
             return false;
 
         std::string parseError;
-        if (!ProfileJson::validateOptionSet(document, expectedSystem, parseError,
-                                            "migrate output"))
+        if (!ProfileJson::validateOptionSet(document, expectedSystem, parseError, "migrate output"))
             return failParse(error, parseError);
         return true;
     }
@@ -466,10 +466,7 @@ namespace
         return true;
     }
 
-    void readAvailable(const int fd,
-                       std::string& output,
-                       bool& closed,
-                       bool& failed)
+    void readAvailable(const int fd, std::string& output, bool& closed, bool& failed)
     {
         char buffer[8192];
         for (;;) {
@@ -498,8 +495,7 @@ namespace
     void reapAfterFailure(const pid_t pid)
     {
         int status {0};
-        while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
-        }
+        while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
     }
 #endif
 
@@ -515,8 +511,7 @@ namespace
         stdoutText.clear();
         stderrText.clear();
         if (launcherPrefix.empty()) {
-            error = Configurator::Error {Configurator::ErrorKind::InvalidRequest,
-                                         "invalid-request",
+            error = Configurator::Error {Configurator::ErrorKind::InvalidRequest, "invalid-request",
                                          "the launcher prefix is empty", -1};
             return false;
         }
@@ -576,10 +571,10 @@ namespace
         if (pipeFailed) {
             closePipe(outPipe);
             closePipe(errPipe);
-            error = Configurator::Error {
-                Configurator::ErrorKind::LaunchFailed, "launch-failed",
-                "cannot create configurator output pipes: " + std::string {std::strerror(pipeErrno)},
-                -1};
+            error = Configurator::Error {Configurator::ErrorKind::LaunchFailed, "launch-failed",
+                                         "cannot create configurator output pipes: " +
+                                             std::string {std::strerror(pipeErrno)},
+                                         -1};
             return false;
         }
 
@@ -665,8 +660,7 @@ namespace
             const long long remainingCount {remaining.count()};
             const int waitMs {remainingCount <= 0 ?
                                   0 :
-                                  (remainingCount > 50 ? 50 :
-                                                         static_cast<int>(remainingCount))};
+                                  (remainingCount > 50 ? 50 : static_cast<int>(remainingCount))};
             pollfd descriptors[2];
             nfds_t count {0};
             if (!outClosed)
@@ -717,10 +711,10 @@ namespace
         ::close(outPipe[0]);
         ::close(errPipe[0]);
         if (timedOut) {
-            error = Configurator::Error {
-                Configurator::ErrorKind::Timeout, "timeout",
-                "the configurator did not answer within " + std::to_string(timeout.count()) + "ms",
-                -1};
+            error = Configurator::Error {Configurator::ErrorKind::Timeout, "timeout",
+                                         "the configurator did not answer within " +
+                                             std::to_string(timeout.count()) + "ms",
+                                         -1};
             return false;
         }
         if (waitFailed) {
@@ -730,10 +724,10 @@ namespace
             return false;
         }
         if (pollFailed) {
-            error = Configurator::Error {
-                Configurator::ErrorKind::InvalidOutput, "invalid-output",
-                "cannot poll the configurator output: " + std::string {std::strerror(pollErrno)},
-                -1};
+            error = Configurator::Error {Configurator::ErrorKind::InvalidOutput, "invalid-output",
+                                         "cannot poll the configurator output: " +
+                                             std::string {std::strerror(pollErrno)},
+                                         -1};
             return false;
         }
         if (readFailed) {
@@ -751,9 +745,9 @@ namespace
 #else
         (void)arguments;
         (void)timeout;
-        error = Configurator::Error {Configurator::ErrorKind::LaunchFailed, "launch-failed",
-                                     "the configurator client is not available on this platform",
-                                     -1};
+        error =
+            Configurator::Error {Configurator::ErrorKind::LaunchFailed, "launch-failed",
+                                 "the configurator client is not available on this platform", -1};
         return false;
 #endif
     }
@@ -823,19 +817,17 @@ namespace Configurator
 
     const DescriptorComponent* OptionDescriptor::findComponent(const std::string& id) const
     {
-        const auto found {std::find_if(components.begin(), components.end(),
-                                       [&id](const DescriptorComponent& component) {
-                                           return component.id == id;
-                                       })};
+        const auto found {std::find_if(
+            components.begin(), components.end(),
+            [&id](const DescriptorComponent& component) { return component.id == id; })};
         return found == components.end() ? nullptr : &*found;
     }
 
     const DescriptorOption* OptionDescriptor::findOption(const std::string& id) const
     {
-        const auto found {std::find_if(options.begin(), options.end(),
-                                       [&id](const DescriptorOption& option) {
-                                           return option.id == id;
-                                       })};
+        const auto found {
+            std::find_if(options.begin(), options.end(),
+                         [&id](const DescriptorOption& option) { return option.id == id; })};
         return found == options.end() ? nullptr : &*found;
     }
 
@@ -912,9 +904,8 @@ namespace Configurator
             if (exitCode == 78 && parseConfiguratorError(stderrText, error))
                 return false;
             error = Error {ErrorKind::ProcessFailed, "process-failed",
-                           diagnostics.empty() ?
-                               "the configurator failed" :
-                               "the configurator failed: " + diagnostics,
+                           diagnostics.empty() ? "the configurator failed" :
+                                                 "the configurator failed: " + diagnostics,
                            exitCode};
             return false;
         }
@@ -951,18 +942,16 @@ namespace Configurator
         int exitCode {-1};
         std::string stdoutText;
         std::string stderrText;
-        if (!invoke(launcherPrefix,
-                    {"validate", "--system", system, "--config", configPath}, exitCode,
-                    stdoutText, stderrText, error))
+        if (!invoke(launcherPrefix, {"validate", "--system", system, "--config", configPath},
+                    exitCode, stdoutText, stderrText, error))
             return false;
         if (exitCode != 0) {
             const std::string diagnostics {Utils::String::trim(stderrText)};
             if (exitCode == 78 && parseConfiguratorError(stderrText, error))
                 return false;
             error = Error {ErrorKind::ProcessFailed, "process-failed",
-                           diagnostics.empty() ?
-                               "the configurator validate failed" :
-                               "the configurator validate failed: " + diagnostics,
+                           diagnostics.empty() ? "the configurator validate failed" :
+                                                 "the configurator validate failed: " + diagnostics,
                            exitCode};
             return false;
         }
@@ -1010,18 +999,16 @@ namespace Configurator
         int exitCode {-1};
         std::string stdoutText;
         std::string stderrText;
-        if (!invoke(launcherPrefix,
-                    {"migrate", "--system", system, "--config", configPath}, exitCode,
-                    stdoutText, stderrText, error))
+        if (!invoke(launcherPrefix, {"migrate", "--system", system, "--config", configPath},
+                    exitCode, stdoutText, stderrText, error))
             return false;
         if (exitCode != 0) {
             const std::string diagnostics {Utils::String::trim(stderrText)};
             if (exitCode == 78 && parseConfiguratorError(stderrText, error))
                 return false;
             error = Error {ErrorKind::ProcessFailed, "process-failed",
-                           diagnostics.empty() ?
-                               "the configurator migrate failed" :
-                               "the configurator migrate failed: " + diagnostics,
+                           diagnostics.empty() ? "the configurator migrate failed" :
+                                                 "the configurator migrate failed: " + diagnostics,
                            exitCode};
             return false;
         }

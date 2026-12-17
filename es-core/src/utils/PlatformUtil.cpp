@@ -81,8 +81,8 @@ namespace
                     } while (count < 0 && errno == EINTR);
                     if (count > 0) {
                         if (commandOutput.size() < MAX_GAME_LOG_OUTPUT) {
-                            const std::size_t remaining {
-                                MAX_GAME_LOG_OUTPUT - commandOutput.size()};
+                            const std::size_t remaining {MAX_GAME_LOG_OUTPUT -
+                                                         commandOutput.size()};
                             commandOutput.append(
                                 buffer.data(),
                                 std::min(static_cast<std::size_t>(count), remaining));
@@ -487,8 +487,7 @@ namespace Utils
                     while (stderrOutput.size() < MAX_GAME_LOG_OUTPUT) {
                         const std::size_t remaining {MAX_GAME_LOG_OUTPUT - stderrOutput.size()};
                         input.read(chunk.data(),
-                                   static_cast<std::streamsize>(
-                                       std::min(chunk.size(), remaining)));
+                                   static_cast<std::streamsize>(std::min(chunk.size(), remaining)));
                         const std::streamsize got {input.gcount()};
                         if (got <= 0)
                             break;
@@ -669,10 +668,7 @@ namespace Utils
             return sQuitMode == QuitMode::SWITCH_PROFILE ? SWITCH_PROFILE_EXIT_CODE : 0;
         }
 
-        int runningCommands()
-        {
-            return sRunningCommands.load();
-        }
+        int runningCommands() { return sRunningCommands.load(); }
 
         void processQuitMode()
         {

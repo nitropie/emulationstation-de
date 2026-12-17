@@ -25,11 +25,11 @@
 #include "components/SwitchComponent.h"
 #include "components/TextComponent.h"
 #include "guis/GuiMsgBox.h"
-#include "profiles/ProfileMode.h"
-#include "profiles/ProfileStateJson.h"
 #include "guis/GuiScraperSingle.h"
 #include "guis/GuiTextEditKeyboardPopup.h"
 #include "guis/GuiTextEditPopup.h"
+#include "profiles/ProfileMode.h"
+#include "profiles/ProfileStateJson.h"
 #include "resources/Font.h"
 #include "utils/LocalizationUtil.h"
 #include "utils/StringUtil.h"
@@ -832,14 +832,14 @@ GuiMetaDataEd::GuiMetaDataEd(MetaDataList* md,
                                         "THE GAMELIST.XML ENTRY FOR THIS FOLDER, "
                                         "BUT NEITHER THE DIRECTORY ITSELF OR ANY "
                                         "CONTENT INSIDE IT WILL BE REMOVED\nARE YOU SURE?"),
-                                      _("YES"), clearSelf, _("NO"), nullptr, "", nullptr, "", nullptr,
-                                      nullptr, false, true,
+                                      _("YES"), clearSelf, _("NO"), nullptr, "", nullptr, "",
+                                      nullptr, nullptr, false, true,
                                       (mRenderer->getIsVerticalOrientation() ?
                                            0.70f :
                                            0.46f * (1.778f / mRenderer->getScreenAspectRatio()))));
                 };
-                buttons.push_back(std::make_shared<ButtonComponent>(
-                    _("CLEAR"), _("clear folder"), clearSelfBtnFunc));
+                buttons.push_back(std::make_shared<ButtonComponent>(_("CLEAR"), _("clear folder"),
+                                                                    clearSelfBtnFunc));
             }
         }
         else {
@@ -854,14 +854,14 @@ GuiMetaDataEd::GuiMetaDataEd(MetaDataList* md,
                                         "AND THE GAMELIST.XML ENTRY FOR "
                                         "THIS GAME, BUT THE GAME FILE "
                                         "ITSELF WILL NOT BE REMOVED\nARE YOU SURE?"),
-                                      _("YES"), clearSelf, _("NO"), nullptr, "", nullptr, "", nullptr,
-                                      nullptr, false, true,
+                                      _("YES"), clearSelf, _("NO"), nullptr, "", nullptr, "",
+                                      nullptr, nullptr, false, true,
                                       (mRenderer->getIsVerticalOrientation() ?
                                            0.70f :
                                            0.46f * (1.778f / mRenderer->getScreenAspectRatio()))));
                 };
-                buttons.push_back(std::make_shared<ButtonComponent>(
-                    _("CLEAR"), _("clear file"), clearSelfBtnFunc));
+                buttons.push_back(std::make_shared<ButtonComponent>(_("CLEAR"), _("clear file"),
+                                                                    clearSelfBtnFunc));
             }
 
             // For the special case where a directory has a supported file extension and is
@@ -870,8 +870,9 @@ GuiMetaDataEd::GuiMetaDataEd(MetaDataList* md,
 #if defined(__ANDROID__)
             if (mDeleteGameFunc && !Utils::FileSystem::isDirectory(scraperParams.game->getPath())) {
 #else
-            if (mDeleteGameFunc && (Utils::FileSystem::isSymlink(scraperParams.game->getPath()) ||
-                                    !Utils::FileSystem::isDirectory(scraperParams.game->getPath()))) {
+            if (mDeleteGameFunc &&
+                (Utils::FileSystem::isSymlink(scraperParams.game->getPath()) ||
+                 !Utils::FileSystem::isDirectory(scraperParams.game->getPath()))) {
 #endif
                 auto deleteFilesAndSelf = [&] {
                     mDeleteGameFunc();
@@ -882,8 +883,8 @@ GuiMetaDataEd::GuiMetaDataEd(MetaDataList* md,
                         new GuiMsgBox(_("THIS WILL DELETE THE GAME "
                                         "FILE, ANY MEDIA FILES AND "
                                         "THE GAMELIST.XML ENTRY\nARE YOU SURE?"),
-                                      _("YES"), deleteFilesAndSelf, _("NO"), nullptr, "", nullptr, "",
-                                      nullptr, nullptr, false, true,
+                                      _("YES"), deleteFilesAndSelf, _("NO"), nullptr, "", nullptr,
+                                      "", nullptr, nullptr, false, true,
                                       (mRenderer->getIsVerticalOrientation() ?
                                            0.70f :
                                            0.46f * (1.778f / mRenderer->getScreenAspectRatio()))));
@@ -1115,7 +1116,6 @@ void GuiMetaDataEd::fetchDone(const ScraperSearchResult& result)
     }
 
     GuiScraperSearch::saveMetadata(result, *metadata, mScraperParams.game);
-
 
     // Update the list with the scraped metadata values.
     for (unsigned int i {0}; i < mEditors.size(); ++i) {

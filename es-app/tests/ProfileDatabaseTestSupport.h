@@ -17,8 +17,16 @@
 #include "profiles/ProfileStateSqliteStore.h"
 #include "profiles/RevisionStore.h"
 
+#include <atomic>
 #include <filesystem>
 #include <string>
+#include <system_error>
+
+#if defined(_WIN64)
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 
 namespace ProfileDatabaseTestSupport
 {
@@ -30,13 +38,54 @@ namespace ProfileDatabaseTestSupport
         std::string mTimestamp {"20260101T000000"};
     };
 
+    inline unsigned long currentProcessId()
+    {
+#if defined(_WIN64)
+        return static_cast<unsigned long>(_getpid());
+#else
+        return static_cast<unsigned long>(::getpid());
+#endif
+    }
+
+    inline std::filesystem::path uniqueTempDirectoryPath(const std::string& prefix)
+    {
+        static std::atomic<unsigned int> counter {0};
+        return std::filesystem::temp_directory_path() /
+               (prefix + "-" + std::to_string(currentProcessId()) + "-" +
+                std::to_string(counter.fetch_add(1, std::memory_order_relaxed) + 1));
+    }
+
+    // A PID-scoped temporary directory removed when the object leaves scope.
+    class TempDirectory
+    {
+    public:
+        explicit TempDirectory(const std::string& prefix)
+            : mPath {uniqueTempDirectoryPath(prefix)}
+        {
+            std::error_code ignored;
+            std::filesystem::remove_all(mPath, ignored);
+            std::filesystem::create_directories(mPath, ignored);
+        }
+        ~TempDirectory()
+        {
+            std::error_code ignored;
+            std::filesystem::remove_all(mPath, ignored);
+        }
+        TempDirectory(const TempDirectory&) = delete;
+        TempDirectory& operator=(const TempDirectory&) = delete;
+
+        const std::filesystem::path& path() const { return mPath; }
+
+    private:
+        std::filesystem::path mPath;
+    };
+
     inline std::filesystem::path makeTempDirectory(const std::string& prefix)
     {
-        static int counter {0};
-        const std::filesystem::path path {std::filesystem::temp_directory_path() /
-                                          (prefix + "-" + std::to_string(++counter))};
-        std::filesystem::remove_all(path);
-        std::filesystem::create_directories(path);
+        const std::filesystem::path path {uniqueTempDirectoryPath(prefix)};
+        std::error_code ignored;
+        std::filesystem::remove_all(path, ignored);
+        std::filesystem::create_directories(path, ignored);
         return path;
     }
 
@@ -127,7 +176,8 @@ namespace ProfileDatabaseTestSupport
     {
         const char* sql {
             "INSERT INTO game_prefs (system, record_type, record_path, hidden, hidemetadata, "
-            "collectionsortname, screen, controller, altemulator) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "collectionsortname, screen, controller, altemulator) VALUES (?, ?, ?, ?, ?, ?, ?, ?, "
+            "?) "
             "ON CONFLICT(system, record_type, record_path) DO UPDATE SET "
             "hidden = excluded.hidden, hidemetadata = excluded.hidemetadata, "
             "collectionsortname = excluded.collectionsortname, screen = excluded.screen, "

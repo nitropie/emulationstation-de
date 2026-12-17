@@ -13,10 +13,14 @@
 #include "FileData.h"
 #include "Settings.h"
 #include "SystemData.h"
+#include "TestEnvironment.h"
 #include "profiles/ConfiguratorClient.h"
 #include "profiles/IntegratedLaunch.h"
 #include "profiles/ProfileDatabase.h"
 #include "profiles/ProfilePresetStore.h"
+
+#include "LaunchPresetTestSupport.h"
+#include "ProfileDatabaseTestSupport.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -29,17 +33,7 @@
 namespace
 {
     namespace fs = std::filesystem;
-
-    fs::path makeTempDirectory()
-    {
-        static int counter {0};
-        const fs::path path {fs::temp_directory_path() /
-                             ("es-de-integrated-launch-" + std::to_string(++counter))};
-        std::error_code ignored;
-        fs::remove_all(path, ignored);
-        fs::create_directories(path);
-        return path;
-    }
+    using LaunchPresetTestSupport::shellQuote;
 
     std::string readText(const fs::path& path)
     {
@@ -48,6 +42,7 @@ namespace
                             std::istreambuf_iterator<char> {}};
     }
 
+#if !defined(_WIN64)
     struct ScopedEnvironment {
         explicit ScopedEnvironment(const char* name)
             : mName {name}
@@ -69,12 +64,51 @@ namespace
         bool mHadValue {false};
         std::string mValue;
     };
+#endif
+
+    // Saves the process-wide settings the launch tests mutate and restores them on scope exit.
+    class ScopedSettings
+    {
+    public:
+        ScopedSettings()
+            : mSaveGamelistsMode {Settings::getInstance()->getString("SaveGamelistsMode")}
+            , mParseGamelistOnly {Settings::getInstance()->getBool("ParseGamelistOnly")}
+            , mIgnoreGamelist {Settings::getInstance()->getBool("IgnoreGamelist")}
+            , mRunInBackground {Settings::getInstance()->getBool("RunInBackground")}
+            , mAlternativeEmulatorPerGame {Settings::getInstance()->getBool(
+                  "AlternativeEmulatorPerGame")}
+            , mGameLaunchTime {Settings::getInstance()->getInt("GameLaunchTime")}
+        {
+        }
+        ~ScopedSettings()
+        {
+            Settings::getInstance()->setString("SaveGamelistsMode", mSaveGamelistsMode);
+            Settings::getInstance()->setBool("ParseGamelistOnly", mParseGamelistOnly);
+            Settings::getInstance()->setBool("IgnoreGamelist", mIgnoreGamelist);
+            Settings::getInstance()->setBool("RunInBackground", mRunInBackground);
+            Settings::getInstance()->setBool("AlternativeEmulatorPerGame",
+                                             mAlternativeEmulatorPerGame);
+            Settings::getInstance()->setInt("GameLaunchTime", mGameLaunchTime);
+        }
+
+    private:
+        std::string mSaveGamelistsMode;
+        bool mParseGamelistOnly {false};
+        bool mIgnoreGamelist {false};
+        bool mRunInBackground {false};
+        bool mAlternativeEmulatorPerGame {false};
+        int mGameLaunchTime {0};
+    };
+
+    void isolateTestEnvironment() { TestEnvironment::appDataDirectory(); }
 } // namespace
 
+#if !defined(_WIN64)
 TEST_CASE(perLaunchOptionSetWritesVerbatimInRuntimeDirAndIsRemoved)
 {
-    const fs::path directory {makeTempDirectory()};
-    const fs::path runtime {directory / "runtime"};
+    isolateTestEnvironment();
+    ProfileDatabaseTestSupport::TempDirectory directory {"es-de-integrated-launch"};
+    const fs::path runtime {directory.path() / "runtime"};
     fs::create_directories(runtime);
     const ScopedEnvironment guard {"XDG_RUNTIME_DIR"};
     setenv("XDG_RUNTIME_DIR", runtime.c_str(), 1);
@@ -99,6 +133,7 @@ TEST_CASE(perLaunchOptionSetWritesVerbatimInRuntimeDirAndIsRemoved)
     EXPECT(!fs::exists(written));
     EXPECT(file.path().empty());
 }
+#endif
 
 TEST_CASE(integratedRunCommandCarriesProtocolArgumentsInOrder)
 {
@@ -107,6 +142,20 @@ TEST_CASE(integratedRunCommandCarriesProtocolArgumentsInOrder)
         "/roms/game.nes")};
     EXPECT(command == "python3 /configurator/fake.py --emulator retroarch run --system nes "
                       "--config /run/es-option-set.json -- /roms/game.nes");
+}
+
+TEST_CASE(integratedRunCommandEscapesPathsAndSystem)
+{
+    const std::string command {LaunchPresets::buildIntegratedRunCommand(
+        "python3 /configurator/fake.py", "my system", "/run/opt set.json",
+        "/roms/Game (USA) 'quoted'.nes")};
+#if defined(_WIN64)
+    EXPECT(command == "python3 /configurator/fake.py run --system \"my system\" "
+                      "--config \"/run/opt set.json\" -- \"/roms/Game (USA) 'quoted'.nes\"");
+#else
+    EXPECT(command == "python3 /configurator/fake.py run --system my\\ system "
+                      "--config /run/opt\\ set.json -- /roms/Game\\ \\(USA\\)\\ \\'quoted\\'.nes");
+#endif
 }
 
 TEST_CASE(configuratorErrorTextParsesDocumentedJsonMessage)
@@ -119,12 +168,18 @@ TEST_CASE(configuratorErrorTextParsesDocumentedJsonMessage)
     EXPECT(error.code == "config_error");
     EXPECT(error.message == "gamegenie.nes not installed");
     EXPECT(!Configurator::parseErrorText("not json", error));
+    EXPECT(!Configurator::parseErrorText(
+        R"({"schema":"wrong","version":1,"code":"config_error","message":"x"})", error));
+    EXPECT(!Configurator::parseErrorText(
+        R"({"schema":"nitropie.configurator.error","version":2,"code":"config_error","message":"x"})",
+        error));
 }
 
 TEST_CASE(persistAdHocDefaultStoresConfigurationAndGameDefault)
 {
-    const fs::path directory {makeTempDirectory()};
-    ProfileDatabase database {(directory / "profile.db").string()};
+    isolateTestEnvironment();
+    ProfileDatabaseTestSupport::TempDirectory directory {"es-de-integrated-launch"};
+    ProfileDatabase database {(directory.path() / "profile.db").string()};
     EXPECT(database.isResolved());
     if (!database.isResolved())
         return;
@@ -143,7 +198,7 @@ TEST_CASE(persistAdHocDefaultStoresConfigurationAndGameDefault)
     EXPECT(found && adHoc.optionSetJson == optionSet && adHoc.sourcePresetUuid == sourceUuid);
     ProfilePresets::UserGameDefault gameDefault;
     EXPECT(store.getUserGameDefault("nes", "Ad Hoc Game.nes", gameDefault, found, error));
-    EXPECT(found && gameDefault.kind == ProfilePresets::UserGameDefaultKind::AdHoc);
+    EXPECT(found && gameDefault.kind == ProfilePresets::UserGameDefaultKind::adHoc);
 
     EXPECT(LaunchPresets::discardAdHocDefault(&store, "nes", "Ad Hoc Game.nes", error));
     EXPECT(store.getAdHocConfiguration("nes", "Ad Hoc Game.nes", adHoc, found, error));
@@ -153,43 +208,13 @@ TEST_CASE(persistAdHocDefaultStoresConfigurationAndGameDefault)
     EXPECT(!LaunchPresets::persistAdHocDefault(nullptr, "nes", "Ad Hoc Game.nes", optionSet,
                                                sourceUuid, error));
     EXPECT(!error.empty());
+    EXPECT(!LaunchPresets::discardAdHocDefault(nullptr, "nes", "Ad Hoc Game.nes", error));
+    EXPECT(!error.empty());
 }
-
-namespace
-{
-    std::string shellQuote(const std::string& value)
-    {
-        std::string quoted {"'"};
-        for (const char character : value) {
-            if (character == '\'')
-                quoted += "'\\''";
-            else
-                quoted.push_back(character);
-        }
-        quoted.push_back('\'');
-        return quoted;
-    }
-
-    std::string fakeConfiguratorPrefix()
-    {
-        return "python3 " +
-               shellQuote((fs::path {ES_APP_TEST_DATA_DIR} / "launch-presets" /
-                           "fake_configurator.py")
-                              .string());
-    }
-
-    std::string optionSet(const std::string& system,
-                          const std::string& fakeId,
-                          const std::string& status)
-    {
-        return R"({"schema":"nitropie.option-set","version":1,"system":")" + system +
-               R"(","components":{"retroarch":{"version":1,"values":{"fake_id":")" + fakeId +
-               R"(","fake_status":")" + status + R"("}}}})";
-    }
-} // namespace
 
 TEST_CASE(gamelistAdHocMarkerIsDisplayOnlySuffix)
 {
+    isolateTestEnvironment();
     const std::string storedName {"Test Game"};
     EXPECT(LaunchPresets::gamelistDisplayName("Test Game", false) == "Test Game");
     EXPECT(LaunchPresets::gamelistDisplayName("Test Game", true) == "Test Game*");
@@ -201,74 +226,77 @@ TEST_CASE(gamelistAdHocMarkerIsDisplayOnlySuffix)
     EXPECT(displayName == "Test Game*");
 }
 
+#if !defined(_WIN64)
 TEST_CASE(activeAdHocCheckFollowsStoredDefaultAndEffectiveResolution)
 {
-    const fs::path directory {makeTempDirectory()};
-    ProfileDatabase database {(directory / "profile.db").string()};
+    isolateTestEnvironment();
+    ProfileDatabaseTestSupport::TempDirectory directory {"es-de-integrated-launch"};
+    ProfileDatabase database {(directory.path() / "profile.db").string()};
     EXPECT(database.isResolved());
     if (!database.isResolved())
         return;
     ProfilePresets::Store store {database};
     std::string error;
     const std::string sourceUuid {"aaaaaaaa-1111-4111-8111-111111111111"};
-    EXPECT(store.createUserPreset(
-        {sourceUuid, "Source", "nes", "RetroArch",
-         optionSet("nes", "source", "compatible")},
-        error));
+    EXPECT(
+        store.createUserPreset({sourceUuid, "Source", "nes", "RetroArch",
+                                LaunchPresetTestSupport::optionSet("nes", "source", "compatible")},
+                               error));
 
     EXPECT(!LaunchPresets::hasStoredAdHocDefault(&store, "nes", "Ad Hoc Game.nes"));
     EXPECT(!LaunchPresets::hasStoredAdHocDefault(nullptr, "nes", "Ad Hoc Game.nes"));
     EXPECT(!LaunchPresets::isAdHocConfigurationEffective(
-        &store, fakeConfiguratorPrefix(), "nes", "Ad Hoc Game.nes"));
+        &store, LaunchPresetTestSupport::fakeConfiguratorPrefix(), "nes", "Ad Hoc Game.nes"));
 
     // An ad-hoc configuration without the ad-hoc game default is not active.
     EXPECT(store.setAdHocConfiguration(
-        {"nes", "Ad Hoc Game.nes", optionSet("nes", "ad-hoc", "compatible"), sourceUuid},
+        {"nes", "Ad Hoc Game.nes",
+         LaunchPresetTestSupport::optionSet("nes", "ad-hoc", "compatible"), sourceUuid},
         error));
     EXPECT(!LaunchPresets::hasStoredAdHocDefault(&store, "nes", "Ad Hoc Game.nes"));
     EXPECT(!LaunchPresets::isAdHocConfigurationEffective(
-        &store, fakeConfiguratorPrefix(), "nes", "Ad Hoc Game.nes"));
+        &store, LaunchPresetTestSupport::fakeConfiguratorPrefix(), "nes", "Ad Hoc Game.nes"));
 
     // The ad-hoc default with a compatible configuration resolves as the effective preset.
     EXPECT(store.setUserGameDefault(
         "nes", "Ad Hoc Game.nes",
-        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::AdHoc, ""}, error));
+        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::adHoc, ""}, error));
     EXPECT(LaunchPresets::hasStoredAdHocDefault(&store, "nes", "Ad Hoc Game.nes"));
     EXPECT(LaunchPresets::isAdHocConfigurationEffective(
-        &store, fakeConfiguratorPrefix(), "nes", "Ad Hoc Game.nes"));
-    EXPECT(!LaunchPresets::isAdHocConfigurationEffective(
-        &store, "", "nes", "Ad Hoc Game.nes"));
+        &store, LaunchPresetTestSupport::fakeConfiguratorPrefix(), "nes", "Ad Hoc Game.nes"));
+    EXPECT(!LaunchPresets::isAdHocConfigurationEffective(&store, "", "nes", "Ad Hoc Game.nes"));
 
     // A normal preset default overrides the stored ad-hoc row and clears the marker.
     EXPECT(store.setUserGameDefault(
         "nes", "Ad Hoc Game.nes",
-        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::Preset,
-                                         sourceUuid},
+        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::preset, sourceUuid},
         error));
     EXPECT(!LaunchPresets::hasStoredAdHocDefault(&store, "nes", "Ad Hoc Game.nes"));
     EXPECT(!LaunchPresets::isAdHocConfigurationEffective(
-        &store, fakeConfiguratorPrefix(), "nes", "Ad Hoc Game.nes"));
+        &store, LaunchPresetTestSupport::fakeConfiguratorPrefix(), "nes", "Ad Hoc Game.nes"));
 
     // Restoring the ad-hoc default but with an incompatible option set falls through, so the
     // effective preset is not the ad-hoc configuration and the marker must not show.
     EXPECT(store.setAdHocConfiguration(
-        {"nes", "Ad Hoc Game.nes", optionSet("nes", "ad-hoc-bad", "incompatible"), sourceUuid},
+        {"nes", "Ad Hoc Game.nes",
+         LaunchPresetTestSupport::optionSet("nes", "ad-hoc-bad", "incompatible"), sourceUuid},
         error));
     EXPECT(store.setUserGameDefault(
         "nes", "Ad Hoc Game.nes",
-        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::AdHoc, ""}, error));
+        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::adHoc, ""}, error));
     EXPECT(LaunchPresets::hasStoredAdHocDefault(&store, "nes", "Ad Hoc Game.nes"));
     EXPECT(!LaunchPresets::isAdHocConfigurationEffective(
-        &store, fakeConfiguratorPrefix(), "nes", "Ad Hoc Game.nes"));
+        &store, LaunchPresetTestSupport::fakeConfiguratorPrefix(), "nes", "Ad Hoc Game.nes"));
 
     // Resetting/clearing the ad-hoc configuration removes the marker state.
     EXPECT(LaunchPresets::discardAdHocDefault(&store, "nes", "Ad Hoc Game.nes", error));
     EXPECT(!LaunchPresets::hasStoredAdHocDefault(&store, "nes", "Ad Hoc Game.nes"));
     EXPECT(!LaunchPresets::isAdHocConfigurationEffective(
-        &store, fakeConfiguratorPrefix(), "nes", "Ad Hoc Game.nes"));
+        &store, LaunchPresetTestSupport::fakeConfiguratorPrefix(), "nes", "Ad Hoc Game.nes"));
 }
+#endif
 
-#if defined(DEINIT_ON_LAUNCH)
+#if !defined(_WIN64)
 namespace
 {
     void appendLaunchEvent(const fs::path& path, const std::string& event)
@@ -301,20 +329,21 @@ namespace
 
     std::vector<std::string> captureLaunchEvents(const bool integrated)
     {
-        const fs::path directory {makeTempDirectory()};
-        const fs::path runtime {directory / "runtime"};
+        isolateTestEnvironment();
+        ProfileDatabaseTestSupport::TempDirectory directory {"es-de-launch-handoff"};
+        const fs::path root {directory.path()};
+        const fs::path runtime {root / "runtime"};
         fs::create_directories(runtime);
         const ScopedEnvironment runtimeGuard {"XDG_RUNTIME_DIR"};
         setenv("XDG_RUNTIME_DIR", runtime.c_str(), 1);
 
-        const fs::path eventsPath {directory / "events.txt"};
-        const fs::path script {directory / "fake-configurator.sh"};
+        const fs::path eventsPath {root / "events.txt"};
+        const fs::path script {root / "fake-configurator.sh"};
         {
             std::ofstream file {script};
-            file << "printf 'configurator-run\\n' >> " << shellQuote(eventsPath.string())
-                 << "\n";
+            file << "printf 'configurator-run\\n' >> " << shellQuote(eventsPath.string()) << "\n";
         }
-        const fs::path roms {directory / "roms"};
+        const fs::path roms {root / "roms"};
         fs::create_directories(roms);
         const fs::path rom {roms / "Test Game.nes"};
         {
@@ -322,6 +351,7 @@ namespace
             file << "rom\n";
         }
 
+        const ScopedSettings settingsGuard;
         Settings::getInstance()->setString("SaveGamelistsMode", "never");
         Settings::getInstance()->setBool("ParseGamelistOnly", true);
         Settings::getInstance()->setBool("IgnoreGamelist", true);
@@ -376,11 +406,16 @@ namespace
 
 TEST_CASE(integratedAndNakedLaunchesRunInsideOrderedDisplayHandoff)
 {
+#if !defined(_WIN64)
 #if defined(DEINIT_ON_LAUNCH)
     std::printf("-- launch handoff test: DEINIT_ON_LAUNCH is enabled\n");
-    const std::vector<std::string> expected {
-        "swap-buffers", "audio-deinit",  "window-deinit", "configurator-run",
-        "audio-init",   "window-init",   "play-metadata"};
+    const std::vector<std::string> expected {"swap-buffers",     "audio-deinit", "window-deinit",
+                                             "configurator-run", "audio-init",   "window-init",
+                                             "play-metadata"};
+#else
+    std::printf("-- launch handoff test: DEINIT_ON_LAUNCH is not enabled in this build\n");
+    const std::vector<std::string> expected {"swap-buffers", "configurator-run", "play-metadata"};
+#endif
     const std::vector<std::string> integrated {captureLaunchEvents(true)};
     const std::vector<std::string> naked {captureLaunchEvents(false)};
 
@@ -397,7 +432,5 @@ TEST_CASE(integratedAndNakedLaunchesRunInsideOrderedDisplayHandoff)
     expectEvents("naked", naked);
     EXPECT(integrated == expected);
     EXPECT(naked == expected);
-#else
-    std::printf("-- launch handoff test: DEINIT_ON_LAUNCH is not enabled in this build\n");
 #endif
 }

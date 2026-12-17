@@ -11,7 +11,7 @@ key return up
 wait-frames 5
 key return down
 key return up
-wait-text "Opening launch presets..." 300
+wait-text "OPENING LAUNCH PRESETS" 300
 assert-text "launch-presets loading=1 screen=presets system=nes launchOnly=0"
 capture picker-opening
 
@@ -20,9 +20,9 @@ key return down
 key return up
 key return down
 key return up
-wait-text "LAUNCH PRESETS" 600
+wait-text "launch-presets screen=presets" 600
 assert-text "launch-presets screen=presets system=nes launchOnly=0"
-assert-absent "Opening launch presets..."
+assert-absent "OPENING LAUNCH PRESETS"
 assert-absent "PRESET ACTIONS"
 assert-absent "LAUNCH OPTIONS"
 assert-gui-stack 2

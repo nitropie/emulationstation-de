@@ -171,8 +171,7 @@ namespace GamelistFileParser
             EntryMap entries;
 
             for (const char* tag : {"game", "folder"}) {
-                for (pugi::xml_node node {root.child(tag)}; node;
-                     node = node.next_sibling(tag)) {
+                for (pugi::xml_node node {root.child(tag)}; node; node = node.next_sibling(tag)) {
                     const pugi::xml_node pathNode {node.child("path")};
 
                     if (!pathNode) {
@@ -611,9 +610,9 @@ namespace GamelistFileParser
                         canonicalIndexBuilt = true;
                     }
 
-                    existing = findIndexedEntry(
-                        canonicalIndex, tag.c_str(),
-                        Utils::FileSystem::getCanonicalPath((*fit)->getPath()));
+                    existing =
+                        findIndexedEntry(canonicalIndex, tag.c_str(),
+                                         Utils::FileSystem::getCanonicalPath((*fit)->getPath()));
                 }
 
                 // If the record is already in the XML file, remove the entry before adding it
@@ -741,9 +740,9 @@ namespace GamelistFileParser
         }
 
         // System preferences are personal state, so the shared document carries none of them.
-        for (pugi::xml_node preference : {document.child("alternativeEmulator"),
-                                          root.child("alternativeEmulator"),
-                                          root.child("launchOnOtherScreen")}) {
+        for (pugi::xml_node preference :
+             {document.child("alternativeEmulator"), root.child("alternativeEmulator"),
+              root.child("launchOnOtherScreen")}) {
             if (preference)
                 preference.parent().remove_child(preference);
         }

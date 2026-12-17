@@ -10,7 +10,7 @@ key return up
 wait-frames 5
 key return down
 key return up
-wait-text "LAUNCH PRESETS" 300
+wait-text "launch-presets screen=presets" 300
 
 # Broken Choice is row 4 (index 3).
 key down down
@@ -38,7 +38,12 @@ key down up
 wait-frames 5
 key return down
 key return up
-wait-text "LAUNCH PRESETS" 300
+wait-text "DELETE PRESET?" 300
+assert-text "THIS ALSO CLEARS ANY GAME OR SYSTEM DEFAULT THAT USES THE PRESET."
+capture picker-delete-confirm
+key return down
+key return up
+wait-text "launch-presets screen=presets" 300
 assert-absent "name=Broken Choice"
 assert-absent "Broken Choice [USER]"
 assert-text "name=Player Choice,kind=user"

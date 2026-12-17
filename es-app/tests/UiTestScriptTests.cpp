@@ -9,8 +9,8 @@
 
 #include "TestHarness.h"
 
-#include "UiTestScript.h"
 #include "CodecUiTest.h"
+#include "UiTestScript.h"
 
 #include <cstdlib>
 #include <string>
@@ -43,6 +43,7 @@ TEST_CASE(everyScenarioVerbParses)
                               "wait-text \"MAIN MENU\" 120\n"
                               "assert-text \"UI SETTINGS\"\n"
                               "assert-absent \"SCRAPER\"\n"
+                              "assert-cursor \"Test Game\"\n"
                               "assert-gui-stack 2\n"
                               "capture menu-open\n"
                               "key escape down\n"
@@ -60,7 +61,7 @@ TEST_CASE(everyScenarioVerbParses)
     std::vector<UiTest::Step> steps;
     std::string error;
     EXPECT(UiTest::parseScript(script, steps, error));
-    EXPECT(steps.size() == 18);
+    EXPECT(steps.size() == 19);
 
     EXPECT(steps[0].verb == UiTest::Verb::waitFrames && steps[0].frames == 5);
     EXPECT(steps[1].verb == UiTest::Verb::waitView && steps[1].text == "gamelist" &&
@@ -69,21 +70,22 @@ TEST_CASE(everyScenarioVerbParses)
            steps[2].frames == 120);
     EXPECT(steps[3].verb == UiTest::Verb::assertText && steps[3].text == "UI SETTINGS");
     EXPECT(steps[4].verb == UiTest::Verb::assertAbsent && steps[4].text == "SCRAPER");
-    EXPECT(steps[5].verb == UiTest::Verb::assertGuiStack && steps[5].count == 2);
-    EXPECT(steps[6].verb == UiTest::Verb::capture && steps[6].text == "menu-open");
-    EXPECT(steps[7].verb == UiTest::Verb::key && steps[7].name == "escape" && steps[7].pressed);
-    EXPECT(steps[8].verb == UiTest::Verb::key && steps[8].name == "escape" && !steps[8].pressed);
-    EXPECT(steps[9].verb == UiTest::Verb::controller && steps[9].name == "down" &&
-           steps[9].pressed);
+    EXPECT(steps[5].verb == UiTest::Verb::assertCursor && steps[5].text == "Test Game");
+    EXPECT(steps[6].verb == UiTest::Verb::assertGuiStack && steps[6].count == 2);
+    EXPECT(steps[7].verb == UiTest::Verb::capture && steps[7].text == "menu-open");
+    EXPECT(steps[8].verb == UiTest::Verb::key && steps[8].name == "escape" && steps[8].pressed);
+    EXPECT(steps[9].verb == UiTest::Verb::key && steps[9].name == "escape" && !steps[9].pressed);
     EXPECT(steps[10].verb == UiTest::Verb::controller && steps[10].name == "down" &&
-           !steps[10].pressed);
-    EXPECT(steps[11].verb == UiTest::Verb::text && steps[11].text == "David");
-    EXPECT(steps[12].verb == UiTest::Verb::passcodeVerify);
-    EXPECT(steps[13].verb == UiTest::Verb::passcodeVerifyNoCancel);
-    EXPECT(steps[14].verb == UiTest::Verb::passcodeSet && steps[14].text == "1122343465");
-    EXPECT(steps[15].verb == UiTest::Verb::passcodeSetNoCancel && steps[15].text == "654321");
-    EXPECT(steps[16].verb == UiTest::Verb::expectExit);
-    EXPECT(steps[17].verb == UiTest::Verb::quit);
+           steps[10].pressed);
+    EXPECT(steps[11].verb == UiTest::Verb::controller && steps[11].name == "down" &&
+           !steps[11].pressed);
+    EXPECT(steps[12].verb == UiTest::Verb::text && steps[12].text == "David");
+    EXPECT(steps[13].verb == UiTest::Verb::passcodeVerify);
+    EXPECT(steps[14].verb == UiTest::Verb::passcodeVerifyNoCancel);
+    EXPECT(steps[15].verb == UiTest::Verb::passcodeSet && steps[15].text == "1122343465");
+    EXPECT(steps[16].verb == UiTest::Verb::passcodeSetNoCancel && steps[16].text == "654321");
+    EXPECT(steps[17].verb == UiTest::Verb::expectExit);
+    EXPECT(steps[18].verb == UiTest::Verb::quit);
 }
 
 TEST_CASE(quotedArgumentsDecodeEscapes)
@@ -204,16 +206,17 @@ TEST_CASE(scriptWithoutQuitIsAcceptedByTheParser)
     EXPECT(steps[0].verb == UiTest::Verb::capture);
 }
 
-TEST_CASE(openOptionEditorVerbParsesAndRejectsMalformedArguments)
+TEST_CASE(assertCursorParsesAndRejectsMalformedArguments)
 {
     std::vector<UiTest::Step> steps;
-    EXPECT(parses("open-option-editor \"fceumm\"\nquit\n", steps));
+    EXPECT(parses("assert-cursor \"Test Game\"\nquit\n", steps));
     EXPECT(steps.size() == 2);
-    EXPECT(steps[0].verb == UiTest::Verb::openOptionEditor && steps[0].text == "fceumm");
-    EXPECT(!parseError("open-option-editor\nquit\n").empty());
-    EXPECT(!parseError("open-option-editor fceumm\nquit\n").empty());
-    EXPECT(!parseError("open-option-editor \"\"\nquit\n").empty());
-    EXPECT(!parseError("open-option-editor \"fceumm\" extra\nquit\n").empty());
+    EXPECT(steps[0].verb == UiTest::Verb::assertCursor && steps[0].text == "Test Game");
+    EXPECT(!parseError("assert-cursor\nquit\n").empty());
+    EXPECT(!parseError("assert-cursor Test Game\nquit\n").empty());
+    EXPECT(!parseError("assert-cursor \"\"\nquit\n").empty());
+    EXPECT(!parseError("assert-cursor \"Test Game\" extra\nquit\n").empty());
+    EXPECT(parseError("open-option-editor \"fceumm\"\n").find("unknown verb") != std::string::npos);
 }
 
 #if !defined(_WIN64)

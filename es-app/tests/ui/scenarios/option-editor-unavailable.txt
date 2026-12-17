@@ -6,7 +6,21 @@ key return up
 wait-view gamelist 300
 wait-frames 30
 
-open-option-editor "fceumm"
+# Open the picker from the launch splash, choose fceumm and open its option editor.
+key return down
+key return up
+wait-frames 5
+key return down
+key return up
+wait-text "launch-presets screen=presets" 300
+key return down
+key return up
+wait-text "PRESET ACTIONS: fceumm" 300
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
 wait-text "LAUNCH OPTIONS" 300
 wait-text "Lock-on Game Genie" 300
 assert-text "UNAVAILABLE"

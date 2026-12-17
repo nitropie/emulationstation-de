@@ -34,8 +34,8 @@
 #include <SDL2/SDL_events.h>
 #include <SDL2/SDL_timer.h>
 
-#include <fstream>
 #include <filesystem>
+#include <fstream>
 #include <pugixml.hpp>
 #include <random>
 #include <set>
@@ -1560,9 +1560,9 @@ void SystemData::loadSortingConfig()
 
 std::string SystemData::getLaunchCommandFromLabel(const std::string& label)
 {
-    auto commandIter = std::find_if(
-        mEnvData->mLaunchCommands.cbegin(), mEnvData->mLaunchCommands.cend(),
-        [label](const LaunchCommand& command) { return command.label == label; });
+    auto commandIter =
+        std::find_if(mEnvData->mLaunchCommands.cbegin(), mEnvData->mLaunchCommands.cend(),
+                     [label](const LaunchCommand& command) { return command.label == label; });
 
     if (commandIter != mEnvData->mLaunchCommands.cend())
         return commandIter->command;
@@ -1978,11 +1978,10 @@ std::string SystemData::getGamelistPath(bool forWrite) const
     std::string filePath {mRootFolder->getPath() + "/gamelist.xml"};
     // A profile session reads the shared library gamelists directly. Personal fields live in the
     // profile state store and shared writes are refused, so the shared path is read-only here.
-    const std::string gamelistPath {(ProfileMode::isMode() && ProfileMode::session().active())
-                                        ? ProfileMode::session().libraryRoot() + "/gamelists/" +
-                                              mName
-                                        : Utils::FileSystem::getAppDataDirectory() + "/gamelists/" +
-                                              mName};
+    const std::string gamelistPath {
+        (ProfileMode::isMode() && ProfileMode::session().active()) ?
+            ProfileMode::session().libraryRoot() + "/gamelists/" + mName :
+            Utils::FileSystem::getAppDataDirectory() + "/gamelists/" + mName};
 
     if (Utils::FileSystem::exists(filePath)) {
         if (Settings::getInstance()->getBool("LegacyGamelistFileLocation")) {

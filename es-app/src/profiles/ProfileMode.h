@@ -63,9 +63,9 @@ namespace ProfileMode
     // System loading runs on the main thread (startup and ROM rescans), so no locking is needed.
     ProfileState::Store* storeForSystem(const std::string& system, const bool collectionSystem);
 
-    // configuration history screens. The settings store, the revision store and the concrete SQLite store
-    // of one system are needed for listing, restoring, labelling and pinning. They are the same
-    // objects the runtime uses; no new persistence logic lives here.
+    // configuration history screens. The settings store, the revision store and the concrete SQLite
+    // store of one system are needed for listing, restoring, labelling and pinning. They are the
+    // same objects the runtime uses; no new persistence logic lives here.
     ProfileSettings::Store* settingsStore();
     RevisionStore* revisions();
     // Re-reads the authorization bundle after an accepted device-defaults RPC and re-applies the

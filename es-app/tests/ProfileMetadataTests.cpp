@@ -182,23 +182,21 @@ TEST_CASE(writeFailureKeepsOldRowAndDirtyState)
     EXPECT(metadata.setDisplayName("David II", error));
 
     // A fixture-only trigger injects the write failure deterministically, without chmod or uid.
-    EXPECT(execute(db.handle(),
-                   "CREATE TRIGGER fail_profile_meta BEFORE INSERT ON profile_meta "
-                   "BEGIN SELECT RAISE(ABORT, 'injected profile_meta failure'); END"));
+    EXPECT(execute(db.handle(), "CREATE TRIGGER fail_profile_meta BEFORE INSERT ON profile_meta "
+                                "BEGIN SELECT RAISE(ABORT, 'injected profile_meta failure'); END"));
 
     const ProfileState::FlushResult result {metadata.flush()};
     EXPECT(result.status == ProfileState::FlushStatus::failure);
     EXPECT(!result.reason.empty());
     EXPECT(metadata.hasPendingWrites());
-    EXPECT(ProfileDatabaseTestSupport::execute(
-        db.handle(), std::string {"DROP TRIGGER fail_profile_meta"}));
+    EXPECT(ProfileDatabaseTestSupport::execute(db.handle(),
+                                               std::string {"DROP TRIGGER fail_profile_meta"}));
 
     // The row is unchanged until the retry succeeds.
     {
         sqlite3_stmt* statement {nullptr};
-        EXPECT(sqlite3_prepare_v2(db.handle(),
-                                  "SELECT display_name FROM profile_meta", -1, &statement,
-                                  nullptr) == SQLITE_OK);
+        EXPECT(sqlite3_prepare_v2(db.handle(), "SELECT display_name FROM profile_meta", -1,
+                                  &statement, nullptr) == SQLITE_OK);
         std::string name;
         if (sqlite3_step(statement) == SQLITE_ROW) {
             const unsigned char* text {sqlite3_column_text(statement, 0)};
@@ -212,9 +210,8 @@ TEST_CASE(writeFailureKeepsOldRowAndDirtyState)
     EXPECT(!metadata.hasPendingWrites());
     {
         sqlite3_stmt* statement {nullptr};
-        EXPECT(sqlite3_prepare_v2(db.handle(),
-                                  "SELECT display_name FROM profile_meta", -1, &statement,
-                                  nullptr) == SQLITE_OK);
+        EXPECT(sqlite3_prepare_v2(db.handle(), "SELECT display_name FROM profile_meta", -1,
+                                  &statement, nullptr) == SQLITE_OK);
         std::string name;
         if (sqlite3_step(statement) == SQLITE_ROW) {
             const unsigned char* text {sqlite3_column_text(statement, 0)};
@@ -284,8 +281,7 @@ TEST_CASE(missingCorruptTooNewAndRowlessMetadataAreUnresolved)
                                   sProfileA, ProfileState::systemFileOperations()};
         EXPECT(!metadata.isResolved());
         EXPECT(!metadata.loadErrors().empty());
-        EXPECT(metadata.loadErrors().front().find("no profile metadata row") !=
-               std::string::npos);
+        EXPECT(metadata.loadErrors().front().find("no profile metadata row") != std::string::npos);
     }
     EXPECT(readFile(rowless) == rowlessBytes);
 }

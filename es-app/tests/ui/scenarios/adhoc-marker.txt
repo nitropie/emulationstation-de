@@ -13,7 +13,32 @@ assert-cursor "Test Game"
 capture adhoc-marker-before
 
 # Open the option editor and launch the edited ad-hoc configuration with exit status 0.
-open-option-editor "22222222-2222-4222-8222-222222222222"
+# Open the picker from the launch splash and choose Upgradable Choice (row 6, index 5).
+key return down
+key return up
+wait-frames 5
+key return down
+key return up
+wait-text "launch-presets screen=presets" 300
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "PRESET ACTIONS: Upgradable Choice" 300
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
 wait-text "LAUNCH OPTIONS" 300
 key down down
 key down up
@@ -42,7 +67,7 @@ key return up
 wait-frames 5
 key return down
 key return up
-wait-text "LAUNCH PRESETS" 300
+wait-text "launch-presets screen=presets" 300
 assert-text "Upgradable Choice [USER] [EFFECTIVE: USER GAME] [AD-HOC]"
 
 # Upgradable Choice is row 6 (index 5).
@@ -61,7 +86,17 @@ key return down
 key return up
 wait-text "PRESET ACTIONS: Upgradable Choice" 300
 
-# Row 3 is SET AS GAME DEFAULT.
+# Row 3 is UNSET GAME DEFAULT (the ad-hoc default is currently active).
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "action[name=set-game-default,enabled=1,reason=]" 300
+
+# Row 3 is now SET AS GAME DEFAULT: replace the ad-hoc default with the normal user preset.
 key down down
 key down up
 key down down
@@ -72,7 +107,7 @@ key return up
 wait-text "action[name=unset-game-default,enabled=1,reason=]" 300
 key backspace down
 key backspace up
-wait-text "LAUNCH PRESETS" 300
+wait-text "launch-presets screen=presets" 300
 key backspace down
 key backspace up
 wait-frames 30

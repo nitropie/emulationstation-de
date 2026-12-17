@@ -10,7 +10,7 @@ key return up
 wait-frames 5
 key return down
 key return up
-wait-text "LAUNCH PRESETS" 300
+wait-text "launch-presets screen=presets" 300
 assert-text "fceumm [DEVICE] [EFFECTIVE: DEVICE SYSTEM]"
 
 # fceumm is row 1 (index 0): select it and inspect its actions.
@@ -48,6 +48,6 @@ capture picker-device-defaults-actions
 
 key backspace down
 key backspace up
-wait-text "LAUNCH PRESETS" 300
+wait-text "launch-presets screen=presets" 300
 assert-text "fceumm [DEVICE] [EFFECTIVE: USER GAME]"
 quit

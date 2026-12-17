@@ -24,13 +24,10 @@
 #include "LaunchPresetTestSupport.h"
 #include "ProfileDatabaseTestSupport.h"
 
-#include <sqlite3.h>
-
 #if !defined(_WIN64)
 #include <sys/wait.h>
 #endif
 
-#include <cctype>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -435,49 +432,6 @@ TEST_CASE(seededUiPayloadMatchesTheCppCanonicalPayload)
     EXPECT(store.buildPayload() == emitted);
 }
 
-namespace
-{
-    std::string normalizedDdl(const std::string& sql)
-    {
-        std::string normalized;
-        bool pendingSpace {false};
-        for (const unsigned char character : sql) {
-            if (std::isspace(character)) {
-                pendingSpace = !normalized.empty();
-                continue;
-            }
-            if (pendingSpace) {
-                normalized.push_back(' ');
-                pendingSpace = false;
-            }
-            normalized.push_back(static_cast<char>(character));
-        }
-        return normalized;
-    }
-
-    std::vector<std::string> schemaDdl(sqlite3* db)
-    {
-        std::vector<std::string> rows;
-        sqlite3_stmt* statement {nullptr};
-        const char* sql {
-            "SELECT type || ':' || name || ':' || COALESCE(sql, '') FROM sqlite_master "
-            "WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name"};
-        if (sqlite3_prepare_v2(db, sql, -1, &statement, nullptr) != SQLITE_OK)
-            return rows;
-        while (sqlite3_step(statement) == SQLITE_ROW) {
-            const unsigned char* column {sqlite3_column_text(statement, 0)};
-            rows.emplace_back(
-                column == nullptr ?
-                    std::string {} :
-                    normalizedDdl(std::string {
-                        reinterpret_cast<const char*>(column),
-                        static_cast<std::size_t>(sqlite3_column_bytes(statement, 0))}));
-        }
-        sqlite3_finalize(statement);
-        return rows;
-    }
-} // namespace
-
 TEST_CASE(seededUiSchemaDdlMatchesCppCurrentSchema)
 {
     ProfileDatabaseTestSupport::TempDirectory directory {"es-de-profile-ddl"};
@@ -500,17 +454,14 @@ TEST_CASE(seededUiSchemaDdlMatchesCppCurrentSchema)
     EXPECT(cpp.isResolved());
     if (!seeded.isResolved() || !cpp.isResolved())
         return;
-    const std::vector<std::string> seededSchema {schemaDdl(seeded.handle())};
-    const std::vector<std::string> cppSchema {schemaDdl(cpp.handle())};
+    const std::string seededSchema {
+        ProfileDatabaseTestSupport::normalizedSchemaDdl(seeded.handle())};
+    const std::string cppSchema {ProfileDatabaseTestSupport::normalizedSchemaDdl(cpp.handle())};
     EXPECT(!seededSchema.empty());
     EXPECT(seededSchema == cppSchema);
     if (seededSchema != cppSchema) {
-        std::printf("    Python schema objects: %zu, C++ schema objects: %zu\n",
-                    seededSchema.size(), cppSchema.size());
-        for (const std::string& row : seededSchema)
-            std::printf("    python %s\n", row.c_str());
-        for (const std::string& row : cppSchema)
-            std::printf("    cpp    %s\n", row.c_str());
+        std::printf("    Python schema:\n%s\n    C++ schema:\n%s\n", seededSchema.c_str(),
+                    cppSchema.c_str());
     }
 }
 #endif

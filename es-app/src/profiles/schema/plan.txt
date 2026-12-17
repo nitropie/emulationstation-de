@@ -1,0 +1,5 @@
+# Ordered profile store schema migration batches.
+# Each entry names a numbered NNN_name.sql file in this directory; the sequence must be
+# contiguous from 001. The latest version is derived from the number of batches.
+001_profile_v1.sql
+002_launch_presets.sql

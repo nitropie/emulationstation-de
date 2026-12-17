@@ -19,6 +19,8 @@
 #ifndef ES_APP_PROFILES_PROFILE_DATABASE_H
 #define ES_APP_PROFILES_PROFILE_DATABASE_H
 
+#include "profiles/ProfileSchema.h"
+
 #include <sqlite3.h>
 
 #include <string>
@@ -35,8 +37,8 @@ public:
         readOnly
     };
 
-    // The schema version written by this frontend.
-    static constexpr int kSchemaVersion {2};
+    // The schema version written by this frontend, derived from the embedded migration plan.
+    static constexpr int kSchemaVersion {ProfileSchema::kLatestVersion};
 
     // Opens the database and either resolves it or records why it cannot be used. A rejected file
     // is left byte-identical on disk.

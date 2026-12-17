@@ -12,6 +12,7 @@ add_executable(es-de-migration
 target_include_directories(es-de-migration PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(es-de-migration ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS} es-app-objects
                                       es-app-ui-test-stub es-core lunasvg::lunasvg)
+add_dependencies(es-de-migration es-profile-schema-generated)
 
 if(BUILD_TESTS)
     add_executable(es-migration-tests
@@ -32,6 +33,7 @@ if(BUILD_TESTS)
                                MIGRATION_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
     target_link_libraries(es-migration-tests ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS} es-app-objects
                                              es-app-ui-test-stub es-core lunasvg::lunasvg)
+    add_dependencies(es-migration-tests es-profile-schema-generated)
     add_test(NAME es-migration-tests COMMAND es-migration-tests)
     set_tests_properties(es-migration-tests PROPERTIES TIMEOUT 120)
 endif()

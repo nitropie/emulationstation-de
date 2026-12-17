@@ -9,6 +9,42 @@
 
 project(es-de)
 
+#---------------------------------------------------------------------------------------------------
+# Embedded profile schema plan.
+#
+# The numbered SQL batches and plan.txt are the single source for the profile store schema.
+# GenerateProfileSchema.cmake validates the plan and embeds the batches at build time. The
+# CONFIGURE_DEPENDS glob and the configure-time stamp make a deleted, added or edited input
+# regenerate the generated header and source in the build tree.
+
+set(ES_PROFILE_SCHEMA_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/schema)
+set(ES_PROFILE_SCHEMA_PLAN ${ES_PROFILE_SCHEMA_DIR}/plan.txt)
+set(ES_PROFILE_SCHEMA_GENERATOR ${CMAKE_CURRENT_SOURCE_DIR}/cmake/GenerateProfileSchema.cmake)
+set(ES_PROFILE_SCHEMA_GENERATED_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
+set(ES_PROFILE_SCHEMA_GENERATED_HEADER
+    ${ES_PROFILE_SCHEMA_GENERATED_DIR}/profiles/ProfileSchemaGenerated.h)
+set(ES_PROFILE_SCHEMA_GENERATED_SOURCE
+    ${ES_PROFILE_SCHEMA_GENERATED_DIR}/profiles/ProfileSchemaGenerated.cpp)
+file(GLOB ES_PROFILE_SCHEMA_SQL_FILES CONFIGURE_DEPENDS "${ES_PROFILE_SCHEMA_DIR}/*.sql")
+set(ES_PROFILE_SCHEMA_STAMP ${CMAKE_CURRENT_BINARY_DIR}/es-profile-schema.stamp)
+file(TOUCH ${ES_PROFILE_SCHEMA_STAMP})
+
+add_custom_command(
+    OUTPUT ${ES_PROFILE_SCHEMA_GENERATED_HEADER} ${ES_PROFILE_SCHEMA_GENERATED_SOURCE}
+    COMMAND ${CMAKE_COMMAND}
+            -DPLAN_MANIFEST=${ES_PROFILE_SCHEMA_PLAN}
+            -DSCHEMA_DIR=${ES_PROFILE_SCHEMA_DIR}
+            -DOUTPUT_HEADER=${ES_PROFILE_SCHEMA_GENERATED_HEADER}
+            -DOUTPUT_SOURCE=${ES_PROFILE_SCHEMA_GENERATED_SOURCE}
+            -P ${ES_PROFILE_SCHEMA_GENERATOR}
+    DEPENDS ${ES_PROFILE_SCHEMA_PLAN} ${ES_PROFILE_SCHEMA_GENERATOR}
+            ${ES_PROFILE_SCHEMA_SQL_FILES} ${ES_PROFILE_SCHEMA_STAMP}
+    COMMENT "Generating the embedded profile schema plan"
+    VERBATIM)
+add_custom_target(es-profile-schema-generated
+    DEPENDS ${ES_PROFILE_SCHEMA_GENERATED_HEADER} ${ES_PROFILE_SCHEMA_GENERATED_SOURCE})
+include_directories(${ES_PROFILE_SCHEMA_GENERATED_DIR})
+
 set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ApplicationUpdater.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/BluetoothAudioPrompt.h
@@ -106,6 +142,7 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/PasscodeEntry.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/PasscodeHash.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileDatabase.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSchema.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileJson.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileMetadata.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfilePresetStore.h
@@ -223,6 +260,8 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/LaunchPresetPicker.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/LaunchPresetResolver.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileDatabase.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSchema.cpp
+    ${ES_PROFILE_SCHEMA_GENERATED_SOURCE}
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileJson.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileMetadata.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfilePresetStore.cpp
@@ -272,7 +311,9 @@ if(NOT IOS)
     add_library(es-app-objects OBJECT ${ES_APP_OBJECT_SOURCES} ${ES_HEADERS})
     set_target_properties(es-app-objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
     target_include_directories(es-app-objects PUBLIC ${COMMON_INCLUDE_DIRS}
-                                                     ${CMAKE_CURRENT_SOURCE_DIR}/src)
+                                                     ${CMAKE_CURRENT_SOURCE_DIR}/src
+                                                     ${ES_PROFILE_SCHEMA_GENERATED_DIR})
+    add_dependencies(es-app-objects es-profile-schema-generated)
 
     # The UI test driver is target-specific. The shipped frontend links the no-op
     # stub; only es-de-ui-test links the real driver and its environment strings.
@@ -280,6 +321,7 @@ if(NOT IOS)
     set_target_properties(es-app-ui-test-stub PROPERTIES POSITION_INDEPENDENT_CODE ON)
     target_include_directories(es-app-ui-test-stub PUBLIC ${COMMON_INCLUDE_DIRS}
                                                           ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    add_dependencies(es-app-ui-test-stub es-profile-schema-generated)
 
     add_library(es-app-ui-test-driver OBJECT
                 ${CMAKE_CURRENT_SOURCE_DIR}/src/UiTestDriver.cpp
@@ -288,6 +330,7 @@ if(NOT IOS)
     set_target_properties(es-app-ui-test-driver PROPERTIES POSITION_INDEPENDENT_CODE ON)
     target_include_directories(es-app-ui-test-driver PUBLIC ${COMMON_INCLUDE_DIRS}
                                                             ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    add_dependencies(es-app-ui-test-driver es-profile-schema-generated)
 endif()
 
 #---------------------------------------------------------------------------------------------------
@@ -304,6 +347,7 @@ elseif(APPLE)
                                                     "-framework IOBluetooth" es-app-objects
                                                     es-app-ui-test-stub es-core
                                                     lunasvg::lunasvg)
+    add_dependencies(ES-DE es-profile-schema-generated)
     set_target_properties(ES-DE PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
     if(CMAKE_CXX_COMPILER_VERSION GREATER_EQUAL 15.0.0)
         target_link_options(ES-DE PRIVATE LINKER:-no_warn_duplicate_libraries)
@@ -314,6 +358,7 @@ elseif(WIN32)
                    ${CMAKE_CURRENT_SOURCE_DIR}/assets/ES-DE.rc ${ES_HEADERS})
     target_link_libraries(ES-DE ${COMMON_LIBRARIES} es-app-objects es-app-ui-test-stub es-core
                           lunasvg::lunasvg)
+    add_dependencies(ES-DE es-profile-schema-generated)
     set_target_properties(ES-DE PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
 elseif(ANDROID)
     include_directories(${COMMON_INCLUDE_DIRS} ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -321,11 +366,13 @@ elseif(ANDROID)
     target_link_libraries(main PRIVATE ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS}
                           es-app-objects es-app-ui-test-stub es-core
                           es-pdf-convert lunasvg::lunasvg)
+    add_dependencies(main es-profile-schema-generated)
 else()
     include_directories(${COMMON_INCLUDE_DIRS} ${CMAKE_CURRENT_SOURCE_DIR}/src)
     add_executable(es-de ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp ${ES_HEADERS})
     target_link_libraries(es-de ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS} es-app-objects
                           es-app-ui-test-stub es-core lunasvg::lunasvg)
+    add_dependencies(es-de es-profile-schema-generated)
     set_target_properties(es-de PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
 endif()
 
@@ -620,9 +667,11 @@ if(BUILD_TESTS)
                 src/UiTestDriver.cpp tests/ui/CodecUiTest.cpp)
     target_include_directories(es-app-codec-test-objects PUBLIC ${COMMON_INCLUDE_DIRS}
                                ${CMAKE_CURRENT_SOURCE_DIR}/src
-                               ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui)
+                               ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui
+                               ${ES_PROFILE_SCHEMA_GENERATED_DIR})
     target_compile_definitions(es-app-codec-test-objects PUBLIC ES_DE_CODEC_UI_TESTS
                                                               ES_DE_LAUNCH_TEST_HOOKS)
+    add_dependencies(es-app-codec-test-objects es-profile-schema-generated)
 
     add_executable(es-app-tests
                    ${CMAKE_CURRENT_SOURCE_DIR}/../es-core/tests/TestHarness.h
@@ -686,7 +735,11 @@ if(BUILD_TESTS)
                                ES_CORE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../es-core/tests/data"
                                ES_APP_UI_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/ui"
                                ES_APP_RESOURCES_DIR="${CMAKE_SOURCE_DIR}/resources"
+                               ES_APP_CMAKE_COMMAND="${CMAKE_COMMAND}"
+                               ES_APP_PROFILE_SCHEMA_DIR="${ES_PROFILE_SCHEMA_DIR}"
+                               ES_APP_PROFILE_SCHEMA_GENERATOR="${ES_PROFILE_SCHEMA_GENERATOR}"
                                PYTHON3_EXECUTABLE="${PYTHON3_EXECUTABLE}")
+    add_dependencies(es-app-tests es-profile-schema-generated)
     # Same link line as es-app, as linking es-core pulls in the static LunaSVG library. The
     # application objects come first so the linker resolves their es-core references.
     target_link_libraries(es-app-tests ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS}
@@ -699,11 +752,13 @@ if(BUILD_TESTS)
     add_executable(es-de-ui-test ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp ${ES_HEADERS})
     target_link_libraries(es-de-ui-test ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS} es-app-objects
                           es-app-ui-test-driver es-core lunasvg::lunasvg)
+    add_dependencies(es-de-ui-test es-profile-schema-generated)
     set_target_properties(es-de-ui-test PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
 
     add_executable(es-de-codec-ui-test src/main.cpp src/UiTestCapture.cpp src/UiTestScript.cpp)
     target_link_libraries(es-de-codec-ui-test ${COMMON_LIBRARIES} ${CMAKE_DL_LIBS}
                           es-app-codec-test-objects es-core lunasvg::lunasvg)
+    add_dependencies(es-de-codec-ui-test es-profile-schema-generated)
 
     # Runs the real frontend headless and drives it with injected SDL input.
     if(PYTHON3_EXECUTABLE)

@@ -10,192 +10,17 @@
 
 #include "profiles/ProfileDatabase.h"
 
+#include "Log.h"
+#include "profiles/ProfileSchema.h"
 #include "profiles/ProfileSqlite.h"
 
 #include <sys/stat.h>
 
-#include <cstddef>
 #include <cstring>
 #include <utility>
 
 namespace
 {
-    // The v1 schema, design section 4. parent_rev_id and restored_from are ON DELETE SET NULL so
-    // that retention can prune the oldest unpinned revision of a chain under foreign_keys=ON
-    // without cascading into the revisions that reference it.
-    const char* const kSchemaV1[] {
-        R"(CREATE TABLE play_status (
-             system        TEXT NOT NULL,
-             record_type   TEXT NOT NULL CHECK (record_type IN ('game', 'folder')),
-             record_path   TEXT NOT NULL,
-             favorite      INTEGER NOT NULL DEFAULT 0 CHECK (favorite IN (0, 1)),
-             completed     INTEGER NOT NULL DEFAULT 0 CHECK (completed IN (0, 1)),
-             playcount     INTEGER NOT NULL DEFAULT 0 CHECK (playcount >= 0),
-             playtime_sec  INTEGER NOT NULL DEFAULT 0 CHECK (playtime_sec >= 0),
-             lastplayed    TEXT,
-             PRIMARY KEY (system, record_type, record_path)
-           ))",
-        R"(CREATE TABLE revisions (
-             rev_id          INTEGER PRIMARY KEY AUTOINCREMENT,
-             scope_type      TEXT NOT NULL CHECK (scope_type IN (
-                               'profile_meta',
-                               'ui_settings',
-                               'system_prefs',
-                               'game_prefs',
-                               'collection',
-                               'game_launch'
-                             )),
-             scope_key       TEXT NOT NULL,
-             parent_rev_id   INTEGER REFERENCES revisions(rev_id) ON DELETE SET NULL,
-             restored_from   INTEGER REFERENCES revisions(rev_id) ON DELETE SET NULL,
-             created_at      TEXT NOT NULL,
-             source          TEXT NOT NULL CHECK (source IN ('seed', 'migration', 'ui',
-                                                             'emulator_exit', 'rollback')),
-             label           TEXT,
-             pinned          INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1)),
-             summary         TEXT NOT NULL,
-             payload_json    TEXT NOT NULL,
-             payload_sha256  TEXT NOT NULL
-           ))",
-        R"(CREATE INDEX idx_revisions_scope ON revisions(scope_type, scope_key, rev_id DESC))",
-        R"(CREATE TABLE scope_heads (
-             scope_type     TEXT NOT NULL,
-             scope_key      TEXT NOT NULL,
-             active_rev_id  INTEGER NOT NULL REFERENCES revisions(rev_id),
-             PRIMARY KEY (scope_type, scope_key)
-           ))",
-        R"(CREATE TABLE profile_meta (
-             profile_id    TEXT PRIMARY KEY,
-             display_name  TEXT NOT NULL,
-             avatar_id     TEXT NOT NULL
-           ))",
-        R"(CREATE TABLE ui_settings (
-             key         TEXT PRIMARY KEY,
-             value_type  TEXT NOT NULL CHECK (value_type IN ('bool', 'int', 'float', 'string')),
-             value_text  TEXT NOT NULL
-           ))",
-        R"(CREATE TABLE system_prefs (
-             system                 TEXT PRIMARY KEY,
-             alternative_emulator   TEXT,
-             launch_on_other_screen INTEGER NOT NULL DEFAULT 1
-                                    CHECK (launch_on_other_screen IN (0, 1))
-           ))",
-        R"(CREATE TABLE game_prefs (
-             system             TEXT NOT NULL,
-             record_type        TEXT NOT NULL CHECK (record_type IN ('game', 'folder')),
-             record_path        TEXT NOT NULL,
-             hidden             INTEGER NOT NULL DEFAULT 0 CHECK (hidden IN (0, 1)),
-             hidemetadata       INTEGER NOT NULL DEFAULT 0 CHECK (hidemetadata IN (0, 1)),
-             collectionsortname TEXT,
-             screen             TEXT,
-             controller         TEXT,
-             altemulator        TEXT,
-             PRIMARY KEY (system, record_type, record_path)
-           ))",
-        R"(CREATE TABLE custom_collections (
-             name TEXT PRIMARY KEY
-           ))",
-        R"(CREATE TABLE custom_collection_items (
-             collection_name TEXT NOT NULL REFERENCES custom_collections(name)
-                             ON DELETE CASCADE,
-             system          TEXT NOT NULL,
-             record_path     TEXT NOT NULL,
-             PRIMARY KEY (collection_name, system, record_path)
-           ))",
-        R"(CREATE TABLE override_blobs (
-             sha256   TEXT PRIMARY KEY,
-             content  BLOB NOT NULL
-           ))",
-        R"(CREATE TABLE game_launch_configs (
-             system             TEXT NOT NULL,
-             record_path        TEXT NOT NULL,
-             alt_emulator       TEXT,
-             launch_args_json   TEXT,
-             env_overrides_json TEXT,
-             shader_preset      TEXT,
-             controller_profile TEXT,
-             PRIMARY KEY (system, record_path)
-           ))",
-        R"(CREATE TABLE game_launch_files (
-             rev_id    INTEGER NOT NULL REFERENCES revisions(rev_id) ON DELETE CASCADE,
-             emulator  TEXT NOT NULL,
-             rel_path  TEXT NOT NULL,
-             sha256    TEXT NOT NULL REFERENCES override_blobs(sha256),
-             PRIMARY KEY (rev_id, emulator, rel_path)
-           ))",
-    };
-
-    const char* const kSchemaV1Tables[] {
-        "play_status",    "revisions",           "scope_heads",
-        "profile_meta",   "ui_settings",         "system_prefs",
-        "game_prefs",     "custom_collections",  "custom_collection_items",
-        "override_blobs", "game_launch_configs", "game_launch_files",
-    };
-
-    const char* const kSchemaV1Indexes[] {"idx_revisions_scope"};
-
-    // The v2 launch-preset store: user presets, per-game defaults (a preset or an ad-hoc
-    // configuration), system defaults and per-game ad-hoc configurations. The option-set JSON is
-    // opaque text; nothing in the schema or the store parses or rewrites it. The preset UUIDs may
-    // name either a user preset or a device preset (device presets live in the device config and
-    // are not rows in this database), so these columns intentionally carry no foreign key.
-    const char* const kSchemaV2[] {
-        R"(CREATE TABLE user_presets (
-             uuid             TEXT PRIMARY KEY,
-             name             TEXT NOT NULL,
-             system           TEXT NOT NULL,
-             launcher_label   TEXT NOT NULL,
-             option_set_json  TEXT NOT NULL
-           ))",
-        R"(CREATE INDEX idx_user_presets_system ON user_presets(system, name))",
-        R"(CREATE TABLE user_game_defaults (
-             system       TEXT NOT NULL,
-             game_key     TEXT NOT NULL,
-             preset_uuid  TEXT,
-             ad_hoc       INTEGER NOT NULL DEFAULT 0 CHECK (ad_hoc IN (0, 1)),
-             PRIMARY KEY (system, game_key),
-             CHECK ((ad_hoc = 0 AND preset_uuid IS NOT NULL) OR
-                    (ad_hoc = 1 AND preset_uuid IS NULL))
-           ))",
-        R"(CREATE TABLE user_system_defaults (
-             system       TEXT PRIMARY KEY,
-             preset_uuid  TEXT NOT NULL
-           ))",
-        R"(CREATE TABLE ad_hoc_configs (
-             system             TEXT NOT NULL,
-             game_key           TEXT NOT NULL,
-             option_set_json    TEXT NOT NULL,
-             source_preset_uuid TEXT NOT NULL,
-             PRIMARY KEY (system, game_key)
-           ))",
-    };
-
-    const char* const kSchemaV2Tables[] {
-        "user_presets",
-        "user_game_defaults",
-        "user_system_defaults",
-        "ad_hoc_configs",
-    };
-
-    const char* const kSchemaV2Indexes[] {"idx_user_presets_system"};
-
-    // True when an object of `type` ("table" or "index") with that exact name exists.
-    bool objectExists(
-        sqlite3* db, const char* type, const char* name, bool& exists, std::string& error)
-    {
-        exists = false;
-        ProfileSqlite::Statement statement;
-        if (!statement.prepare(db, "SELECT 1 FROM sqlite_master WHERE type = ? AND name = ?",
-                               error))
-            return false;
-        if (!statement.bindText(1, type, error) || !statement.bindText(2, name, error))
-            return false;
-        const int status {statement.step(error)};
-        if (status == SQLITE_ROW)
-            exists = true;
-        return status == SQLITE_ROW || status == SQLITE_DONE;
-    }
-
     bool fileExists(const std::string& path)
     {
         struct stat status;
@@ -432,21 +257,8 @@ bool ProfileDatabase::readSchemaVersion()
 {
     std::string error;
     int version {-1};
-    bool read {false};
-    {
-        ProfileSqlite::Statement statement;
-        if (!statement.prepare(mDb, "PRAGMA user_version", error)) {
-            // A file that is not a SQLite database fails here, before anything is written.
-            reject("cannot read the profile database schema version: " + error);
-            return false;
-        }
-        const int status {statement.step(error)};
-        if (status == SQLITE_ROW) {
-            version = statement.columnInt(0);
-            read = true;
-        }
-    }
-    if (!read) {
+    // A file that is not a SQLite database fails here, before anything is written.
+    if (!ProfileSchema::readUserVersion(mDb, version, error)) {
         reject("cannot read the profile database schema version: " +
                (error.empty() ? std::string {sqlite3_errmsg(mDb)} : error));
         return false;
@@ -455,39 +267,10 @@ bool ProfileDatabase::readSchemaVersion()
     return true;
 }
 
-namespace
-{
-    bool verifyObjects(sqlite3* db,
-                       const char* type,
-                       const char* const* names,
-                       const std::size_t count,
-                       const char* label,
-                       std::string& error)
-    {
-        for (std::size_t index {0}; index < count; ++index) {
-            bool exists {false};
-            std::string inspectError;
-            if (!objectExists(db, type, names[index], exists, inspectError)) {
-                error = "cannot inspect the profile database schema: " + inspectError;
-                return false;
-            }
-            if (!exists) {
-                error = std::string {"the "} + label + " profile database is missing the " + type +
-                        " " + names[index];
-                return false;
-            }
-        }
-        return true;
-    }
-} // namespace
-
 bool ProfileDatabase::verifySchemaV1()
 {
     std::string error;
-    if (!verifyObjects(mDb, "table", kSchemaV1Tables,
-                       sizeof(kSchemaV1Tables) / sizeof(kSchemaV1Tables[0]), "v1", error) ||
-        !verifyObjects(mDb, "index", kSchemaV1Indexes,
-                       sizeof(kSchemaV1Indexes) / sizeof(kSchemaV1Indexes[0]), "v1", error)) {
+    if (!ProfileSchema::validateShape(mDb, 1, error)) {
         reject(error);
         return false;
     }
@@ -497,14 +280,7 @@ bool ProfileDatabase::verifySchemaV1()
 bool ProfileDatabase::verifySchema()
 {
     std::string error;
-    if (!verifyObjects(mDb, "table", kSchemaV1Tables,
-                       sizeof(kSchemaV1Tables) / sizeof(kSchemaV1Tables[0]), "current", error) ||
-        !verifyObjects(mDb, "table", kSchemaV2Tables,
-                       sizeof(kSchemaV2Tables) / sizeof(kSchemaV2Tables[0]), "current", error) ||
-        !verifyObjects(mDb, "index", kSchemaV1Indexes,
-                       sizeof(kSchemaV1Indexes) / sizeof(kSchemaV1Indexes[0]), "current", error) ||
-        !verifyObjects(mDb, "index", kSchemaV2Indexes,
-                       sizeof(kSchemaV2Indexes) / sizeof(kSchemaV2Indexes[0]), "current", error)) {
+    if (!ProfileSchema::validateShape(mDb, kSchemaVersion, error)) {
         reject(error);
         return false;
     }
@@ -520,23 +296,40 @@ bool ProfileDatabase::createSchemaV1()
         return false;
     }
 
-    for (const char* statement : kSchemaV1) {
-        if (!ProfileSqlite::exec(mDb, statement, error)) {
-            std::string rollbackError;
-            transaction.rollback(rollbackError);
-            reject("cannot create the v1 profile database schema: " + error);
-            return false;
-        }
-    }
-
-    if (!ProfileSqlite::exec(mDb, "PRAGMA user_version = 1", error) || !transaction.commit(error)) {
+    // Transitional per-version wrapper until the migration runner replaces the create/upgrade
+    // methods with the shared plan loop.
+    const ProfileSchema::SchemaBatch* batch {ProfileSchema::batchForTarget(1)};
+    if (batch == nullptr) {
         std::string rollbackError;
         transaction.rollback(rollbackError);
+        if (!rollbackError.empty())
+            LOG(LogDebug) << "ProfileDatabase::createSchemaV1(): rollback failed: "
+                          << rollbackError;
+        reject("cannot create the v1 profile database schema: the schema plan has no batch 1");
+        return false;
+    }
+    if (!ProfileSqlite::exec(mDb, batch->sql, error)) {
+        std::string rollbackError;
+        transaction.rollback(rollbackError);
+        if (!rollbackError.empty())
+            LOG(LogDebug) << "ProfileDatabase::createSchemaV1(): rollback failed: "
+                          << rollbackError;
+        reject("cannot create the v1 profile database schema: " + error);
+        return false;
+    }
+
+    const std::string stamp {"PRAGMA user_version = " + std::to_string(batch->targetVersion)};
+    if (!ProfileSqlite::exec(mDb, stamp.c_str(), error) || !transaction.commit(error)) {
+        std::string rollbackError;
+        transaction.rollback(rollbackError);
+        if (!rollbackError.empty())
+            LOG(LogDebug) << "ProfileDatabase::createSchemaV1(): rollback failed: "
+                          << rollbackError;
         reject("cannot record the v1 profile database schema version: " + error);
         return false;
     }
 
-    mSchemaVersion = 1;
+    mSchemaVersion = batch->targetVersion;
     return true;
 }
 
@@ -566,23 +359,37 @@ bool ProfileDatabase::applySchemaV2()
         return false;
     }
 
-    for (const char* statement : kSchemaV2) {
-        if (!ProfileSqlite::exec(mDb, statement, error)) {
-            std::string rollbackError;
-            transaction.rollback(rollbackError);
-            reject("cannot migrate the profile database to schema 2: " + error);
-            return false;
-        }
-    }
-
-    if (!ProfileSqlite::exec(mDb, "PRAGMA user_version = 2", error) || !transaction.commit(error)) {
+    // Transitional per-version wrapper until the migration runner replaces the create/upgrade
+    // methods with the shared plan loop.
+    const ProfileSchema::SchemaBatch* batch {ProfileSchema::batchForTarget(2)};
+    if (batch == nullptr) {
         std::string rollbackError;
         transaction.rollback(rollbackError);
+        if (!rollbackError.empty())
+            LOG(LogDebug) << "ProfileDatabase::applySchemaV2(): rollback failed: " << rollbackError;
+        reject("cannot migrate the profile database to schema 2: the schema plan has no batch 2");
+        return false;
+    }
+    if (!ProfileSqlite::exec(mDb, batch->sql, error)) {
+        std::string rollbackError;
+        transaction.rollback(rollbackError);
+        if (!rollbackError.empty())
+            LOG(LogDebug) << "ProfileDatabase::applySchemaV2(): rollback failed: " << rollbackError;
+        reject("cannot migrate the profile database to schema 2: " + error);
+        return false;
+    }
+
+    const std::string stamp {"PRAGMA user_version = " + std::to_string(batch->targetVersion)};
+    if (!ProfileSqlite::exec(mDb, stamp.c_str(), error) || !transaction.commit(error)) {
+        std::string rollbackError;
+        transaction.rollback(rollbackError);
+        if (!rollbackError.empty())
+            LOG(LogDebug) << "ProfileDatabase::applySchemaV2(): rollback failed: " << rollbackError;
         reject("cannot record the profile database schema version 2: " + error);
         return false;
     }
 
-    mSchemaVersion = 2;
+    mSchemaVersion = batch->targetVersion;
     return true;
 }
 

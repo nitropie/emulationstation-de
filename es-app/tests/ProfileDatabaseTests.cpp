@@ -12,38 +12,49 @@
 #include "TestHarness.h"
 
 #include "profiles/ProfileDatabase.h"
+#include "profiles/ProfileSchema.h"
 #include "profiles/RevisionStore.h"
 
+#include "LaunchPresetTestSupport.h"
 #include "ProfileDatabaseTestSupport.h"
 
 #include <sqlite3.h>
 
+#if !defined(_WIN64)
+#include <sys/wait.h>
+#endif
+
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <optional>
-#include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
 {
     namespace fs = std::filesystem;
 
-    std::string readFileBytes(const fs::path& path)
-    {
-        std::ifstream file {path, std::ios::binary};
-        std::stringstream buffer;
-        buffer << file.rdbuf();
-        return buffer.str();
-    }
-
-    void writeFileBytes(const fs::path& path, const std::string& bytes)
-    {
-        std::ofstream file {path, std::ios::binary | std::ios::trunc};
-        file << bytes;
-    }
+    using ProfileDatabaseTestSupport::closeCleanly;
+    using ProfileDatabaseTestSupport::contentSnapshot;
+    using ProfileDatabaseTestSupport::createHistoricalV1;
+    using ProfileDatabaseTestSupport::createHistoricalV2;
+    using ProfileDatabaseTestSupport::execute;
+    using ProfileDatabaseTestSupport::integer;
+    using ProfileDatabaseTestSupport::openRaw;
+    using ProfileDatabaseTestSupport::RawDatabase;
+    using ProfileDatabaseTestSupport::readFileBytes;
+    using ProfileDatabaseTestSupport::removeDatabaseSidecars;
+    using ProfileDatabaseTestSupport::schemaSnapshot;
+    using ProfileDatabaseTestSupport::seedHistoricalV1Rows;
+    using ProfileDatabaseTestSupport::seedHistoricalV2Rows;
+    using ProfileDatabaseTestSupport::text;
+    using ProfileDatabaseTestSupport::textColumn;
+    using ProfileDatabaseTestSupport::writeCorruptProfileFile;
+    using ProfileDatabaseTestSupport::writeFileBytes;
 
     class FakeClock : public ProfileState::Clock
     {
@@ -52,86 +63,6 @@ namespace
 
         std::string timestamp {"20261128T155500"};
     };
-
-    // An independent connection, so a read proves the bytes on disk rather than the store's state.
-    struct RawDatabase {
-        ~RawDatabase()
-        {
-            if (db != nullptr)
-                sqlite3_close(db);
-        }
-
-        sqlite3* db {nullptr};
-    };
-
-    bool openRaw(const fs::path& path, int flags, RawDatabase& handle)
-    {
-        return sqlite3_open_v2(path.string().c_str(), &handle.db, flags, nullptr) == SQLITE_OK;
-    }
-
-    bool execute(sqlite3* db, const std::string& sql)
-    {
-        return sqlite3_exec(db, sql.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK;
-    }
-
-    sqlite3_int64 integer(sqlite3* db, const std::string& sql)
-    {
-        sqlite3_stmt* statement {nullptr};
-        if (sqlite3_prepare_v2(db, sql.c_str(), -1, &statement, nullptr) != SQLITE_OK)
-            return -1;
-        sqlite3_int64 value {-1};
-        if (sqlite3_step(statement) == SQLITE_ROW)
-            value = sqlite3_column_int64(statement, 0);
-        sqlite3_finalize(statement);
-        return value;
-    }
-
-    std::string text(sqlite3* db, const std::string& sql)
-    {
-        sqlite3_stmt* statement {nullptr};
-        if (sqlite3_prepare_v2(db, sql.c_str(), -1, &statement, nullptr) != SQLITE_OK)
-            return std::string {};
-        std::string value;
-        if (sqlite3_step(statement) == SQLITE_ROW) {
-            const unsigned char* column {sqlite3_column_text(statement, 0)};
-            if (column != nullptr)
-                value = std::string {reinterpret_cast<const char*>(column),
-                                     static_cast<std::size_t>(sqlite3_column_bytes(statement, 0))};
-        }
-        sqlite3_finalize(statement);
-        return value;
-    }
-
-    std::vector<std::string> textColumn(sqlite3* db, const std::string& sql)
-    {
-        std::vector<std::string> values;
-        sqlite3_stmt* statement {nullptr};
-        if (sqlite3_prepare_v2(db, sql.c_str(), -1, &statement, nullptr) != SQLITE_OK)
-            return values;
-        while (sqlite3_step(statement) == SQLITE_ROW) {
-            const unsigned char* column {sqlite3_column_text(statement, 0)};
-            values.emplace_back(
-                column == nullptr ?
-                    std::string {} :
-                    std::string {reinterpret_cast<const char*>(column),
-                                 static_cast<std::size_t>(sqlite3_column_bytes(statement, 0))});
-        }
-        sqlite3_finalize(statement);
-        return values;
-    }
-
-    std::string schemaSnapshot(sqlite3* db)
-    {
-        const std::vector<std::string> objects {textColumn(
-            db, "SELECT type || ':' || name || ':' || COALESCE(sql, '') FROM sqlite_master "
-                "WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name")};
-        std::string snapshot;
-        for (const std::string& object : objects) {
-            snapshot += object;
-            snapshot.push_back('\n');
-        }
-        return snapshot;
-    }
 
     // The UI settings materializer used by most cases: the payload is the theme name.
     bool materializeUiTheme(sqlite3* db, const std::string& payloadJson, std::string& error)
@@ -212,6 +143,35 @@ namespace
             ids.push_back(revision.revId);
         return ids;
     }
+
+#if !defined(_WIN64)
+    bool runSchemaGenerator(const fs::path& manifest,
+                            const fs::path& schemaDir,
+                            const fs::path& outputDir,
+                            std::string& output)
+    {
+        output.clear();
+        const fs::path header {outputDir / "profiles" / "ProfileSchemaGenerated.h"};
+        const fs::path source {outputDir / "profiles" / "ProfileSchemaGenerated.cpp"};
+        const std::string command {
+            LaunchPresetTestSupport::shellQuote(ES_APP_CMAKE_COMMAND) + " " +
+            "-DPLAN_MANIFEST=" + LaunchPresetTestSupport::shellQuote(manifest.string()) + " " +
+            "-DSCHEMA_DIR=" + LaunchPresetTestSupport::shellQuote(schemaDir.string()) + " " +
+            "-DOUTPUT_HEADER=" + LaunchPresetTestSupport::shellQuote(header.string()) + " " +
+            "-DOUTPUT_SOURCE=" + LaunchPresetTestSupport::shellQuote(source.string()) + " " +
+            "-P " + LaunchPresetTestSupport::shellQuote(ES_APP_PROFILE_SCHEMA_GENERATOR) + " 2>&1"};
+        std::FILE* pipe {popen(command.c_str(), "r")};
+        if (pipe == nullptr) {
+            output = "popen failed";
+            return false;
+        }
+        char buffer[512];
+        while (std::fgets(buffer, sizeof(buffer), pipe) != nullptr)
+            output += buffer;
+        const int status {pclose(pipe)};
+        return status != -1 && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    }
+#endif
 } // namespace
 
 TEST_CASE(sha256MatchesNistVectors)
@@ -310,86 +270,178 @@ TEST_CASE(currentSchemaCreatesEveryObjectAndAppliesTheConnectionSettings)
     }
 }
 
-TEST_CASE(freshCreateEqualsStepwiseMigrationAndKeepsV1Data)
+TEST_CASE(historicalV1UpgradeMatchesBaselineAndKeepsData)
 {
     ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-profile-db"};
     const fs::path directory {tempDirectory.path()};
     const fs::path freshPath {directory / "fresh.db"};
-    const fs::path stepwisePath {directory / "stepwise.db"};
+    const fs::path baselineV2Path {directory / "baseline-v2.db"};
+    const fs::path historicalPath {directory / "historical-v1.db"};
+    const fs::path readOnlyPath {directory / "v1-readonly.db"};
 
-    std::string freshSchema;
+    // An independent pre-refactor v2 baseline, built and seeded without the shared plan SQL.
+    EXPECT(createHistoricalV2(baselineV2Path));
+    std::string baselineSchema;
+    std::string baselineContent;
+    {
+        RawDatabase raw;
+        EXPECT(openRaw(baselineV2Path, SQLITE_OPEN_READWRITE, raw));
+        if (raw.db == nullptr)
+            return;
+        EXPECT(seedHistoricalV1Rows(raw.db));
+        EXPECT(closeCleanly(raw, baselineV2Path));
+    }
+    {
+        RawDatabase raw;
+        EXPECT(openRaw(baselineV2Path, SQLITE_OPEN_READWRITE, raw));
+        if (raw.db == nullptr)
+            return;
+        EXPECT(integer(raw.db, "PRAGMA user_version") == 2);
+        baselineSchema = schemaSnapshot(raw.db);
+        baselineContent = contentSnapshot(raw.db);
+        EXPECT(!baselineSchema.empty());
+        EXPECT(baselineContent.find("Historical") != std::string::npos);
+    }
+
+    // A fresh current database stores exactly the historical DDL and enforces the same constraints.
     {
         ProfileDatabase fresh {freshPath.string()};
         EXPECT(fresh.isResolved());
         if (!fresh.isResolved())
             return;
         EXPECT(integer(fresh.handle(), "PRAGMA user_version") == 2);
-        freshSchema = schemaSnapshot(fresh.handle());
+        EXPECT(schemaSnapshot(fresh.handle()) == baselineSchema);
+        EXPECT(!execute(fresh.handle(),
+                        "INSERT INTO play_status (system, record_type, record_path) "
+                        "VALUES ('snes', 'collection', 'Bad')"));
+        EXPECT(!execute(fresh.handle(),
+                        "INSERT INTO play_status (system, record_type, record_path, favorite) "
+                        "VALUES ('snes', 'game', 'Bad', 2)"));
+        EXPECT(!execute(fresh.handle(),
+                        "INSERT INTO revisions (scope_type, scope_key, created_at, source, "
+                        "summary, payload_json, payload_sha256) "
+                        "VALUES ('bad_scope', '', 'now', 'ui', 's', '{}', 'h')"));
+        EXPECT(!execute(fresh.handle(), "INSERT INTO ui_settings (key, value_type, value_text) "
+                                        "VALUES ('bad', 'blob', 'x')"));
+        EXPECT(!execute(fresh.handle(), "INSERT INTO system_prefs (system, launch_on_other_screen) "
+                                        "VALUES ('snes', 2)"));
+        EXPECT(!execute(fresh.handle(),
+                        "INSERT INTO game_prefs (system, record_type, record_path, hidden) "
+                        "VALUES ('snes', 'game', 'Bad', 2)"));
+        EXPECT(!execute(fresh.handle(),
+                        "INSERT INTO scope_heads (scope_type, scope_key, active_rev_id) "
+                        "VALUES ('profile_meta', '', 999)"));
+        EXPECT(!execute(fresh.handle(),
+                        "INSERT INTO custom_collection_items (collection_name, system, "
+                        "record_path) VALUES ('missing', 'snes', 'Bad')"));
+        EXPECT(!execute(fresh.handle(),
+                        "INSERT INTO user_game_defaults (system, game_key, preset_uuid, ad_hoc) "
+                        "VALUES ('snes', 'Bad', NULL, 0)"));
+        EXPECT(!execute(fresh.handle(),
+                        "INSERT INTO user_game_defaults (system, game_key, preset_uuid, ad_hoc) "
+                        "VALUES ('snes', 'Bad', 'preset', 1)"));
     }
 
-    // Build a real v1 database from the same schema statements and seed v1 rows that must survive.
-    {
-        ProfileDatabase seed {stepwisePath.string()};
-        EXPECT(seed.isResolved());
-    }
+    // Build historical v1 directly from the frozen baseline, seed known rows and leave it clean.
+    EXPECT(createHistoricalV1(historicalPath));
     {
         RawDatabase raw;
-        EXPECT(openRaw(stepwisePath, SQLITE_OPEN_READWRITE, raw));
+        EXPECT(openRaw(historicalPath, SQLITE_OPEN_READWRITE, raw));
         if (raw.db == nullptr)
             return;
-        EXPECT(execute(raw.db, "DROP INDEX idx_user_presets_system"));
-        EXPECT(execute(raw.db, "DROP TABLE user_game_defaults"));
-        EXPECT(execute(raw.db, "DROP TABLE user_system_defaults"));
-        EXPECT(execute(raw.db, "DROP TABLE ad_hoc_configs"));
-        EXPECT(execute(raw.db, "DROP TABLE user_presets"));
-        EXPECT(execute(raw.db, "INSERT INTO profile_meta (profile_id, display_name, avatar_id) "
-                               "VALUES ('profile-id', 'Migrated', 'dog')"));
-        EXPECT(execute(raw.db, "INSERT INTO game_prefs (system, record_type, record_path, hidden, "
-                               "hidemetadata, collectionsortname, screen, controller, altemulator) "
-                               "VALUES ('snes', 'game', 'Game.sfc', 0, 0, NULL, NULL, NULL, "
-                               "'lr-snes9x')"));
-        EXPECT(execute(raw.db, "PRAGMA user_version = 1"));
-        EXPECT(execute(raw.db, "PRAGMA wal_checkpoint(TRUNCATE)"));
+        EXPECT(seedHistoricalV1Rows(raw.db));
+        EXPECT(closeCleanly(raw, historicalPath));
     }
     {
         RawDatabase raw;
-        EXPECT(openRaw(stepwisePath, SQLITE_OPEN_READONLY, raw));
+        EXPECT(openRaw(historicalPath, SQLITE_OPEN_READWRITE, raw));
         if (raw.db == nullptr)
             return;
         EXPECT(integer(raw.db, "PRAGMA user_version") == 1);
         EXPECT(integer(raw.db, "SELECT count(*) FROM sqlite_master WHERE name = 'user_presets'") ==
                0);
+        EXPECT(integer(raw.db,
+                       "SELECT count(*) FROM sqlite_master WHERE name = 'ad_hoc_configs'") == 0);
+        EXPECT(text(raw.db, "SELECT display_name FROM profile_meta") == "Historical");
+        EXPECT(integer(raw.db, "SELECT playcount FROM play_status WHERE system = 'snes' AND "
+                               "record_path = 'Game.sfc'") == 7);
     }
 
-    // A read-only open of the older file reads the v1 tables without migrating it.
-    const fs::path v1ReadOnlyPath {directory / "v1-readonly.db"};
-    fs::copy_file(stepwisePath, v1ReadOnlyPath);
-    const std::string v1ReadOnlyBytes {readFileBytes(v1ReadOnlyPath)};
+    // A read-only open of the older file reads v1 tables without migrating it.
+    fs::copy_file(historicalPath, readOnlyPath);
+    const std::string readOnlyBytes {readFileBytes(readOnlyPath)};
     {
-        ProfileDatabase readOnly {v1ReadOnlyPath.string(), ProfileDatabase::OpenMode::readOnly};
+        ProfileDatabase readOnly {readOnlyPath.string(), ProfileDatabase::OpenMode::readOnly};
         EXPECT(readOnly.isResolved());
         EXPECT(readOnly.schemaVersion() == 1);
-        if (readOnly.isResolved())
-            EXPECT(text(readOnly.handle(), "SELECT display_name FROM profile_meta") == "Migrated");
+        if (readOnly.isResolved()) {
+            EXPECT(text(readOnly.handle(), "SELECT display_name FROM profile_meta") ==
+                   "Historical");
+            EXPECT(integer(readOnly.handle(),
+                           "SELECT count(*) FROM sqlite_master WHERE name = 'user_presets'") == 0);
+        }
     }
-    EXPECT(readFileBytes(v1ReadOnlyPath) == v1ReadOnlyBytes);
+    EXPECT(readFileBytes(readOnlyPath) == readOnlyBytes);
 
+    // A writable open upgrades the historical v1 file to the current schema and keeps every row.
     {
-        ProfileDatabase migrated {stepwisePath.string()};
+        ProfileDatabase migrated {historicalPath.string()};
         EXPECT(migrated.isResolved());
         EXPECT(migrated.error().empty());
         EXPECT(migrated.schemaVersion() == 2);
         if (!migrated.isResolved())
             return;
         EXPECT(integer(migrated.handle(), "PRAGMA user_version") == 2);
-        EXPECT(schemaSnapshot(migrated.handle()) == freshSchema);
-        EXPECT(text(migrated.handle(), "SELECT display_name FROM profile_meta") == "Migrated");
-        EXPECT(text(migrated.handle(), "SELECT altemulator FROM game_prefs WHERE system = 'snes' "
-                                       "AND record_path = 'Game.sfc'") == "lr-snes9x");
-        EXPECT(integer(migrated.handle(), "SELECT count(*) FROM user_presets") == 0);
-        EXPECT(integer(migrated.handle(), "SELECT count(*) FROM user_game_defaults") == 0);
-        EXPECT(integer(migrated.handle(), "SELECT count(*) FROM user_system_defaults") == 0);
-        EXPECT(integer(migrated.handle(), "SELECT count(*) FROM ad_hoc_configs") == 0);
+        EXPECT(schemaSnapshot(migrated.handle()) == baselineSchema);
+        EXPECT(contentSnapshot(migrated.handle()) == baselineContent);
+        int validatedVersion {-1};
+        std::string validationError {"stale"};
+        EXPECT(
+            ProfileSchema::validateDatabase(migrated.handle(), validatedVersion, validationError));
+        EXPECT(validatedVersion == 2);
+        EXPECT(validationError.empty());
+        std::string checkpointError;
+        EXPECT(migrated.checkpointTruncate(checkpointError));
+        EXPECT(checkpointError.empty());
+    }
+
+    // An independent clean reopen proves the committed rows and schema persisted.
+    {
+        RawDatabase reopened;
+        EXPECT(openRaw(historicalPath, SQLITE_OPEN_READWRITE, reopened));
+        if (reopened.db == nullptr)
+            return;
+        EXPECT(integer(reopened.db, "PRAGMA user_version") == 2);
+        EXPECT(schemaSnapshot(reopened.db) == baselineSchema);
+        EXPECT(contentSnapshot(reopened.db) == baselineContent);
+        EXPECT(text(reopened.db, "SELECT display_name FROM profile_meta") == "Historical");
+        EXPECT(text(reopened.db, "SELECT avatar_id FROM profile_meta") == "fox");
+        EXPECT(text(reopened.db, "SELECT value_text FROM ui_settings WHERE key = 'theme'") ==
+               "dark");
+        EXPECT(text(reopened.db, "SELECT altemulator FROM game_prefs WHERE system = 'snes' AND "
+                                 "record_path = 'Game.sfc'") == "alt-emu");
+        EXPECT(integer(reopened.db, "SELECT playcount FROM play_status WHERE system = 'snes' "
+                                    "AND record_path = 'Game.sfc'") == 7);
+        EXPECT(text(reopened.db,
+                    "SELECT alternative_emulator FROM system_prefs WHERE system = 'snes'") ==
+               "lr-snes9x");
+        EXPECT(integer(reopened.db, "SELECT active_rev_id FROM scope_heads "
+                                    "WHERE scope_type = 'ui_settings'") == 2);
+        EXPECT(integer(reopened.db, "SELECT pinned FROM revisions WHERE rev_id = 2") == 1);
+        EXPECT(text(reopened.db,
+                    "SELECT hex(content) FROM override_blobs WHERE sha256 = 'blob-sha'") ==
+               "010203");
+        EXPECT(text(reopened.db,
+                    "SELECT shader_preset FROM game_launch_configs WHERE system = 'snes' AND "
+                    "record_path = 'Game.sfc'") == "crt");
+        EXPECT(text(reopened.db, "SELECT emulator FROM game_launch_files WHERE rev_id = 1 AND "
+                                 "rel_path = 'saves/game.sav'") == "lr-snes9x");
+        EXPECT(integer(reopened.db, "SELECT count(*) FROM custom_collection_items "
+                                    "WHERE collection_name = 'Favorites'") == 1);
+        EXPECT(integer(reopened.db, "SELECT count(*) FROM user_presets") == 0);
+        EXPECT(integer(reopened.db, "SELECT count(*) FROM user_game_defaults") == 0);
+        EXPECT(integer(reopened.db, "SELECT count(*) FROM user_system_defaults") == 0);
+        EXPECT(integer(reopened.db, "SELECT count(*) FROM ad_hoc_configs") == 0);
     }
 }
 
@@ -435,7 +487,7 @@ TEST_CASE(tooNewCorruptAndIncompleteFilesAreRefusedWithoutTouchingThem)
 
     // Bytes that are not a SQLite database at all.
     const fs::path corrupt {directory / "corrupt.db"};
-    writeFileBytes(corrupt, std::string(117, 'x'));
+    EXPECT(writeCorruptProfileFile(corrupt));
     const std::string corruptBytes {readFileBytes(corrupt)};
     EXPECT(corruptBytes.size() == 117);
     {
@@ -960,6 +1012,624 @@ TEST_CASE(createdAtIsConvertedToTheSchemaTimestamp)
     EXPECT(!RevisionStore::formatCreatedAt("20261128X155500").has_value());
     EXPECT(!RevisionStore::formatCreatedAt("20261128T15550").has_value());
     EXPECT(!RevisionStore::formatCreatedAt("20261128T1555000").has_value());
+}
+
+TEST_CASE(profileSchemaPlanIsOrderedAndDerivesLatestFromTheBatches)
+{
+    EXPECT(ProfileSchema::latestVersion() == 2);
+    EXPECT(ProfileSchema::kLatestVersion == ProfileDatabase::kSchemaVersion);
+    EXPECT(ProfileSchema::batchCount() == 2);
+    const ProfileSchema::SchemaBatch* batchOne {ProfileSchema::batchForTarget(1)};
+    const ProfileSchema::SchemaBatch* batchTwo {ProfileSchema::batchForTarget(2)};
+    EXPECT(batchOne != nullptr);
+    EXPECT(batchTwo != nullptr);
+    EXPECT(ProfileSchema::batchForTarget(-1) == nullptr);
+    EXPECT(ProfileSchema::batchForTarget(0) == nullptr);
+    EXPECT(ProfileSchema::batchForTarget(3) == nullptr);
+    if (batchOne == nullptr || batchTwo == nullptr)
+        return;
+    EXPECT(batchOne == &ProfileSchema::batches()[0]);
+    EXPECT(batchTwo == &ProfileSchema::batches()[1]);
+    EXPECT(batchOne->targetVersion == 1);
+    EXPECT(batchTwo->targetVersion == 2);
+    EXPECT(batchOne->sql != nullptr);
+    EXPECT(batchTwo->sql != nullptr);
+    EXPECT(batchOne->size > 0);
+    EXPECT(batchTwo->size > 0);
+    if (batchOne->sql == nullptr || batchTwo->sql == nullptr)
+        return;
+    EXPECT(std::strlen(batchOne->sql) == batchOne->size);
+    EXPECT(std::strlen(batchTwo->sql) == batchTwo->size);
+
+    const std::string v1Sql {batchOne->sql, batchOne->size};
+    const std::string v2Sql {batchTwo->sql, batchTwo->size};
+    EXPECT(v1Sql.find("CREATE TABLE play_status") != std::string::npos);
+    EXPECT(v1Sql.find("CREATE TABLE game_launch_files") != std::string::npos);
+    EXPECT(v1Sql.find("CREATE INDEX idx_revisions_scope") != std::string::npos);
+    EXPECT(v1Sql.find("user_presets") == std::string::npos);
+    EXPECT(v2Sql.find("CREATE TABLE user_presets") != std::string::npos);
+    EXPECT(v2Sql.find("CREATE TABLE user_game_defaults") != std::string::npos);
+    EXPECT(v2Sql.find("CREATE TABLE user_system_defaults") != std::string::npos);
+    EXPECT(v2Sql.find("CREATE TABLE ad_hoc_configs") != std::string::npos);
+    EXPECT(v2Sql.find("CREATE INDEX idx_user_presets_system") != std::string::npos);
+
+    const auto withoutSqlStringLiterals = [](const std::string& sql) {
+        std::string stripped;
+        bool inLiteral {false};
+        for (std::size_t index {0}; index < sql.size(); ++index) {
+            const char character {sql[index]};
+            if (!inLiteral) {
+                if (character == '\'') {
+                    inLiteral = true;
+                    stripped.push_back(' ');
+                }
+                else {
+                    stripped.push_back(character);
+                }
+                continue;
+            }
+            if (character == '\'' && index + 1 < sql.size() && sql[index + 1] == '\'') {
+                ++index;
+                continue;
+            }
+            if (character == '\'')
+                inLiteral = false;
+        }
+        return stripped;
+    };
+    const auto uppercase = [](const std::string& text) {
+        std::string upper {text};
+        for (char& character : upper) {
+            if (character >= 'a' && character <= 'z')
+                character = static_cast<char>(character - 'a' + 'A');
+        }
+        return upper;
+    };
+    for (const std::string& batch : {v1Sql, v2Sql}) {
+        const std::string upper {uppercase(withoutSqlStringLiterals(batch))};
+        EXPECT(upper.find("PRAGMA") == std::string::npos);
+        EXPECT(upper.find("USER_VERSION") == std::string::npos);
+        EXPECT(upper.find("JOURNAL_MODE") == std::string::npos);
+        EXPECT(upper.find("BEGIN") == std::string::npos);
+        EXPECT(upper.find("COMMIT") == std::string::npos);
+        EXPECT(upper.find("ROLLBACK") == std::string::npos);
+        EXPECT(upper.find("SAVEPOINT") == std::string::npos);
+    }
+}
+
+TEST_CASE(schemaPlanGenerationRejectsMalformedInput)
+{
+#if !defined(_WIN64)
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-profile-schema-generator"};
+    const fs::path root {tempDirectory.path()};
+
+    const auto writeFile = [&](const fs::path& directory, const std::string& relative,
+                               const std::string& contents) {
+        const fs::path path {directory / relative};
+        fs::create_directories(path.parent_path());
+        EXPECT(writeFileBytes(path, contents));
+    };
+
+    const fs::path validDir {root / "valid"};
+    writeFile(validDir, "schema/001_first.sql", "CREATE TABLE first (id INTEGER);\n");
+    writeFile(validDir, "schema/002_second.sql", "CREATE TABLE second (id INTEGER);\n");
+    writeFile(validDir, "plan.txt", "# ordered plan\n\n001_first.sql\n002_second.sql\n");
+    std::string output;
+    EXPECT(
+        runSchemaGenerator(validDir / "plan.txt", validDir / "schema", validDir / "out", output));
+    const fs::path generatedHeader {validDir / "out/profiles/ProfileSchemaGenerated.h"};
+    const fs::path generatedSource {validDir / "out/profiles/ProfileSchemaGenerated.cpp"};
+    EXPECT(fs::exists(generatedHeader));
+    EXPECT(fs::exists(generatedSource));
+    const std::string headerText {readFileBytes(generatedHeader)};
+    const std::string sourceText {readFileBytes(generatedSource)};
+    EXPECT(headerText.find("kLatestVersion {2}") != std::string::npos);
+    EXPECT(headerText.find("kGeneratedBatchCount {2}") != std::string::npos);
+    EXPECT(sourceText.find("CREATE TABLE first (id INTEGER);") != std::string::npos);
+    EXPECT(sourceText.find("CREATE TABLE second (id INTEGER);") != std::string::npos);
+    EXPECT(sourceText.find("CREATE TABLE second") > sourceText.find("CREATE TABLE first"));
+
+    struct FailureCase {
+        std::string name;
+        std::vector<std::pair<std::string, std::string>> batchFiles;
+        std::string manifest;
+        std::vector<std::string> expectedFragments;
+    };
+    const std::vector<FailureCase> failureCases {
+        {"missing",
+         {{"001_first.sql", "CREATE TABLE first (id INTEGER);\n"}},
+         "001_first.sql\n002_missing.sql\n",
+         {"missing"}},
+        {"duplicate-file",
+         {{"001_first.sql", "CREATE TABLE first (id INTEGER);\n"}},
+         "001_first.sql\n001_first.sql\n",
+         {"duplicate"}},
+        {"duplicate-number",
+         {{"001_first.sql", "CREATE TABLE first (id INTEGER);\n"},
+          {"001_second.sql", "CREATE TABLE second (id INTEGER);\n"}},
+         "001_first.sql\n001_second.sql\n",
+         {"duplicate"}},
+        {"empty", {{"001_first.sql", "  \n\n"}}, "001_first.sql\n", {"empty"}},
+        {"misordered",
+         {{"001_first.sql", "CREATE TABLE first (id INTEGER);\n"},
+          {"002_second.sql", "CREATE TABLE second (id INTEGER);\n"}},
+         "002_second.sql\n001_first.sql\n",
+         {"misordered"}},
+        {"gap",
+         {{"001_first.sql", "CREATE TABLE first (id INTEGER);\n"},
+          {"003_third.sql", "CREATE TABLE third (id INTEGER);\n"}},
+         "001_first.sql\n003_third.sql\n",
+         {"misordered", "missing"}},
+        {"unlisted",
+         {{"001_first.sql", "CREATE TABLE first (id INTEGER);\n"},
+          {"002_extra.sql", "CREATE TABLE extra (id INTEGER);\n"}},
+         "001_first.sql\n",
+         {"unlisted"}},
+        {"invalid-name",
+         {{"001_first.sql", "CREATE TABLE first (id INTEGER);\n"}},
+         "profile.sql\n",
+         {"not a numbered"}},
+    };
+    for (const FailureCase& failure : failureCases) {
+        const fs::path caseDir {root / failure.name};
+        for (const auto& batchFile : failure.batchFiles)
+            writeFile(caseDir, "schema/" + batchFile.first, batchFile.second);
+        writeFile(caseDir, "plan.txt", failure.manifest);
+        std::string caseOutput;
+        const bool succeeded {runSchemaGenerator(caseDir / "plan.txt", caseDir / "schema",
+                                                 caseDir / "out", caseOutput)};
+        EXPECT(!succeeded);
+        bool matched {true};
+        for (const std::string& fragment : failure.expectedFragments) {
+            if (caseOutput.find(fragment) == std::string::npos) {
+                matched = false;
+                std::printf("    generator case '%s' expected '%s' in output: %s\n",
+                            failure.name.c_str(), fragment.c_str(), caseOutput.c_str());
+            }
+        }
+        EXPECT(matched);
+        EXPECT(!fs::exists(caseDir / "out/profiles/ProfileSchemaGenerated.h"));
+        EXPECT(!fs::exists(caseDir / "out/profiles/ProfileSchemaGenerated.cpp"));
+    }
+
+    const fs::path treeOut {root / "tree-out"};
+    std::string treeOutput;
+    EXPECT(runSchemaGenerator(fs::path {ES_APP_PROFILE_SCHEMA_DIR} / "plan.txt",
+                              fs::path {ES_APP_PROFILE_SCHEMA_DIR}, treeOut, treeOutput));
+    EXPECT(fs::exists(treeOut / "profiles/ProfileSchemaGenerated.h"));
+    EXPECT(fs::exists(treeOut / "profiles/ProfileSchemaGenerated.cpp"));
+    EXPECT(
+        readFileBytes(treeOut / "profiles/ProfileSchemaGenerated.h").find("kLatestVersion {2}") !=
+        std::string::npos);
+#endif
+}
+
+TEST_CASE(schemaValidatorValidatesVersionsShapesAndFixtureExtensions)
+{
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-profile-schema-validator"};
+    const fs::path directory {tempDirectory.path()};
+
+    const fs::path v1Path {directory / "v1.db"};
+    EXPECT(createHistoricalV1(v1Path));
+    {
+        RawDatabase raw;
+        EXPECT(openRaw(v1Path, SQLITE_OPEN_READWRITE, raw));
+        if (raw.db == nullptr)
+            return;
+        int version {-1};
+        std::string error {"stale"};
+        EXPECT(ProfileSchema::validateDatabase(raw.db, version, error));
+        EXPECT(version == 1);
+        EXPECT(error.empty());
+        error = "stale";
+        EXPECT(ProfileSchema::validateShape(raw.db, 1, error));
+        EXPECT(error.empty());
+        error = "stale";
+        EXPECT(!ProfileSchema::validateShape(raw.db, 2, error));
+        EXPECT(error.find("user_presets") != std::string::npos);
+        EXPECT(integer(raw.db, "SELECT count(*) FROM sqlite_master WHERE name = 'user_presets'") ==
+               0);
+    }
+
+    const fs::path v2Path {directory / "v2.db"};
+    EXPECT(createHistoricalV2(v2Path));
+    {
+        RawDatabase raw;
+        EXPECT(openRaw(v2Path, SQLITE_OPEN_READWRITE, raw));
+        if (raw.db == nullptr)
+            return;
+        EXPECT(seedHistoricalV2Rows(raw.db));
+        EXPECT(closeCleanly(raw, v2Path));
+    }
+    {
+        RawDatabase raw;
+        EXPECT(openRaw(v2Path, SQLITE_OPEN_READWRITE, raw));
+        if (raw.db == nullptr)
+            return;
+        int version {-1};
+        std::string error {"stale"};
+        EXPECT(ProfileSchema::validateDatabase(raw.db, version, error));
+        EXPECT(version == 2);
+        EXPECT(error.empty());
+        EXPECT(text(raw.db, "SELECT name FROM user_presets WHERE uuid = 'preset-1'") == "Default");
+    }
+
+    // Shape validation works before user_version is stamped and inside a write transaction.
+    const fs::path pendingPath {directory / "pending-v2.db"};
+    EXPECT(createHistoricalV1(pendingPath));
+    {
+        RawDatabase raw;
+        EXPECT(openRaw(pendingPath, SQLITE_OPEN_READWRITE, raw));
+        if (raw.db == nullptr)
+            return;
+        const ProfileSchema::SchemaBatch* batch {ProfileSchema::batchForTarget(2)};
+        EXPECT(batch != nullptr);
+        if (batch == nullptr)
+            return;
+        EXPECT(execute(raw.db, "BEGIN IMMEDIATE"));
+        EXPECT(execute(raw.db, batch->sql));
+        EXPECT(integer(raw.db, "PRAGMA user_version") == 1);
+        std::string error {"stale"};
+        EXPECT(ProfileSchema::validateShape(raw.db, 2, error));
+        EXPECT(error.empty());
+        EXPECT(execute(raw.db, "PRAGMA user_version = 2"));
+        int version {-1};
+        error = "stale";
+        EXPECT(ProfileSchema::validateDatabase(raw.db, version, error));
+        EXPECT(version == 2);
+        EXPECT(error.empty());
+        EXPECT(execute(raw.db, "COMMIT"));
+        EXPECT(closeCleanly(raw, pendingPath));
+    }
+
+    // Additional fixture triggers and SQLite internal objects do not fail validation or open.
+    const fs::path triggerPath {directory / "fixture-trigger.db"};
+    {
+        ProfileDatabase database {triggerPath.string()};
+        EXPECT(database.isResolved());
+        if (!database.isResolved())
+            return;
+        std::string error;
+        EXPECT(database.checkpointTruncate(error));
+        EXPECT(error.empty());
+    }
+    removeDatabaseSidecars(triggerPath);
+    {
+        RawDatabase raw;
+        EXPECT(openRaw(triggerPath, SQLITE_OPEN_READWRITE, raw));
+        if (raw.db == nullptr)
+            return;
+        EXPECT(execute(raw.db, "CREATE TRIGGER profileflushfail BEFORE INSERT ON ui_settings "
+                               "BEGIN SELECT RAISE(ABORT, 'injected'); END"));
+        EXPECT(closeCleanly(raw, triggerPath));
+    }
+    {
+        ProfileDatabase database {triggerPath.string()};
+        EXPECT(database.isResolved());
+        EXPECT(database.error().empty());
+        if (!database.isResolved())
+            return;
+        EXPECT(integer(database.handle(),
+                       "SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND "
+                       "name = 'profileflushfail'") == 1);
+        EXPECT(integer(database.handle(),
+                       "SELECT count(*) FROM sqlite_master WHERE name LIKE 'sqlite_%'") >= 1);
+        int version {-1};
+        std::string error {"stale"};
+        EXPECT(ProfileSchema::validateDatabase(database.handle(), version, error));
+        EXPECT(version == 2);
+        EXPECT(error.empty());
+    }
+
+    // Validation is read-only: it succeeds on a read-only handle and under query_only without
+    // changing the file bytes.
+    const fs::path readOnlyPath {directory / "readonly.db"};
+    {
+        ProfileDatabase database {readOnlyPath.string()};
+        EXPECT(database.isResolved());
+        if (!database.isResolved())
+            return;
+        std::string error;
+        EXPECT(database.checkpointTruncate(error));
+        EXPECT(error.empty());
+    }
+    removeDatabaseSidecars(readOnlyPath);
+    const std::string readOnlyBytes {readFileBytes(readOnlyPath)};
+    {
+        ProfileDatabase readOnly {readOnlyPath.string(), ProfileDatabase::OpenMode::readOnly};
+        EXPECT(readOnly.isResolved());
+        if (!readOnly.isResolved())
+            return;
+        int version {-1};
+        std::string error {"stale"};
+        EXPECT(ProfileSchema::validateDatabase(readOnly.handle(), version, error));
+        EXPECT(version == 2);
+        EXPECT(error.empty());
+        error = "stale";
+        EXPECT(ProfileSchema::validateShape(readOnly.handle(), 2, error));
+        EXPECT(error.empty());
+    }
+    EXPECT(readFileBytes(readOnlyPath) == readOnlyBytes);
+    {
+        RawDatabase raw;
+        EXPECT(openRaw(readOnlyPath, SQLITE_OPEN_READWRITE, raw));
+        if (raw.db == nullptr)
+            return;
+        EXPECT(execute(raw.db, "PRAGMA query_only = ON"));
+        int version {-1};
+        std::string error {"stale"};
+        EXPECT(ProfileSchema::validateDatabase(raw.db, version, error));
+        EXPECT(version == 2);
+        EXPECT(error.empty());
+        EXPECT(!execute(raw.db, "INSERT INTO ui_settings (key, value_type, value_text) "
+                                "VALUES ('x', 'string', 'y')"));
+    }
+
+    // Out-of-range versions are rejected by the shape validator too.
+    {
+        RawDatabase raw;
+        EXPECT(openRaw(readOnlyPath, SQLITE_OPEN_READWRITE, raw));
+        if (raw.db == nullptr)
+            return;
+        for (const int version : {-1, 0, 3}) {
+            std::string error {"stale"};
+            EXPECT(!ProfileSchema::validateShape(raw.db, version, error));
+            EXPECT(!error.empty());
+            EXPECT(error != "stale");
+        }
+    }
+}
+
+TEST_CASE(schemaValidatorRejectsMissingDriftedObjectsAndBadVersions)
+{
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-profile-schema-invalid"};
+    const fs::path directory {tempDirectory.path()};
+    const fs::path sourcePath {directory / "source.db"};
+    {
+        ProfileDatabase database {sourcePath.string()};
+        EXPECT(database.isResolved());
+        if (!database.isResolved())
+            return;
+        std::string error;
+        EXPECT(database.checkpointTruncate(error));
+        EXPECT(error.empty());
+    }
+    removeDatabaseSidecars(sourcePath);
+
+    int caseCounter {0};
+    const auto expectInvalid = [&](const std::string& label,
+                                   const std::vector<std::string>& mutations,
+                                   const std::vector<std::string>& fragments) {
+        const fs::path path {directory / ("mutated-" + std::to_string(++caseCounter) + ".db")};
+        fs::copy_file(sourcePath, path);
+        RawDatabase mutate;
+        EXPECT(openRaw(path, SQLITE_OPEN_READWRITE, mutate));
+        if (mutate.db == nullptr)
+            return;
+        for (const std::string& sql : mutations)
+            EXPECT(execute(mutate.db, sql));
+        EXPECT(closeCleanly(mutate, path));
+        RawDatabase check;
+        EXPECT(openRaw(path, SQLITE_OPEN_READWRITE, check));
+        if (check.db == nullptr)
+            return;
+        int version {-1};
+        std::string error {"stale"};
+        EXPECT(!ProfileSchema::validateDatabase(check.db, version, error));
+        EXPECT(version == -1);
+        EXPECT(!error.empty());
+        EXPECT(error != "stale");
+        bool matched {true};
+        for (const std::string& fragment : fragments) {
+            if (error.find(fragment) == std::string::npos) {
+                matched = false;
+                std::printf("    validator case '%s' expected '%s' in: %s\n", label.c_str(),
+                            fragment.c_str(), error.c_str());
+            }
+        }
+        EXPECT(matched);
+    };
+
+    expectInvalid("missing-table", {"DROP TABLE play_status"}, {"play_status", "missing"});
+    expectInvalid("missing-v2-table", {"DROP TABLE user_system_defaults"},
+                  {"user_system_defaults", "missing"});
+    expectInvalid("wrong-table-type",
+                  {"DROP TABLE ui_settings",
+                   "CREATE VIEW ui_settings AS SELECT 'theme' AS key, 'string' AS value_type, "
+                   "'dark' AS value_text"},
+                  {"ui_settings", "missing"});
+    expectInvalid("missing-column",
+                  {"DROP TABLE profile_meta",
+                   "CREATE TABLE profile_meta (profile_id TEXT PRIMARY KEY, display_name TEXT "
+                   "NOT NULL)"},
+                  {"profile_meta", "avatar_id"});
+    expectInvalid("wrong-column-type",
+                  {"DROP TABLE ad_hoc_configs",
+                   "CREATE TABLE ad_hoc_configs (system TEXT NOT NULL, game_key TEXT NOT NULL, "
+                   "option_set_json INTEGER NOT NULL, source_preset_uuid TEXT NOT NULL, "
+                   "PRIMARY KEY (system, game_key))"},
+                  {"ad_hoc_configs", "option_set_json", "type"});
+    expectInvalid("wrong-nullability",
+                  {"DROP TABLE user_system_defaults",
+                   "CREATE TABLE user_system_defaults (system TEXT PRIMARY KEY, preset_uuid TEXT)"},
+                  {"user_system_defaults", "preset_uuid", "nullability"});
+    expectInvalid("missing-index", {"DROP INDEX idx_revisions_scope"},
+                  {"idx_revisions_scope", "missing"});
+    expectInvalid("wrong-index-columns",
+                  {"DROP INDEX idx_revisions_scope",
+                   "CREATE INDEX idx_revisions_scope ON revisions(scope_key, scope_type, "
+                   "rev_id DESC)"},
+                  {"idx_revisions_scope", "scope_type"});
+    expectInvalid("wrong-index-direction",
+                  {"DROP INDEX idx_revisions_scope",
+                   "CREATE INDEX idx_revisions_scope ON revisions(scope_type, scope_key, "
+                   "rev_id ASC)"},
+                  {"idx_revisions_scope", "DESC"});
+    expectInvalid("wrong-index-table",
+                  {"DROP INDEX idx_user_presets_system",
+                   "CREATE INDEX idx_user_presets_system ON user_system_defaults(system)"},
+                  {"idx_user_presets_system", "user_presets"});
+    expectInvalid("wrong-index-uniqueness",
+                  {"DROP INDEX idx_user_presets_system",
+                   "CREATE UNIQUE INDEX idx_user_presets_system ON user_presets(system, name)"},
+                  {"idx_user_presets_system", "definition"});
+
+    const auto expectBadVersion = [&](const std::string& label, int badVersion,
+                                      const std::string& databaseFragment,
+                                      const std::string& shapeFragment) {
+        const fs::path path {directory / (label + ".db")};
+        fs::copy_file(sourcePath, path);
+        RawDatabase mutate;
+        EXPECT(openRaw(path, SQLITE_OPEN_READWRITE, mutate));
+        if (mutate.db == nullptr)
+            return;
+        EXPECT(execute(mutate.db, "PRAGMA user_version = " + std::to_string(badVersion)));
+        EXPECT(closeCleanly(mutate, path));
+        RawDatabase check;
+        EXPECT(openRaw(path, SQLITE_OPEN_READWRITE, check));
+        if (check.db == nullptr)
+            return;
+        int readVersion {-99};
+        std::string error {"stale"};
+        EXPECT(ProfileSchema::readUserVersion(check.db, readVersion, error));
+        EXPECT(readVersion == badVersion);
+        EXPECT(error.empty());
+        int version {-1};
+        error = "stale";
+        EXPECT(!ProfileSchema::validateDatabase(check.db, version, error));
+        EXPECT(version == -1);
+        EXPECT(error.find(databaseFragment) != std::string::npos);
+        error = "stale";
+        EXPECT(!ProfileSchema::validateShape(check.db, badVersion, error));
+        EXPECT(error.find(shapeFragment) != std::string::npos);
+        EXPECT(integer(check.db, "PRAGMA user_version") == badVersion);
+    };
+
+    expectBadVersion("negative-version", -1, "invalid schema version -1",
+                     "invalid schema version -1");
+    expectBadVersion("zero-version", 0, "invalid schema version 0", "invalid schema version 0");
+    expectBadVersion("future-version", 3, "newer frontend", "unsupported schema version 3");
+}
+
+TEST_CASE(schemaValidatorRejectsHistoricalForeignKeyCollationAndHiddenColumnDrift)
+{
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-profile-schema-history"};
+    const fs::path directory {tempDirectory.path()};
+    const fs::path historicalV1 {directory / "historical-v1.db"};
+    const fs::path historicalV2 {directory / "historical-v2.db"};
+    EXPECT(createHistoricalV1(historicalV1));
+    EXPECT(createHistoricalV2(historicalV2));
+
+    int caseCounter {0};
+    const auto expectHistoricalDrift = [&](const fs::path& source, const std::string& label,
+                                           const std::vector<std::string>& mutations,
+                                           const std::vector<std::string>& fragments,
+                                           int expectedVersion) {
+        const fs::path path {directory / (label + "-" + std::to_string(++caseCounter) + ".db")};
+        fs::copy_file(source, path);
+        RawDatabase mutate;
+        EXPECT(openRaw(path, SQLITE_OPEN_READWRITE, mutate));
+        if (mutate.db == nullptr)
+            return;
+        for (const std::string& sql : mutations)
+            EXPECT(execute(mutate.db, sql));
+        EXPECT(closeCleanly(mutate, path));
+        RawDatabase check;
+        EXPECT(openRaw(path, SQLITE_OPEN_READWRITE, check));
+        if (check.db == nullptr)
+            return;
+
+        std::string error {"stale"};
+        EXPECT(!ProfileSchema::validateShape(check.db, expectedVersion, error));
+        EXPECT(!error.empty());
+        EXPECT(error != "stale");
+        bool matched {true};
+        for (const std::string& fragment : fragments) {
+            if (error.find(fragment) == std::string::npos) {
+                matched = false;
+                std::printf("    historical drift '%s' expected '%s' in: %s\n", label.c_str(),
+                            fragment.c_str(), error.c_str());
+            }
+        }
+        EXPECT(matched);
+
+        int version {-1};
+        error = "stale";
+        EXPECT(!ProfileSchema::validateDatabase(check.db, version, error));
+        EXPECT(version == -1);
+        EXPECT(error.find(fragments.front()) != std::string::npos);
+    };
+
+    expectHistoricalDrift(
+        historicalV1, "foreign-key-cascade",
+        {"PRAGMA foreign_keys = OFF", "DROP INDEX idx_revisions_scope", "DROP TABLE revisions",
+         R"SQL(CREATE TABLE revisions (
+             rev_id          INTEGER PRIMARY KEY AUTOINCREMENT,
+             scope_type      TEXT NOT NULL CHECK (scope_type IN (
+                               'profile_meta',
+                               'ui_settings',
+                               'system_prefs',
+                               'game_prefs',
+                               'collection',
+                               'game_launch'
+                             )),
+             scope_key       TEXT NOT NULL,
+             parent_rev_id   INTEGER REFERENCES revisions(rev_id) ON DELETE CASCADE,
+             restored_from   INTEGER REFERENCES revisions(rev_id) ON DELETE SET NULL,
+             created_at      TEXT NOT NULL,
+             source          TEXT NOT NULL CHECK (source IN ('seed', 'migration', 'ui',
+                                                             'emulator_exit', 'rollback')),
+             label           TEXT,
+             pinned          INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1)),
+             summary         TEXT NOT NULL,
+             payload_json    TEXT NOT NULL,
+             payload_sha256  TEXT NOT NULL
+           ))SQL",
+         "CREATE INDEX idx_revisions_scope ON revisions(scope_type, scope_key, rev_id DESC)"},
+        {"revisions", "parent_rev_id", "SET NULL", "CASCADE"}, 1);
+
+    expectHistoricalDrift(historicalV1, "missing-foreign-key",
+                          {"DROP TABLE custom_collection_items",
+                           R"SQL(CREATE TABLE custom_collection_items (
+             collection_name TEXT NOT NULL,
+             system          TEXT NOT NULL,
+             record_path     TEXT NOT NULL,
+             PRIMARY KEY (collection_name, system, record_path)
+           ))SQL"},
+                          {"custom_collection_items", "collection_name", "missing", "foreign key"},
+                          1);
+
+    expectHistoricalDrift(historicalV2, "unexpected-foreign-key",
+                          {"DROP TABLE user_game_defaults",
+                           R"SQL(CREATE TABLE user_game_defaults (
+             system       TEXT NOT NULL,
+             game_key     TEXT NOT NULL,
+             preset_uuid  TEXT REFERENCES user_presets(uuid),
+             ad_hoc       INTEGER NOT NULL DEFAULT 0 CHECK (ad_hoc IN (0, 1)),
+             PRIMARY KEY (system, game_key),
+             CHECK ((ad_hoc = 0 AND preset_uuid IS NOT NULL) OR
+                    (ad_hoc = 1 AND preset_uuid IS NULL))
+           ))SQL"},
+                          {"user_game_defaults", "preset_uuid", "unexpected foreign key"}, 2);
+
+    expectHistoricalDrift(
+        historicalV1, "index-collation-v1",
+        {"DROP INDEX idx_revisions_scope",
+         "CREATE INDEX idx_revisions_scope ON revisions(scope_type COLLATE NOCASE, scope_key, "
+         "rev_id DESC)"},
+        {"idx_revisions_scope", "scope_type", "collation", "NOCASE", "BINARY"}, 1);
+
+    expectHistoricalDrift(
+        historicalV2, "index-collation-v2",
+        {"DROP INDEX idx_user_presets_system",
+         "CREATE INDEX idx_user_presets_system ON user_presets(system, name COLLATE NOCASE)"},
+        {"idx_user_presets_system", "name", "collation", "NOCASE", "BINARY"}, 2);
+
+    expectHistoricalDrift(
+        historicalV1, "hidden-generated-column",
+        {"ALTER TABLE profile_meta ADD COLUMN generated_name TEXT GENERATED ALWAYS AS "
+         "(display_name || ' ' || avatar_id) STORED"},
+        {"profile_meta", "generated_name", "unexpected extra column"}, 1);
 }
 
 // The current schema and the revision chains are unit-tested here; the per-profile stores that

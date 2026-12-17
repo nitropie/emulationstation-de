@@ -6,6 +6,7 @@
 
 #include "profiles/ProfilePresetStore.h"
 
+#include "profiles/LaunchPresetMarker.h"
 #include "profiles/ProfileSqlite.h"
 
 #include <utility>
@@ -40,9 +41,7 @@ namespace
         return true;
     }
 
-    bool validateGameKey(const std::string& system,
-                         const std::string& gameKey,
-                         std::string& error)
+    bool validateGameKey(const std::string& system, const std::string& gameKey, std::string& error)
     {
         if (system.empty() || gameKey.empty()) {
             error = "a game key needs a system and a game key";
@@ -74,8 +73,8 @@ namespace ProfilePresets
     bool Store::ensureDatabase(std::string& error) const
     {
         if (!mDatabase.isResolved() || mDatabase.handle() == nullptr) {
-            error = mDatabase.error().empty() ? "the profile database is not open" :
-                                                mDatabase.error();
+            error =
+                mDatabase.error().empty() ? "the profile database is not open" : mDatabase.error();
             return false;
         }
         if (mDatabase.mode() == ProfileDatabase::OpenMode::readOnly &&
@@ -174,8 +173,8 @@ namespace ProfilePresets
         ProfileSqlite::Transaction transaction {mDatabase.handle()};
         if (!transaction.begin(error))
             return false;
-        const auto runDelete = [this, &uuid, &error, &transaction](const char* sql,
-                                                            const bool requireChange) -> bool {
+        const auto runDelete = [this, &uuid, &error,
+                                &transaction](const char* sql, const bool requireChange) -> bool {
             ProfileSqlite::Statement statement;
             if (!statement.prepare(mDatabase.handle(), sql, error)) {
                 transaction.rollback();
@@ -196,12 +195,11 @@ namespace ProfilePresets
             }
             return true;
         };
-        if (!runDelete(
-                "DELETE FROM user_game_defaults WHERE ad_hoc = 1 AND EXISTS ("
-                "SELECT 1 FROM ad_hoc_configs WHERE ad_hoc_configs.system = "
-                "user_game_defaults.system AND ad_hoc_configs.game_key = "
-                "user_game_defaults.game_key AND ad_hoc_configs.source_preset_uuid = ?)",
-                false))
+        if (!runDelete("DELETE FROM user_game_defaults WHERE ad_hoc = 1 AND EXISTS ("
+                       "SELECT 1 FROM ad_hoc_configs WHERE ad_hoc_configs.system = "
+                       "user_game_defaults.system AND ad_hoc_configs.game_key = "
+                       "user_game_defaults.game_key AND ad_hoc_configs.source_preset_uuid = ?)",
+                       false))
             return false;
         if (!runDelete("DELETE FROM user_game_defaults WHERE preset_uuid = ?", false))
             return false;
@@ -211,7 +209,10 @@ namespace ProfilePresets
             return false;
         if (!runDelete("DELETE FROM user_presets WHERE uuid = ?", true))
             return false;
-        return transaction.commit(error);
+        if (!transaction.commit(error))
+            return false;
+        LaunchPresets::syncAdHocMarkersWithStore(*this);
+        return true;
     }
 
     bool Store::getUserPreset(const std::string& uuid,
@@ -313,8 +314,7 @@ namespace ProfilePresets
             const int status {check.step(error)};
             if (status != SQLITE_ROW) {
                 if (status == SQLITE_DONE) {
-                    error = "no ad-hoc configuration exists for \"" + system + "/" + gameKey +
-                            "\"";
+                    error = "no ad-hoc configuration exists for \"" + system + "/" + gameKey + "\"";
                 }
                 transaction.rollback();
                 return false;
@@ -336,7 +336,10 @@ namespace ProfilePresets
             transaction.rollback();
             return false;
         }
-        return transaction.commit(error);
+        if (!transaction.commit(error))
+            return false;
+        LaunchPresets::clearAdHocMarker(this, system, gameKey);
+        return true;
     }
 
     bool Store::getUserGameDefault(const std::string& system,
@@ -384,8 +387,11 @@ namespace ProfilePresets
                                "DELETE FROM user_game_defaults WHERE system = ? AND game_key = ?",
                                error))
             return false;
-        return statement.bindText(1, system, error) && statement.bindText(2, gameKey, error) &&
-               statement.execute(error);
+        if (!statement.bindText(1, system, error) || !statement.bindText(2, gameKey, error) ||
+            !statement.execute(error))
+            return false;
+        LaunchPresets::clearAdHocMarker(this, system, gameKey);
+        return true;
     }
 
     bool Store::setUserSystemDefault(const std::string& system,
@@ -467,11 +473,14 @@ namespace ProfilePresets
                 "source_preset_uuid = excluded.source_preset_uuid",
                 error))
             return false;
-        return statement.bindText(1, configuration.system, error) &&
-               statement.bindText(2, configuration.gameKey, error) &&
-               statement.bindText(3, configuration.optionSetJson, error) &&
-               statement.bindText(4, configuration.sourcePresetUuid, error) &&
-               statement.execute(error);
+        if (!statement.bindText(1, configuration.system, error) ||
+            !statement.bindText(2, configuration.gameKey, error) ||
+            !statement.bindText(3, configuration.optionSetJson, error) ||
+            !statement.bindText(4, configuration.sourcePresetUuid, error) ||
+            !statement.execute(error))
+            return false;
+        LaunchPresets::clearAdHocMarker(this, configuration.system, configuration.gameKey);
+        return true;
     }
 
     bool Store::setAdHocConfigurationWithGameDefault(const AdHocConfiguration& configuration,
@@ -518,13 +527,15 @@ namespace ProfilePresets
                 return false;
             }
             if (!statement.bindText(1, configuration.system, error) ||
-                !statement.bindText(2, configuration.gameKey, error) ||
-                !statement.execute(error)) {
+                !statement.bindText(2, configuration.gameKey, error) || !statement.execute(error)) {
                 transaction.rollback();
                 return false;
             }
         }
-        return transaction.commit(error);
+        if (!transaction.commit(error))
+            return false;
+        LaunchPresets::clearAdHocMarker(this, configuration.system, configuration.gameKey);
+        return true;
     }
 
     bool Store::getAdHocConfiguration(const std::string& system,
@@ -602,6 +613,32 @@ namespace ProfilePresets
                 return false;
             }
         }
-        return transaction.commit(error);
+        if (!transaction.commit(error))
+            return false;
+        LaunchPresets::clearAdHocMarker(this, system, gameKey);
+        return true;
+    }
+
+    bool Store::listAdHocGameDefaults(std::vector<AdHocGameDefault>& defaults,
+                                      std::string& error) const
+    {
+        error.clear();
+        defaults.clear();
+        if (!ensureDatabase(error))
+            return false;
+        ProfileSqlite::Statement statement;
+        if (!statement.prepare(
+                mDatabase.handle(),
+                "SELECT d.system, d.game_key FROM user_game_defaults d "
+                "JOIN ad_hoc_configs c ON c.system = d.system AND c.game_key = d.game_key "
+                "WHERE d.ad_hoc = 1 ORDER BY d.system, d.game_key",
+                error))
+            return false;
+        int status {statement.step(error)};
+        while (status == SQLITE_ROW) {
+            defaults.push_back({statement.columnText(0), statement.columnText(1)});
+            status = statement.step(error);
+        }
+        return status == SQLITE_DONE;
     }
 } // namespace ProfilePresets

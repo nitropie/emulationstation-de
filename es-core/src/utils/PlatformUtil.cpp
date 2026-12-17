@@ -418,9 +418,12 @@ namespace Utils
 
         int launchGameUnixCaptured(const std::string& cmdUtf8,
                                    const std::string& startDirectory,
-                                   std::string& stderrOutput)
+                                   std::string& stderrOutput,
+                                   std::string* stdoutOutput)
         {
             stderrOutput.clear();
+            if (stdoutOutput != nullptr)
+                stdoutOutput->clear();
 #if defined(__unix__) || defined(__APPLE__) || defined(__HAIKU__)
             const std::string directory {capturedStderrDirectory()};
             const std::string pattern {
@@ -465,6 +468,8 @@ namespace Utils
 
             std::string commandOutput;
             readCommandPipe(commandPipe, commandOutput);
+            if (stdoutOutput != nullptr)
+                *stdoutOutput = commandOutput;
 
             const int status {pclose(commandPipe)};
             if (status == -1) {

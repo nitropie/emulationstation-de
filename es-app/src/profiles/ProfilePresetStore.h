@@ -45,6 +45,11 @@ namespace ProfilePresets
         std::string sourcePresetUuid;
     };
 
+    struct AdHocGameDefault {
+        std::string system;
+        std::string gameKey;
+    };
+
     class Store
     {
     public:
@@ -98,6 +103,9 @@ namespace ProfilePresets
         bool clearAdHocConfiguration(const std::string& system,
                                      const std::string& gameKey,
                                      std::string& error);
+        // Every game whose stored default is an ad-hoc configuration.
+        bool listAdHocGameDefaults(std::vector<AdHocGameDefault>& defaults,
+                                   std::string& error) const;
 
     private:
         bool ensureDatabase(std::string& error) const;

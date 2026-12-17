@@ -97,7 +97,9 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/GuestExit.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/IntegratedLaunch.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/KioskExit.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/LaunchExecution.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/LaunchPresetEditor.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/LaunchPresetMarker.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/LaunchPresetPicker.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/LaunchPresetResolver.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/PasscodeEntry.h
@@ -213,7 +215,9 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ConfiguratorClient.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DeviceLaunchPresets.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/IntegratedLaunch.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/LaunchExecution.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/LaunchPresetEditor.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/LaunchPresetMarker.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/LaunchPresetPicker.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/LaunchPresetResolver.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileDatabase.cpp
@@ -612,7 +616,8 @@ if(BUILD_TESTS)
     target_include_directories(es-app-codec-test-objects PUBLIC ${COMMON_INCLUDE_DIRS}
                                ${CMAKE_CURRENT_SOURCE_DIR}/src
                                ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui)
-    target_compile_definitions(es-app-codec-test-objects PUBLIC ES_DE_CODEC_UI_TESTS)
+    target_compile_definitions(es-app-codec-test-objects PUBLIC ES_DE_CODEC_UI_TESTS
+                                                              ES_DE_LAUNCH_TEST_HOOKS)
 
     add_executable(es-app-tests
                    ${CMAKE_CURRENT_SOURCE_DIR}/../es-core/tests/TestHarness.h

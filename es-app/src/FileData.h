@@ -14,6 +14,7 @@
 #include "MetaData.h"
 #include "SystemData.h"
 #include "Window.h"
+#include "profiles/LaunchExecution.h"
 #include "utils/FileSystemUtil.h"
 #include "utils/StringUtil.h"
 
@@ -40,9 +41,9 @@ namespace FileDataDetail
                                                  const std::string& gameDirectory,
                                                  const bool windowsSeparators);
 
-    // Test seam for the launch lifecycle around the display hand-off. Production uses the
-    // renderer, window, audio manager and play metadata path; tests install callbacks to observe
-    // their order without a renderer or an audio device. Pass nullptr to restore production.
+#if defined(ES_DE_LAUNCH_TEST_HOOKS)
+    // Test seam for the launch lifecycle around the display hand-off. Only test targets define
+    // ES_DE_LAUNCH_TEST_HOOKS; shipped es-app-objects carries no hook storage or pointer.
     struct LaunchTestHooks {
         std::function<void()> swapBuffers;
         std::function<void()> audioDeinit;
@@ -52,6 +53,7 @@ namespace FileDataDetail
         std::function<void()> updatePlayMetadata;
     };
     void setLaunchTestHooks(const LaunchTestHooks* hooks);
+#endif
 } // namespace FileDataDetail
 
 enum FileType {
@@ -185,8 +187,8 @@ public:
         std::string optionSetJson;
     };
 
-    void launchGame(const std::string& selectedLabel = "");
-    void launchGame(const LaunchSelection& selection);
+    LaunchPresets::LaunchOutcome launchGame(const std::string& selectedLabel = "");
+    LaunchPresets::LaunchOutcome launchGame(const LaunchSelection& selection);
     std::string getDefaultLaunchPresetLabel();
     const std::pair<std::string, FileData::findEmulatorResult> findEmulator(std::string& command,
                                                                             const bool preCommand);
@@ -230,7 +232,8 @@ protected:
     std::string mSortTypeString = "";
 
 private:
-    void launchGameInternal(const std::string& selectedLabel, const LaunchSelection* selection);
+    LaunchPresets::LaunchOutcome launchGameInternal(const std::string& selectedLabel,
+                                                    const LaunchSelection* selection);
     std::string profileGameKey();
 
     // The first existing media file of one media category for this game, or an empty string.

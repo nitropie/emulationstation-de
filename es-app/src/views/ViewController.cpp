@@ -12,6 +12,7 @@
 
 #include "views/ViewController.h"
 
+#include "profiles/LaunchPresetMarker.h"
 #include "profiles/ProfileMode.h"
 #include "profiles/ProfileRbac.h"
 
@@ -37,6 +38,7 @@
 #include "guis/GuiGuestMenu.h"
 #include "guis/GuiKioskMenu.h"
 #include "guis/GuiMenu.h"
+#include "guis/GuiOptionEditor.h"
 #include "guis/GuiTextEditKeyboardPopup.h"
 #include "guis/GuiTextEditPopup.h"
 #include "utils/LocalizationUtil.h"
@@ -1187,10 +1189,8 @@ void ViewController::doLaunch(FileData* game,
     mSplashGame = nullptr;
 
     mWindow->setGameLaunched(game);
-    if (selection != nullptr)
-        game->launchGame(*selection);
-    else
-        game->launchGame(label);
+    const LaunchPresets::LaunchOutcome outcome {
+        selection != nullptr ? game->launchGame(*selection) : game->launchGame(label)};
 
 #if defined(__ANDROID__)
     AudioManager::getInstance().stop();
@@ -1202,12 +1202,86 @@ void ViewController::doLaunch(FileData* game,
     // If the launch screen is disabled then this will do nothing.
     mWindow->closeLaunchScreen();
     onFileChanged(game, true);
+    if (outcome.integrated && outcome.adHocStateChanged)
+        refreshAdHocGameViews(game);
+    presentLaunchOutcome(game, outcome);
     // This is a workaround so that any keys or button presses used for exiting the emulator
     // are not captured upon returning.
     mWindow->setBlockInput(false);
 }
 
-void ViewController::launchGameWithPreset(FileData* game, const std::string& label)
+void ViewController::presentLaunchOutcome(FileData* game,
+                                          const LaunchPresets::LaunchOutcome& outcome)
+{
+    if (!outcome.integrated)
+        return;
+    const bool hasDialog {outcome.configurationError || outcome.adHocFailure ||
+                          !outcome.adHocPersistError.empty()};
+    if (!hasDialog)
+        return;
+    if (mCurrentView)
+        mCurrentView->pauseViewVideos();
+    if (outcome.configurationError) {
+        mWindow->pushGui(new GuiMsgBox(std::string {_("CONFIGURATION ERROR")} + "\n\n" +
+                                      outcome.configError));
+        return;
+    }
+    if (outcome.adHocFailure) {
+        const bool editingAllowed {
+            !UIModeController::getInstance()->isUIModeKid() &&
+            ProfileRbac::canManageOwnSettings(ProfileRbac::current())};
+        const std::string dialogText {Utils::String::format(
+            _("AD-HOC LAUNCH FAILED\n\nEXIT STATUS %i"), outcome.exitCode)};
+        if (!editingAllowed) {
+            mWindow->pushGui(new GuiMsgBox(dialogText));
+            return;
+        }
+        const bool editedAdHoc {outcome.editedAdHoc};
+        const std::string system {outcome.system};
+        const std::string gameKey {outcome.gameKey};
+        const std::string sourceUuid {outcome.sourcePresetUuid};
+        const std::string launcherLabel {outcome.launcherLabel};
+        const std::string optionSetJson {outcome.optionSetJson};
+        const std::function<void()> resetCallback {
+            [editedAdHoc, system, gameKey, game] {
+                if (!ProfileRbac::canManageOwnSettings(ProfileRbac::current()) ||
+                    UIModeController::getInstance()->isUIModeKid()) {
+                    LOG(LogWarning) << "Ad-hoc reset is not available in this session mode";
+                    return;
+                }
+                if (!editedAdHoc) {
+                    ProfilePresets::Store* store {ProfileMode::presetStore()};
+                    std::string resetError;
+                    if (!LaunchPresets::discardAdHocDefault(store, system, gameKey, resetError)) {
+                        LOG(LogWarning) << "Could not discard the ad-hoc configuration: "
+                                        << resetError;
+                    }
+                }
+                ViewController::getInstance()->refreshAdHocGameViews(game);
+            }};
+        const std::function<void()> reconfigureCallback {
+            [game, sourceUuid, launcherLabel, optionSetJson] {
+                std::string openError;
+                if (!OptionEditor::openAdHoc(game, sourceUuid, launcherLabel, optionSetJson,
+                                             openError) &&
+                    !openError.empty()) {
+                    LOG(LogWarning) << "Could not reopen the option editor: " << openError;
+                }
+            }};
+        mWindow->pushGui(new GuiMsgBox(dialogText, _("RESET"), resetCallback, _("RECONFIGURE"),
+                                      reconfigureCallback));
+        return;
+    }
+    if (!outcome.adHocPersistError.empty()) {
+        mWindow->pushGui(new GuiMsgBox(std::string {_("THE AD-HOC CONFIGURATION COULD NOT BE "
+                                                     "SAVED")} +
+                                      "\n\n" + outcome.adHocPersistError));
+    }
+}
+
+void ViewController::launchGameWithOverrides(FileData* game,
+                                             const std::string& label,
+                                             const FileData::LaunchSelection* selection)
 {
     mWindow->setAllowTextScrolling(false);
     mWindow->setAllowFileAnimation(false);
@@ -1215,19 +1289,77 @@ void ViewController::launchGameWithPreset(FileData* game, const std::string& lab
     stopAnimation(1);
     mWindow->stopInfoPopup();
 
-    doLaunch(game, label);
+    doLaunch(game, label, selection);
+}
+
+void ViewController::launchGameWithPreset(FileData* game, const std::string& label)
+{
+    launchGameWithOverrides(game, label, nullptr);
 }
 
 void ViewController::launchGameWithSelection(FileData* game,
                                              const FileData::LaunchSelection& selection)
 {
-    mWindow->setAllowTextScrolling(false);
-    mWindow->setAllowFileAnimation(false);
+    launchGameWithOverrides(game, "", &selection);
+}
 
-    stopAnimation(1);
+void ViewController::cancelSplashLaunch()
+{
+    mSplashActive = false;
+    mSplashGame = nullptr;
+    mSplashTimer = 0;
+    mWindow->closeLaunchScreen();
     mWindow->stopInfoPopup();
+    stopAnimation(1);
+    cancelViewTransitions();
+    if (mCurrentView) {
+        mCurrentView->pauseViewVideos();
+        mCurrentView->stopListScrolling();
+        mCurrentView->stopGamelistFadeAnimations();
+    }
+    mWindow->setAllowTextScrolling(true);
+    mWindow->setAllowFileAnimation(true);
+}
 
-    doLaunch(game, "", &selection);
+void ViewController::refreshAdHocMarkers()
+{
+    std::vector<LaunchPresets::IntegratedSystemCommands> systems;
+    for (SystemData* system : SystemData::sSystemVector) {
+        if (system == nullptr || system->isCollection())
+            continue;
+        SystemEnvironmentData* envData {system->getSystemEnvData()};
+        if (envData == nullptr)
+            continue;
+        LaunchPresets::IntegratedSystemCommands entry;
+        entry.system = system->getName();
+        entry.commands = envData->mLaunchCommands;
+        systems.push_back(std::move(entry));
+    }
+    LaunchPresets::refreshAdHocMarkers(ProfileMode::presetStore(), systems);
+}
+
+void ViewController::refreshAdHocGameViews(FileData* game)
+{
+    if (game == nullptr)
+        return;
+    refreshAdHocMarkers();
+    FileData* source {game->getSourceFileData()};
+    CollectionSystemsManager::getInstance()->refreshCollectionSystems(source != nullptr ? source :
+                                                                                    game);
+    std::vector<SystemData*> targets;
+    SystemData* sourceSystem {source != nullptr ? source->getSystem() : game->getSystem()};
+    if (sourceSystem != nullptr)
+        targets.push_back(sourceSystem);
+    for (const auto& entry : mGamelistViews) {
+        if (entry.first != nullptr && entry.first->isCollection() &&
+            std::find(targets.begin(), targets.end(), entry.first) == targets.end())
+            targets.push_back(entry.first);
+    }
+    for (SystemData* system : targets) {
+        auto found {mGamelistViews.find(system)};
+        if (found != mGamelistViews.end())
+            reloadGamelistView(found->second.get());
+    }
 }
 
 void ViewController::removeGamelistView(SystemData* system)
@@ -1381,12 +1513,8 @@ bool ViewController::input(InputConfig* config, Input input)
         (config->isMappedTo("a", input) || config->isMappedTo("b", input) ||
          config->isMappedTo("start", input))) {
         FileData* game {mSplashGame};
-
-        mSplashActive = false;
-        mSplashGame = nullptr;
-        mWindow->closeLaunchScreen();
+        cancelSplashLaunch();
         mWindow->pushGui(new GuiLaunchPresets(game));
-
         return true;
     }
 
@@ -1552,6 +1680,7 @@ void ViewController::render(const glm::mat4& parentTrans)
 
 void ViewController::preload()
 {
+    refreshAdHocMarkers();
     const unsigned int systemCount {static_cast<unsigned int>(SystemData::sSystemVector.size())};
     // This reduces the amount of texture pop-in when loading theme extras.
     if (!SystemData::sSystemVector.empty())
@@ -1807,7 +1936,10 @@ void ViewController::checkWindowSizeChanged()
     mWindow->deinit();
     SDL_Delay(20);
     AudioManager::getInstance().init();
-    mWindow->init(true);
+    if (!mWindow->init(true)) {
+        LOG(LogError) << "Window re-initialization failed.";
+        return;
+    }
 
     mWindow->setLaunchedGame(false);
     mWindow->invalidateCachedBackground();
@@ -1836,6 +1968,12 @@ void ViewController::rescanROMDirectory()
 {
     mWindow->setBlockInput(true);
     resetCamera();
+
+    mSplashActive = false;
+    mSplashGame = nullptr;
+    mSplashTimer = 0;
+    mGameToLaunch = nullptr;
+    mWindow->closeLaunchScreen();
 
     mState.viewing = ViewMode::NOTHING;
     mGamelistViews.clear();

@@ -150,6 +150,7 @@ GuiLaunchPresets::GuiLaunchPresets(FileData* game)
             LaunchPresets::DevicePresetReader::defaultLaunchDefaultsPath(), defaultsError)) {
         LOG(LogWarning) << "Cannot load launch defaults: " << defaultsError;
     }
+    ViewController::getInstance()->refreshAdHocMarkers();
 
     if (!loadStructure()) {
         mLoading = false;
@@ -445,7 +446,7 @@ void GuiLaunchPresets::executeAction(const LaunchPresets::PickerActionKind kind,
     }
     const auto refreshGamelist = [this] {
         if (mGame != nullptr)
-            ViewController::getInstance()->onFileChanged(mGame, true);
+            ViewController::getInstance()->refreshAdHocGameViews(mGame);
     };
     std::string error;
     switch (kind) {

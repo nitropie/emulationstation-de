@@ -62,6 +62,11 @@ public:
     // Reload everything with a theme, used when the "Theme" setting changes.
     void reloadAll();
 
+    // Recomputes the cached ad-hoc gamelist markers without touching rendering.
+    void refreshAdHocMarkers();
+    // Refreshes the source system and collection views after an ad-hoc default changed.
+    void refreshAdHocGameViews(FileData* game);
+
     // On window size changes we need to deinit/init the application, reload the systems etc.
     void setWindowSizeChanged(const int width, const int height);
     void checkWindowSizeChanged();
@@ -201,9 +206,15 @@ private:
     ViewController() noexcept;
 
     void launch(FileData* game);
+    void launchGameWithOverrides(FileData* game,
+                                 const std::string& label,
+                                 const FileData::LaunchSelection* selection);
     void doLaunch(FileData* game,
                   const std::string& label,
                   const FileData::LaunchSelection* selection = nullptr);
+    void presentLaunchOutcome(FileData* game,
+                              const LaunchPresets::LaunchOutcome& outcome);
+    void cancelSplashLaunch();
 
     Renderer* mRenderer;
     std::string mNoGamesErrorMessage;

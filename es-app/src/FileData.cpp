@@ -25,14 +25,14 @@
 #include "utils/FileSystemUtil.h"
 #include "utils/PlatformUtil.h"
 #include "utils/TimeUtil.h"
-#include "guis/GuiMsgBox.h"
-#include "guis/GuiOptionEditor.h"
 #include "views/GamelistView.h"
 #include "views/ViewController.h"
 
 #include "profiles/ConfiguratorClient.h"
 #include "profiles/DeviceLaunchPresets.h"
 #include "profiles/IntegratedLaunch.h"
+#include "profiles/LaunchExecution.h"
+#include "profiles/LaunchPresetMarker.h"
 #include "profiles/LaunchPresetResolver.h"
 #include "profiles/ProfileMode.h"
 #include "profiles/ProfilePresetStore.h"
@@ -54,78 +54,104 @@
 
 namespace
 {
+#if defined(ES_DE_LAUNCH_TEST_HOOKS)
     const FileDataDetail::LaunchTestHooks* sLaunchTestHooks {nullptr};
+#endif
 
     void swapLaunchBuffers()
     {
+#if defined(ES_DE_LAUNCH_TEST_HOOKS)
         if (sLaunchTestHooks != nullptr && sLaunchTestHooks->swapBuffers) {
             sLaunchTestHooks->swapBuffers();
             return;
         }
+#endif
         Renderer::getInstance()->swapBuffers();
     }
 
     void updateLaunchPlayMetadata(FileData& game)
     {
+#if defined(ES_DE_LAUNCH_TEST_HOOKS)
         if (sLaunchTestHooks != nullptr && sLaunchTestHooks->updatePlayMetadata) {
             sLaunchTestHooks->updatePlayMetadata();
             return;
         }
+#endif
         game.setPlayMetadata(false);
     }
 
 #if defined(DEINIT_ON_LAUNCH)
     void deinitDisplayForLaunch(Window* window)
     {
+#if defined(ES_DE_LAUNCH_TEST_HOOKS)
         if (sLaunchTestHooks != nullptr && sLaunchTestHooks->audioDeinit)
             sLaunchTestHooks->audioDeinit();
         else
+#endif
             AudioManager::getInstance().deinit();
 
+#if defined(ES_DE_LAUNCH_TEST_HOOKS)
         if (sLaunchTestHooks != nullptr && sLaunchTestHooks->windowDeinit)
             sLaunchTestHooks->windowDeinit();
         else
+#endif
             window->deinit();
     }
 
     void initDisplayAfterLaunch(Window* window)
     {
+#if defined(ES_DE_LAUNCH_TEST_HOOKS)
         if (sLaunchTestHooks != nullptr && sLaunchTestHooks->audioInit)
             sLaunchTestHooks->audioInit();
         else
+#endif
             AudioManager::getInstance().init();
 
-        if (sLaunchTestHooks != nullptr && sLaunchTestHooks->windowInit)
+#if defined(ES_DE_LAUNCH_TEST_HOOKS)
+        if (sLaunchTestHooks != nullptr && sLaunchTestHooks->windowInit) {
             sLaunchTestHooks->windowInit();
-        else
-            window->init();
+            return;
+        }
+#endif
+        if (!window->init()) {
+            LOG(LogError) << "Renderer failed to initialize after returning from the game.";
+        }
     }
 
-    int launchGameWithDisplayHandoff(Window* window,
-                                     const bool integratedLaunch,
-                                     const std::string& command,
-                                     const std::string& startDirectory,
-                                     std::string& stderrOutput)
+    class DisplayHandoffScope
     {
-        deinitDisplayForLaunch(window);
-        int returnValue {0};
-        if (integratedLaunch) {
-            returnValue =
-                Utils::Platform::launchGameUnixCaptured(command, startDirectory, stderrOutput);
+    public:
+        explicit DisplayHandoffScope(Window* window)
+            : mWindow {window}
+        {
+            deinitDisplayForLaunch(mWindow);
         }
-        else {
-            returnValue = Utils::Platform::launchGameUnix(command, startDirectory, false);
-        }
-        initDisplayAfterLaunch(window);
-        return returnValue;
+
+        ~DisplayHandoffScope() { initDisplayAfterLaunch(mWindow); }
+
+        DisplayHandoffScope(const DisplayHandoffScope&) = delete;
+        DisplayHandoffScope& operator=(const DisplayHandoffScope&) = delete;
+
+    private:
+        Window* mWindow;
+    };
+
+    int launchGameWithDisplayHandoff(Window* window,
+                                     const std::string& command,
+                                     const std::string& startDirectory)
+    {
+        DisplayHandoffScope displayScope {window};
+        return Utils::Platform::launchGameUnix(command, startDirectory, false);
     }
 #endif
 } // namespace
 
+#if defined(ES_DE_LAUNCH_TEST_HOOKS)
 void FileDataDetail::setLaunchTestHooks(const LaunchTestHooks* hooks)
 {
     sLaunchTestHooks = hooks;
 }
+#endif
 
 std::string FileDataDetail::substituteFileVariables(const std::string& command,
                                                     const std::string& rom,
@@ -254,13 +280,7 @@ bool FileData::hasActiveAdHocConfiguration()
     if (source == nullptr || source->getType() != GAME)
         return false;
     SystemData* gameSystem {source->getSystem()};
-    SystemEnvironmentData* envData {source->getSystemEnvData()};
-    if (gameSystem == nullptr || envData == nullptr)
-        return false;
-    const std::string systemName {gameSystem->getName()};
-    const LaunchCommand* integrated {
-        SystemCommands::findIntegratedCommand(envData->mLaunchCommands, systemName)};
-    if (integrated == nullptr)
+    if (gameSystem == nullptr)
         return false;
     ProfilePresets::Store* store {ProfileMode::presetStore()};
     if (store == nullptr)
@@ -268,8 +288,8 @@ bool FileData::hasActiveAdHocConfiguration()
     const std::string gameKey {source->profileGameKey()};
     if (gameKey.empty())
         return false;
-    return LaunchPresets::isAdHocConfigurationEffective(store, integrated->command, systemName,
-                                                        gameKey);
+    // Pure in-memory cache lookup; no JSON reads or configurator subprocesses during rendering.
+    return LaunchPresets::isAdHocMarkerActive(store, gameSystem->getName(), gameKey);
 }
 
 std::string FileData::getGamelistName()
@@ -1076,18 +1096,18 @@ std::string FileData::getDefaultLaunchPresetLabel()
     return label;
 }
 
-void FileData::launchGame(const std::string& selectedLabel)
+LaunchPresets::LaunchOutcome FileData::launchGame(const std::string& selectedLabel)
 {
-    launchGameInternal(selectedLabel, nullptr);
+    return launchGameInternal(selectedLabel, nullptr);
 }
 
-void FileData::launchGame(const LaunchSelection& selection)
+LaunchPresets::LaunchOutcome FileData::launchGame(const LaunchSelection& selection)
 {
-    launchGameInternal("", &selection);
+    return launchGameInternal("", &selection);
 }
 
-void FileData::launchGameInternal(const std::string& selectedLabel,
-                                  const LaunchSelection* selection)
+LaunchPresets::LaunchOutcome FileData::launchGameInternal(const std::string& selectedLabel,
+                                                          const LaunchSelection* selection)
 {
     // The emulator must not inherit the session nonce or the daemon socket:
     // either would let it speak for the live child. The values are cached
@@ -1097,8 +1117,9 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
     // A launch is a save boundary for the profile settings. A failed commit is logged and never
     // blocks the launch: the game is the user's intent, the setting change is not.
     if (ProfileMode::isMode() && Settings::getInstance()->hasUnsavedChanges()) {
-        if (!Settings::getInstance()->saveFile())
-            LOG(LogWarning) << "FileData::launchGame(): could not save the profile settings";
+        if (!Settings::getInstance()->saveFile()) {
+            LOG(LogWarning) << "Could not save the profile settings before launch";
+        }
     }
 
     Window* window {Window::getInstance()};
@@ -1127,118 +1148,101 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
 
     const std::string systemName {gameSystem->getName()};
     SystemEnvironmentData* envData {gameSystem->getSystemEnvData()};
-    LaunchPresets::PerLaunchOptionSetFile integratedOptionSetFile;
-    bool integratedLaunch {false};
-    bool integratedAdHoc {false};
-    bool integratedEditedAdHoc {false};
-    std::string integratedPrefix;
-    std::string integratedSystem;
-    std::string integratedLauncherLabel;
-    std::string integratedSourcePresetUuid;
-    std::string integratedOptionSetJson;
-    std::string integratedGameKey;
+    const std::vector<LaunchCommand> emptyCommands;
+    const std::vector<LaunchCommand>& launchCommands {
+        envData != nullptr ? envData->mLaunchCommands : emptyCommands};
+    const std::string gameKey {profileGameKey()};
 
-    const auto profileGameKey = [&]() -> std::string {
-        const auto key {ProfileRecordKey::fromRootPath(
-            systemName, ProfileRecordType::game, envData != nullptr ? envData->mStartPath : "",
-            mPath)};
-        if (key)
-            return key->path();
-        std::string relative {mPath};
-        if (envData != nullptr && !envData->mStartPath.empty() &&
-            relative.rfind(envData->mStartPath, 0) == 0)
-            relative = relative.substr(envData->mStartPath.size());
-        while (!relative.empty() && relative.front() == '/')
-            relative.erase(relative.begin());
-        return relative;
-    };
-
-    const LaunchCommand* integratedCommand {nullptr};
+    LaunchPresets::LaunchSelectionRequest launchRequest;
+    const LaunchPresets::LaunchSelectionRequest* request {nullptr};
     if (selection != nullptr) {
-        integratedCommand = SystemCommands::findIntegratedCommand(
-            envData->mLaunchCommands, systemName, selection->launcherLabel);
-        if (integratedCommand != nullptr) {
-            integratedLaunch = true;
-            integratedPrefix = integratedCommand->command;
-            integratedSystem = systemName;
-            integratedLauncherLabel = selection->launcherLabel.empty() ?
-                                          integratedCommand->label :
-                                          selection->launcherLabel;
-            integratedSourcePresetUuid = selection->presetUuid;
-            integratedOptionSetJson = selection->optionSetJson;
-            integratedAdHoc = selection->adHoc;
-            integratedEditedAdHoc = selection->editedAdHoc;
-            integratedGameKey = profileGameKey();
-            LOG(LogInfo) << "FileData::launchGame(): Using selected integrated preset \""
-                         << integratedLauncherLabel << "\" for system \"" << systemName << "\"";
-        }
+        launchRequest.adHoc = selection->adHoc;
+        launchRequest.editedAdHoc = selection->editedAdHoc;
+        launchRequest.launcherLabel = selection->launcherLabel;
+        launchRequest.presetUuid = selection->presetUuid;
+        launchRequest.optionSetJson = selection->optionSetJson;
+        request = &launchRequest;
     }
-    else {
-        integratedCommand = SystemCommands::findIntegratedCommand(envData->mLaunchCommands,
-                                                                  systemName);
-        if (integratedCommand != nullptr) {
-            LaunchPresets::DevicePresetReader devices;
-            std::string deviceError;
-            if (!devices.loadFile(LaunchPresets::DevicePresetReader::defaultPresetsPath(),
-                                  deviceError)) {
-                LOG(LogWarning) << "Cannot load device launch presets: " << deviceError;
+    LaunchPresets::IntegratedLaunchPlan integratedPlan;
+    std::string prepareError;
+    const LaunchPresets::PrepareIntegratedStatus prepareStatus {
+        LaunchPresets::prepareIntegratedLaunch(systemName, gameKey, mPath, mType == GAME,
+                                               launchCommands, request,
+                                               ProfileMode::presetStore(), integratedPlan,
+                                               prepareError)};
+    if (prepareStatus == LaunchPresets::PrepareIntegratedStatus::Failed) {
+        LOG(LogError) << prepareError;
+        window->setAllowTextScrolling(true);
+        window->setAllowFileAnimation(true);
+        LaunchPresets::LaunchOutcome outcome;
+        outcome.integrated = true;
+        outcome.configurationError = true;
+        outcome.configError = prepareError;
+        outcome.system = systemName;
+        outcome.gameKey = gameKey;
+        return outcome;
+    }
+    if (prepareStatus == LaunchPresets::PrepareIntegratedStatus::Ready) {
+        LaunchPresets::LaunchDisplayCallbacks display;
+        display.swapBuffers = [] { swapLaunchBuffers(); };
+        const std::string gameName {metadata.get("name")};
+        const std::string sourceSystemName {getSourceFileData()->getSystem()->getName()};
+        const std::string sourceSystemFullName {
+            getSourceFileData()->getSystem()->getFullName()};
+        const std::string eventRomPath {Utils::FileSystem::getEscapedPath(mPath)};
+        display.onLaunchStarted = [&integratedPlan, &gameName, &sourceSystemName,
+                                   &sourceSystemFullName, &eventRomPath] {
+            Scripting::fireEvent("game-start", eventRomPath, gameName, sourceSystemName,
+                                 sourceSystemFullName);
+            LOG(LogDebug) << "Raw integrated launcher command:";
+            LOG(LogDebug) << integratedPlan.command;
+            LOG(LogInfo) << "Expanded emulator launch command:";
+            LOG(LogInfo) << integratedPlan.command;
+            Settings::getInstance()->setInt(
+                "GameLaunchTime",
+                static_cast<int>(Utils::Time::DateTime(Utils::Time::now()).getTime()));
+            Log::flush();
+        };
+#if defined(DEINIT_ON_LAUNCH)
+        display.deinitDisplay = [window] { deinitDisplayForLaunch(window); };
+        display.initDisplay = [window] { initDisplayAfterLaunch(window); };
+#endif
+        LaunchPresets::LaunchOutcome outcome {
+            LaunchPresets::executePreparedIntegratedLaunch(integratedPlan,
+                                                           ProfileMode::presetStore(), display)};
+        Scripting::fireEvent("game-end", eventRomPath, gameName, sourceSystemName,
+                             sourceSystemFullName);
+        window->setAllowTextScrolling(true);
+        window->setAllowFileAnimation(true);
+        SystemStatus::getInstance().setPollImmediately(true);
+        if (outcome.exitCode != 0) {
+            LOG(LogWarning) << "Launch terminated with nonzero return value " << outcome.exitCode;
+            if (!outcome.configurationError && !outcome.adHocFailure) {
+                window->queueInfoPopup(
+                    Utils::String::format(_("ERROR LAUNCHING GAME '%s' (ERROR CODE %i)"),
+                                          Utils::String::toUpper(gameName).c_str(),
+                                          outcome.exitCode),
+                    6000);
             }
-            std::string defaultsError;
-            if (!devices.loadLaunchDefaultsFile(
-                    LaunchPresets::DevicePresetReader::defaultLaunchDefaultsPath(),
-                    defaultsError)) {
-                LOG(LogWarning) << "Cannot load launch defaults: " << defaultsError;
-            }
-            ProfilePresets::Store* store {ProfileMode::presetStore()};
-            Configurator::Client client;
-            LaunchPresets::Resolver resolver {client, devices, store};
-            const std::string gameKey {profileGameKey()};
-            LaunchPresets::ResolvedPreset resolved;
-            std::string resolveError;
-            if (!resolver.resolve(integratedCommand->command, systemName, gameKey, resolved,
-                                  resolveError,
-                                  envData != nullptr ? &envData->mLaunchCommands : nullptr)) {
-                LOG(LogError) << "FileData::launchGame(): " << resolveError;
-                window->pushGui(new GuiMsgBox(std::string {_("CONFIGURATION ERROR")} + "\n\n" +
-                                              resolveError));
-                return;
-            }
-            const LaunchCommand* chosen {SystemCommands::findIntegratedCommand(
-                envData->mLaunchCommands, systemName, resolved.launcherLabel)};
-            if (chosen == nullptr)
-                chosen = integratedCommand;
-            integratedLaunch = true;
-            integratedPrefix = chosen->command;
-            integratedSystem = systemName;
-            integratedLauncherLabel =
-                resolved.launcherLabel.empty() ? chosen->label : resolved.launcherLabel;
-            integratedSourcePresetUuid = resolved.presetUuid;
-            integratedOptionSetJson = resolved.optionSetJson;
-            integratedAdHoc = resolved.isAdHoc;
-            integratedEditedAdHoc = false;
-            integratedGameKey = gameKey;
-            LOG(LogInfo) << "FileData::launchGame(): Resolved integrated preset \""
-                         << resolved.name << "\" (" << LaunchPresets::presetSourceName(
-                                                        resolved.source)
-                         << ") for system \"" << systemName << "\"";
         }
+        else {
+            window->stopInfoPopup();
+            window->normalizeNextUpdate();
+        }
+        if (outcome.launched && !outcome.configurationError) {
+            FileData* gameToUpdate {getSourceFileData()};
+            const int timesPlayed {gameToUpdate->metadata.getInt("playcount") + 1};
+            gameToUpdate->metadata.set("playcount",
+                                       std::to_string(static_cast<long long>(timesPlayed)));
+            updateLaunchPlayMetadata(*this);
+            CollectionSystemsManager::getInstance()->refreshCollectionSystems(gameToUpdate);
+            gameToUpdate->mSystem->onMetaDataSavePoint();
+        }
+        window->closeLaunchScreen();
+        return outcome;
     }
 
-    if (integratedLaunch) {
-        std::string writeError;
-        if (!integratedOptionSetFile.write(integratedOptionSetJson, writeError)) {
-            LOG(LogError) << "FileData::launchGame(): " << writeError;
-            window->pushGui(new GuiMsgBox(std::string {_("CONFIGURATION ERROR")} + "\n\n" +
-                                          writeError));
-            return;
-        }
-        command = LaunchPresets::buildIntegratedRunCommand(
-            integratedPrefix, integratedSystem, integratedOptionSetFile.path(), mPath);
-    }
-    else {
-        const std::string legacySelectedLabel {
-            selection != nullptr && !selection->launcherLabel.empty() ? selection->launcherLabel :
-                                                                       selectedLabel};
+    const std::string legacySelectedLabel {selectedLabel};
         // A preset was selected explicitly, for example from GuiLaunchPresets.
         if (!legacySelectedLabel.empty()) {
             command = gameSystem->getLaunchCommandFromLabel(legacySelectedLabel);
@@ -1333,7 +1337,6 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
             if (command.empty())
                 command = mEnvData->mLaunchCommands.front().command;
         }
-    }
 
     std::string commandRaw {command};
     std::string romPath {Utils::FileSystem::getEscapedPath(mPath)};
@@ -1349,19 +1352,16 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
     // For the special case where a directory has a supported file extension and is therefore
     // interpreted as a file, check if there is a matching filename inside the directory.
     // This is used as a shortcut to be able to launch games directly inside folders.
-    if (mType == GAME && Utils::FileSystem::isDirectory(mPath)) {
-        for (std::string& file : Utils::FileSystem::getDirContent(mPath)) {
-            if (Utils::FileSystem::getFileName(file) == Utils::FileSystem::getFileName(mPath) &&
-                (Utils::FileSystem::isRegularFile(file) || Utils::FileSystem::isSymlink(file))) {
+    if (mType == GAME) {
+        const std::string resolvedRomPath {LaunchPresets::resolveDirectoryRomPath(mPath, true)};
+        if (resolvedRomPath != mPath) {
 #if defined(__ANDROID__)
-                romRaw = file;
+            romRaw = resolvedRomPath;
 #else
-                romPath = Utils::FileSystem::getEscapedPath(file);
+            romPath = Utils::FileSystem::getEscapedPath(resolvedRomPath);
 #endif
-                romPathRaw = file;
-                baseName = baseName.substr(0, baseName.find("."));
-                break;
-            }
+            romPathRaw = resolvedRomPath;
+            baseName = baseName.substr(0, baseName.find("."));
         }
     }
 
@@ -1505,7 +1505,7 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
                 6000);
             window->setAllowTextScrolling(true);
             window->setAllowFileAnimation(true);
-            return;
+            return {};
         }
         else if (preCommand.first.empty()) {
             LOG(LogError) << "Couldn't launch game, pre-command not found";
@@ -1534,7 +1534,7 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
 
             window->setAllowTextScrolling(true);
             window->setAllowFileAnimation(true);
-            return;
+            return {};
         }
         else {
             LOG(LogDebug) << "FileData::launchGame(): Pre-command set to \"" << preCommand.first
@@ -1630,7 +1630,7 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
             6000);
         window->setAllowTextScrolling(true);
         window->setAllowFileAnimation(true);
-        return;
+        return {};
     }
     else if (emulator.second == FileData::findEmulatorResult::NOT_FOUND) {
         if (isAndroidApp) {
@@ -1689,7 +1689,7 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
 
         window->setAllowTextScrolling(true);
         window->setAllowFileAnimation(true);
-        return;
+        return {};
     }
 #if defined(_WIN64)
     else {
@@ -1762,7 +1762,7 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
                     6000);
                 window->setAllowTextScrolling(true);
                 window->setAllowFileAnimation(true);
-                return;
+                return {};
             }
             else {
                 if (hasQuotationMark) {
@@ -1782,7 +1782,7 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
             window->queueInfoPopup(_("ERROR: INVALID ENTRY IN SYSTEMS CONFIGURATION FILE"), 6000);
             window->setAllowTextScrolling(true);
             window->setAllowFileAnimation(true);
-            return;
+            return {};
         }
     }
 
@@ -1799,7 +1799,7 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
             6000);
         window->setAllowTextScrolling(true);
         window->setAllowFileAnimation(true);
-        return;
+        return {};
     }
 
     // If a %CORE_ find rule entry is used in es_systems.xml for this system, then try to find
@@ -1868,7 +1868,7 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
             window->queueInfoPopup(_("ERROR: INVALID ENTRY IN SYSTEMS CONFIGURATION FILE"), 6000);
             window->setAllowTextScrolling(true);
             window->setAllowFileAnimation(true);
-            return;
+            return {};
         }
     }
     if (!foundCoreFile && coreName.size() > 0) {
@@ -1887,7 +1887,7 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
             6000);
         window->setAllowTextScrolling(true);
         window->setAllowFileAnimation(true);
-        return;
+        return {};
     }
 
     std::string startDirectory;
@@ -1934,7 +1934,7 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
                 Utils::String::format(_("ERROR: INVALID %s VARIABLE ENTRY"), "%STARTDIR%"), 6000);
             window->setAllowTextScrolling(true);
             window->setAllowFileAnimation(true);
-            return;
+            return {};
         }
 
         if (startDirectory != "") {
@@ -1977,7 +1977,7 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
                         6000);
                     window->setAllowTextScrolling(true);
                     window->setAllowFileAnimation(true);
-                    return;
+                    return {};
                 }
             }
 #if defined(_WIN64)
@@ -2034,7 +2034,7 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
                     Utils::String::format(_("ERROR: INVALID %s VARIABLE ENTRY"), "%INJECT%"), 6000);
                 window->setAllowTextScrolling(true);
                 window->setAllowFileAnimation(true);
-                return;
+                return {};
             }
         }
 
@@ -2142,7 +2142,7 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
                                    6000);
             window->setAllowTextScrolling(true);
             window->setAllowFileAnimation(true);
-            return;
+            return {};
         }
     }
 #else
@@ -2216,7 +2216,7 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
                 window->queueInfoPopup(_("ERROR: DESKTOP FILE IS INVALID OR UNREADABLE"), 6000);
                 window->setAllowTextScrolling(true);
                 window->setAllowFileAnimation(true);
-                return;
+                return {};
             }
         }
         else {
@@ -2224,7 +2224,7 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
             window->queueInfoPopup(_("ERROR: DESKTOP FILE DOESN'T EXIST OR IS UNREADABLE"), 6000);
             window->setAllowTextScrolling(true);
             window->setAllowFileAnimation(true);
-            return;
+            return {};
         }
     }
 #endif
@@ -2296,7 +2296,7 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
                                        6000);
                 window->setAllowTextScrolling(true);
                 window->setAllowFileAnimation(true);
-                return;
+                return {};
             }
 
             if (variable == "%ACTION%=")
@@ -2362,7 +2362,7 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
                             _("ERROR: INVALID ENTRY IN SYSTEMS CONFIGURATION FILE"), 6000);
                         window->setAllowTextScrolling(true);
                         window->setAllowFileAnimation(true);
-                        return;
+                        return {};
                     }
 
                     if (extraName != "" && extraValue != "") {
@@ -2529,7 +2529,7 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
                     6000);
                 window->setAllowTextScrolling(true);
                 window->setAllowFileAnimation(true);
-                return;
+                return {};
             }
             else if (returnValue == -1) {
                 LOG(LogWarning) << "Timed out attempting to query RetroArch, proceeding with game "
@@ -2552,11 +2552,6 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
     command = "flatpak-spawn --host " + command;
 #endif
 
-    // Integrated launches always wait for the launcher so its exit status can drive the
-    // configuration-error and ad-hoc success rules.
-    if (integratedLaunch)
-        runInBackground = false;
-
     // Flush the log buffer to es_log.txt, otherwise game launch logging will only be written
     // once we have returned from the game.
     if (!runInBackground) {
@@ -2568,16 +2563,10 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
     Settings::getInstance()->setInt(
         "GameLaunchTime", static_cast<int>(Utils::Time::DateTime(Utils::Time::now()).getTime()));
 
-    std::string integratedStderr;
 #if defined(_WIN64)
-    if (integratedLaunch) {
-        returnValue = -1;
-    }
-    else {
-        returnValue = Utils::Platform::launchGameWindows(
-            Utils::String::stringToWideString(command),
-            Utils::String::stringToWideString(startDirectory), runInBackground, hideWindow);
-    }
+    returnValue = Utils::Platform::launchGameWindows(
+        Utils::String::stringToWideString(command),
+        Utils::String::stringToWideString(startDirectory), runInBackground, hideWindow);
 #elif defined(__ANDROID__)
     returnValue = Utils::Platform::Android::launchGame(
         androidPackage, androidActivity, androidAction, androidCategory, androidMimeType,
@@ -2585,68 +2574,20 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
         androidExtrasInteger, androidExtrasBool, androidActivityFlags, launchOnOtherScreen);
 #else
 #if defined(DEINIT_ON_LAUNCH)
-    returnValue = launchGameWithDisplayHandoff(window, integratedLaunch, command, startDirectory,
-                                               integratedStderr);
+    returnValue = launchGameWithDisplayHandoff(window, command, startDirectory);
 #else
-    if (integratedLaunch) {
-        returnValue =
-            Utils::Platform::launchGameUnixCaptured(command, startDirectory, integratedStderr);
-    }
-    else {
-        returnValue = Utils::Platform::launchGameUnix(command, startDirectory, runInBackground);
-    }
+    returnValue = Utils::Platform::launchGameUnix(command, startDirectory, runInBackground);
 #endif
 #endif
-
-    bool integratedConfigurationError {false};
-    std::string integratedConfigError;
-    bool integratedAdHocFailure {false};
-    std::string integratedAdHocPersistError;
-    if (integratedLaunch) {
-        if (returnValue == 78) {
-            integratedConfigurationError = true;
-            Configurator::Error parsed;
-            if (Configurator::parseErrorText(integratedStderr, parsed)) {
-                integratedConfigError = parsed.message;
-            }
-            else {
-                integratedConfigError = Utils::String::trim(integratedStderr);
-                if (integratedConfigError.empty()) {
-                    integratedConfigError = Utils::String::format(
-                        _("the configurator rejected the launch (exit %i)"), returnValue);
-                }
-            }
-            LOG(LogError) << "FileData::launchGame(): configuration error: "
-                          << integratedConfigError;
-        }
-        else if (integratedAdHoc && returnValue == 0) {
-            ProfilePresets::Store* store {ProfileMode::presetStore()};
-            std::string persistError;
-            if (!LaunchPresets::persistAdHocDefault(store, integratedSystem, integratedGameKey,
-                                                    integratedOptionSetJson,
-                                                    integratedSourcePresetUuid, persistError)) {
-                LOG(LogError) << "FileData::launchGame(): could not persist the ad-hoc "
-                                 "configuration: "
-                              << persistError;
-                integratedAdHocPersistError = persistError;
-            }
-        }
-        else if (integratedAdHoc && returnValue != 0) {
-            integratedAdHocFailure = true;
-        }
-    }
 
     // Notify the user in case of a failed game launch using a popup window.
     if (returnValue != 0) {
         LOG(LogWarning) << "Launch terminated with nonzero return value " << returnValue;
-
-        if (!integratedConfigurationError && !integratedAdHocFailure) {
-            window->queueInfoPopup(
-                Utils::String::format(_("ERROR LAUNCHING GAME '%s' (ERROR CODE %i)"),
-                                      Utils::String::toUpper(metadata.get("name")).c_str(),
-                                      returnValue),
-                6000);
-        }
+        window->queueInfoPopup(
+            Utils::String::format(_("ERROR LAUNCHING GAME '%s' (ERROR CODE %i)"),
+                                  Utils::String::toUpper(metadata.get("name")).c_str(),
+                                  returnValue),
+            6000);
         window->setAllowTextScrolling(true);
         window->setAllowFileAnimation(true);
     }
@@ -2718,58 +2659,7 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
 
     CollectionSystemsManager::getInstance()->refreshCollectionSystems(gameToUpdate);
     gameToUpdate->mSystem->onMetaDataSavePoint();
-
-    if (integratedConfigurationError) {
-        window->pushGui(new GuiMsgBox(std::string {_("CONFIGURATION ERROR")} + "\n\n" +
-                                      integratedConfigError));
-    }
-    else if (integratedAdHocFailure) {
-        const bool editedAdHoc {integratedEditedAdHoc};
-        const std::string system {integratedSystem};
-        const std::string gameKey {integratedGameKey};
-        const std::string sourceUuid {integratedSourcePresetUuid};
-        const std::string launcherLabel {integratedLauncherLabel};
-        const std::string optionSetJson {integratedOptionSetJson};
-        const int exitStatus {returnValue};
-        FileData* game {this};
-        const std::string dialogText {Utils::String::format(
-            _("AD-HOC LAUNCH FAILED\n\nEXIT STATUS %i"), exitStatus)};
-        const std::function<void()> resetCallback {
-            [editedAdHoc, system, gameKey, game] {
-                if (editedAdHoc) {
-                    // The edited copy was never persisted, so the previous game default is
-                    // still intact; discarding the copy is enough.
-                    return;
-                }
-                ProfilePresets::Store* store {ProfileMode::presetStore()};
-                std::string resetError;
-                if (!LaunchPresets::discardAdHocDefault(store, system, gameKey, resetError)) {
-                    LOG(LogWarning) << "FileData::launchGame(): could not discard the ad-hoc "
-                                       "configuration: "
-                                    << resetError;
-                }
-                ViewController::getInstance()->onFileChanged(game, true);
-            }};
-        const std::function<void()> reconfigureCallback {
-            [game, sourceUuid, launcherLabel, optionSetJson] {
-                std::string openError;
-                if (!OptionEditor::openAdHoc(game, sourceUuid, launcherLabel, optionSetJson,
-                                             openError)) {
-                    if (!openError.empty()) {
-                        LOG(LogWarning) << "FileData::launchGame(): could not reopen the option "
-                                           "editor: "
-                                        << openError;
-                    }
-                }
-            }};
-        window->pushGui(new GuiMsgBox(dialogText, _("RESET"), resetCallback, _("RECONFIGURE"),
-                                      reconfigureCallback));
-    }
-    else if (!integratedAdHocPersistError.empty()) {
-        window->pushGui(new GuiMsgBox(std::string {_("THE AD-HOC CONFIGURATION COULD NOT BE "
-                                                     "SAVED")} +
-                                      "\n\n" + integratedAdHocPersistError));
-    }
+    return {};
 }
 
 const std::pair<std::string, FileData::findEmulatorResult> FileData::findEmulator(

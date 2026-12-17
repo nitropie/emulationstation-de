@@ -149,11 +149,13 @@ bool Window::init(bool resized)
     // The renderer resources and the cached menu background are recreated below. A menu or
     // dialog that survives a display hand-off must not reuse cache state from before init, or
     // the render path treats the new blank overlay as the current background and draws it black.
+    // Surviving menus/dialogs keep full size and fade in without the opening scale animation.
+    const bool survivingGui {mGuiStack.size() > 1};
     mCachedBackground = false;
-    mInvalidatedCachedBackground = false;
+    mInvalidatedCachedBackground = survivingGui;
     mInitiateCacheTimer = false;
     mInvalidateCacheTimer = 0;
-    mTopScale = 0.5f;
+    mTopScale = survivingGui ? 1.0f : 0.5f;
 
     const std::string splashScreenStyle {
         Utils::String::trim(Settings::getInstance()->getString("SplashScreenStyle"))};

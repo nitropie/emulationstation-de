@@ -9,6 +9,7 @@
 #include "Log.h"
 #include "profiles/ConfiguratorClient.h"
 #include "profiles/DeviceLaunchPresets.h"
+#include "profiles/LaunchPresetMarker.h"
 #include "profiles/LaunchPresetResolver.h"
 #include "profiles/ProfilePresetStore.h"
 #include "profiles/TemporaryFile.h"
@@ -103,8 +104,11 @@ namespace LaunchPresets
             error = "the profile preset store is not available";
             return false;
         }
-        return store->setAdHocConfigurationWithGameDefault(
-            {system, gameKey, optionSetJson, sourcePresetUuid}, error);
+        if (!store->setAdHocConfigurationWithGameDefault(
+                {system, gameKey, optionSetJson, sourcePresetUuid}, error))
+            return false;
+        setAdHocMarker(store, system, gameKey, true);
+        return true;
     }
 
     bool discardAdHocDefault(ProfilePresets::Store* store,
@@ -117,7 +121,10 @@ namespace LaunchPresets
             error = "the profile preset store is not available";
             return false;
         }
-        return store->clearAdHocConfiguration(system, gameKey, error);
+        if (!store->clearAdHocConfiguration(system, gameKey, error))
+            return false;
+        clearAdHocMarker(store, system, gameKey);
+        return true;
     }
 
     bool hasStoredAdHocDefault(const ProfilePresets::Store* store,

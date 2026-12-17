@@ -32,10 +32,18 @@ GuiAlternativeEmulators::GuiAlternativeEmulators()
     });
 
     for (auto it = sortedSystems.cbegin(); it != sortedSystems.cend(); ++it) {
-        // Only include systems that have at least two command entries, unless the system
-        // has an invalid entry.
-        if ((*it)->getAlternativeEmulator().substr(0, 9) != "<INVALID>" &&
-            (*it)->getSystemEnvData()->mLaunchCommands.size() < 2)
+        SystemEnvironmentData* envData {(*it)->getSystemEnvData()};
+        std::vector<const LaunchCommand*> regularCommands;
+        for (const LaunchCommand& command : envData->mLaunchCommands) {
+            if (!command.integrated)
+                regularCommands.push_back(&command);
+        }
+
+        // Only include systems that have at least two non-integrated command entries, unless
+        // the system has an invalid entry. Integrated commands are profile launchers and are not
+        // alternative emulators.
+        const bool invalidMarker {(*it)->getAlternativeEmulator().substr(0, 9) == "<INVALID>"};
+        if (regularCommands.empty() || (!invalidMarker && regularCommands.size() < 2))
             continue;
 
         ComponentListRow row;
@@ -48,16 +56,17 @@ GuiAlternativeEmulators::GuiAlternativeEmulators()
         systemText->setSize(systemSizeX, systemText->getSize().y);
         row.addElement(systemText, false);
 
-        std::string configuredLabel {(*it)->getAlternativeEmulator()};
+        const std::string defaultLabel {regularCommands.front()->label};
+        const std::string configuredLabel {(*it)->getAlternativeEmulator()};
         std::string label;
 
         if (configuredLabel == "") {
-            label = (*it)->getSystemEnvData()->mLaunchCommands.front().label;
+            label = defaultLabel;
         }
         else {
-            for (auto command : (*it)->getSystemEnvData()->mLaunchCommands) {
-                if (command.label == configuredLabel) {
-                    label = command.label;
+            for (const LaunchCommand* command : regularCommands) {
+                if (command->label == configuredLabel) {
+                    label = command->label;
                     break;
                 }
             }
@@ -72,7 +81,7 @@ GuiAlternativeEmulators::GuiAlternativeEmulators()
 
         std::shared_ptr<TextComponent> labelText;
 
-        if (label == (*it)->getSystemEnvData()->mLaunchCommands.front().label) {
+        if (!invalidEntry && label == defaultLabel) {
             labelText = std::make_shared<TextComponent>(
                 label, Font::get(FONT_SIZE_MEDIUM, FONT_PATH_LIGHT), mMenuColorPrimary, ALIGN_RIGHT,
                 ALIGN_CENTER, glm::ivec2 {0, 0});
@@ -148,11 +157,20 @@ void GuiAlternativeEmulators::selectorWindow(SystemData* system)
     auto s = new GuiSettings(Utils::String::toUpper(system->getFullName()));
 
     std::string selectedLabel {system->getAlternativeEmulator()};
-    std::string label;
+    std::string defaultLabel;
+    for (const LaunchCommand& entry : system->getSystemEnvData()->mLaunchCommands) {
+        if (!entry.integrated) {
+            defaultLabel = entry.label;
+            break;
+        }
+    }
 
-    for (auto entry : system->getSystemEnvData()->mLaunchCommands) {
+    for (const LaunchCommand& entry : system->getSystemEnvData()->mLaunchCommands) {
+        if (entry.integrated)
+            continue;
         ComponentListRow row;
 
+        std::string label;
         if (entry.label == "")
             label = ViewController::CROSSEDCIRCLE_CHAR + " " + _("CLEAR INVALID ENTRY");
         else
@@ -162,17 +180,20 @@ void GuiAlternativeEmulators::selectorWindow(SystemData* system)
             label, Font::get(FONT_SIZE_MEDIUM), mMenuColorPrimary, ALIGN_LEFT);
         labelText->setSelectable(true);
 
-        if (system->getSystemEnvData()->mLaunchCommands.front().label == label)
+        const bool entryIsDefault {entry.label == defaultLabel};
+        if (entryIsDefault)
             labelText->setValue(
                 labelText->getValue().append(" [").append(_("DEFAULT")).append("]"));
 
         row.addElement(labelText, true);
-        row.makeAcceptInputHandler([this, s, system, labelText, entry, selectedLabel] {
-            if (entry.label != selectedLabel) {
-                if (entry.label == system->getSystemEnvData()->mLaunchCommands.front().label)
+        const std::string entryLabel {entry.label};
+        row.makeAcceptInputHandler([this, s, system, labelText, entryLabel, entryIsDefault,
+                                    selectedLabel, defaultLabel] {
+            if (entryLabel != selectedLabel) {
+                if (entryIsDefault)
                     system->setAlternativeEmulator("");
                 else
-                    system->setAlternativeEmulator(entry.label);
+                    system->setAlternativeEmulator(entryLabel);
                 // Profile mode stores the choice as personal state and never writes the shared
                 // gamelist. The store helper refuses the invalid-entry marker.
                 if (system->personalStore() != nullptr)
@@ -180,31 +201,25 @@ void GuiAlternativeEmulators::selectorWindow(SystemData* system)
                 else
                     GamelistFileParser::updateGamelist(system, true);
 
-                if (entry.label == system->getSystemEnvData()->mLaunchCommands.front().label) {
-                    if (system->getSystemEnvData()->mLaunchCommands.front().label == "") {
+                if (entryIsDefault) {
+                    if (defaultLabel == "") {
                         updateMenu(system->getName(),
                                    ViewController::CROSSEDCIRCLE_CHAR + " " + _("CLEARED ENTRY"),
-                                   (entry.label ==
-                                    system->getSystemEnvData()->mLaunchCommands.front().label));
+                                   true);
                     }
                     else {
-                        updateMenu(system->getName(),
-                                   system->getSystemEnvData()->mLaunchCommands.front().label,
-                                   (entry.label ==
-                                    system->getSystemEnvData()->mLaunchCommands.front().label));
+                        updateMenu(system->getName(), defaultLabel, true);
                     }
                 }
                 else {
-                    updateMenu(system->getName(), labelText->getValue(),
-                               (entry.label ==
-                                system->getSystemEnvData()->mLaunchCommands.front().label));
+                    updateMenu(system->getName(), labelText->getValue(), false);
                 }
             }
             delete s;
         });
 
         // Select the row that corresponds to the selected label.
-        if (selectedLabel == label)
+        if (selectedLabel == entryLabel)
             s->addRow(row, true);
         else
             s->addRow(row, false);

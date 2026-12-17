@@ -1273,9 +1273,9 @@ void ViewController::presentLaunchOutcome(FileData* game,
         return;
     }
     if (!outcome.adHocPersistError.empty()) {
-        mWindow->pushGui(new GuiMsgBox(std::string {_("THE AD-HOC CONFIGURATION COULD NOT BE "
-                                                     "SAVED")} +
-                                      "\n\n" + outcome.adHocPersistError));
+        LOG(LogWarning) << "Could not persist the ad-hoc configuration: "
+                        << outcome.adHocPersistError;
+        mWindow->pushGui(new GuiMsgBox(_("THE AD-HOC CONFIGURATION COULD NOT BE SAVED")));
     }
 }
 
@@ -1812,6 +1812,10 @@ void ViewController::reloadGamelistView(GamelistView* view, bool reloadTheme)
     // Redisplay the current view.
     if (mCurrentView)
         mCurrentView->onShow();
+
+    // A gamelist refresh can change visible entry state (for example ad-hoc markers) under an
+    // open menu, so the cached background must be rebuilt.
+    mWindow->invalidateCachedBackground();
 }
 
 void ViewController::reloadAll()

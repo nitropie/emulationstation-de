@@ -52,6 +52,9 @@ public:
             updateSize();
     }
 
+    // Call once after adding a batch of rows with updateRowSize = false.
+    void refreshSize() { updateSize(); }
+
     void addWithLabel(const std::string& label,
                       const std::shared_ptr<GuiComponent>& comp,
                       bool setCursorHere = false,

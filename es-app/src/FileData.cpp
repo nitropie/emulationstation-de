@@ -1578,8 +1578,8 @@ LaunchPresets::LaunchOutcome FileData::launchGameInternal(const std::string& sel
                 packageName = "";
             }
             else if (appString.size() > 4096) {
-                LOG(LogWarning) << "FileData::launchGame(): Injection file exceeding maximum "
-                                   "allowed size of 4096 bytes, skipping \""
+                LOG(LogWarning) << "Injection file exceeding maximum allowed size of 4096 bytes, "
+                                   "skipping \""
                                 << fileName << "\"";
                 packageName = "";
             }
@@ -2090,8 +2090,8 @@ LaunchPresets::LaunchOutcome FileData::launchGameInternal(const std::string& sel
                            "nothing to inject";
                 }
                 else if (arguments.size() > 4096) {
-                    LOG(LogWarning) << "FileData::launchGame(): Injection file exceeding maximum "
-                                       "allowed size of 4096 bytes, skipping \""
+                    LOG(LogWarning) << "Injection file exceeding maximum allowed size of 4096 "
+                                       "bytes, skipping \""
                                     << injectFile << "\"";
                 }
                 else {

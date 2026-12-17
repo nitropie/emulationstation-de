@@ -339,25 +339,37 @@ GuiMetaDataEd::GuiMetaDataEd(MetaDataList* md,
                     }
                 };
 
-                if (originalValue != "" &&
-                    scraperParams.system->getLaunchCommandFromLabel(originalValue) == "") {
+                unsigned int regularCommandCount {0};
+                std::string defaultEmulatorLabel;
+                bool configuredEmulatorValid {false};
+                for (const LaunchCommand& command :
+                     scraperParams.system->getSystemEnvData()->mLaunchCommands) {
+                    if (command.integrated)
+                        continue;
+                    if (regularCommandCount == 0)
+                        defaultEmulatorLabel = command.label;
+                    if (originalValue != "" && command.label == originalValue)
+                        configuredEmulatorValid = true;
+                    ++regularCommandCount;
+                }
+
+                if (originalValue != "" && !configuredEmulatorValid) {
                     LOG(LogWarning)
                         << "GuiMetaDataEd: Invalid alternative emulator \"" << originalValue
                         << "\" configured for game \"" << mScraperParams.game->getName() << "\"";
                     mInvalidEmulatorEntry = true;
                 }
 
-                if (scraperParams.system->getSystemEnvData()->mLaunchCommands.size() == 1) {
+                if (regularCommandCount == 1) {
                     lbl->setOpacity(DISABLED_OPACITY);
                     bracket->setOpacity(DISABLED_OPACITY);
                 }
 
-                if (mInvalidEmulatorEntry ||
-                    scraperParams.system->getSystemEnvData()->mLaunchCommands.size() > 1) {
+                if (mInvalidEmulatorEntry || regularCommandCount > 1) {
                     row.makeAcceptInputHandler([this, title, scraperParams, ed, updateVal,
-                                                originalValue] {
-                        const bool singleEntry {
-                            scraperParams.system->getSystemEnvData()->mLaunchCommands.size() == 1};
+                                                originalValue, regularCommandCount,
+                                                defaultEmulatorLabel] {
+                        const bool singleEntry {regularCommandCount == 1};
 
                         if (!mInvalidEmulatorEntry && ed->getValue() == "" && singleEntry)
                             return;
@@ -369,17 +381,19 @@ GuiMetaDataEd::GuiMetaDataEd(MetaDataList* md,
                         else
                             s = new GuiSettings(title);
 
-                        std::vector<LaunchCommand> launchCommands {
-                            scraperParams.system->getSystemEnvData()->mLaunchCommands};
+                        std::vector<LaunchCommand> launchCommands;
+                        for (const LaunchCommand& command :
+                             scraperParams.system->getSystemEnvData()->mLaunchCommands) {
+                            if (!command.integrated)
+                                launchCommands.push_back(command);
+                        }
 
                         if (ed->getValue() != "" && mInvalidEmulatorEntry && singleEntry)
-                            launchCommands.push_back(
-                                LaunchCommand {"", ViewController::EXCLAMATION_CHAR + " " +
-                                                       originalValue});
+                            launchCommands.push_back(LaunchCommand {
+                                "", ViewController::EXCLAMATION_CHAR + " " + originalValue});
                         else if (ed->getValue() != "")
-                            launchCommands.push_back(
-                                LaunchCommand {"", ViewController::CROSSEDCIRCLE_CHAR + " " +
-                                                       _("CLEAR ENTRY")});
+                            launchCommands.push_back(LaunchCommand {
+                                "", ViewController::CROSSEDCIRCLE_CHAR + " " + _("CLEAR ENTRY")});
 
                         for (const LaunchCommand& entry : launchCommands) {
                             if (mInvalidEmulatorEntry && singleEntry &&
@@ -402,9 +416,7 @@ GuiMetaDataEd::GuiMetaDataEd(MetaDataList* md,
                             labelText->setSelectable(true);
 
                             if (scraperParams.system->getAlternativeEmulator() == "" &&
-                                scraperParams.system->getSystemEnvData()
-                                        ->mLaunchCommands.front()
-                                        .label == label)
+                                defaultEmulatorLabel == label)
                                 labelText->setValue(labelText->getValue()
                                                         .append(" [")
                                                         .append(_("SYSTEM-WIDE"))
@@ -417,15 +429,15 @@ GuiMetaDataEd::GuiMetaDataEd(MetaDataList* md,
                                                         .append("]"));
 
                             row.addElement(labelText, true);
+                            const bool clearsEntry {entry.label == launchCommands.back().label &&
+                                                    launchCommands.back().command == ""};
+                            const std::string entryLabel {entry.label};
                             row.makeAcceptInputHandler(
-                                [this, s, updateVal, entry, selectedLabel, launchCommands] {
-                                    if (entry.label == launchCommands.back().label &&
-                                        launchCommands.back().command == "") {
+                                [this, s, updateVal, entryLabel, clearsEntry, selectedLabel] {
+                                    if (clearsEntry)
                                         updateVal("");
-                                    }
-                                    else if (entry.label != selectedLabel) {
-                                        updateVal(entry.label);
-                                    }
+                                    else if (entryLabel != selectedLabel)
+                                        updateVal(entryLabel);
                                     mInvalidEmulatorEntry = false;
                                     delete s;
                                 });

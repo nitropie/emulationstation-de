@@ -24,7 +24,6 @@
 #include "profiles/ProfileMode.h"
 #include "profiles/ProfilePresetStore.h"
 #include "profiles/ProfileRecordKey.h"
-#include "renderers/Renderer.h"
 #include "resources/Font.h"
 #include "utils/LocalizationUtil.h"
 #include "utils/StringUtil.h"
@@ -50,10 +49,35 @@ namespace
         return "";
     }
 
-    void showMessage(const std::string& message)
+    void showMessage(const std::string& title, const std::string& detail = std::string {})
     {
-        if (Window::getInstance() != nullptr)
-            Window::getInstance()->pushGui(new GuiMsgBox(message));
+        if (Window::getInstance() == nullptr)
+            return;
+        std::string message {title};
+        if (!detail.empty())
+            message += "\n\n" + detail;
+        Window::getInstance()->pushGui(new GuiMsgBox(message));
+    }
+
+    std::string withDetail(const std::string& message, const std::string& detail)
+    {
+        if (detail.empty())
+            return message;
+        return message + "\n\n" + detail;
+    }
+
+    bool refuseUnavailableEditor(std::string& error)
+    {
+        const ProfileRbac::State state {ProfileRbac::current()};
+        if (state.role == ProfileRbac::Role::Guest) {
+            error = "the option editor is not available for guest sessions";
+            showMessage(_("OPTION EDITOR"), _("NOT AVAILABLE FOR GUEST SESSIONS"));
+        }
+        else {
+            error = "the option editor is not available in kid or kiosk mode";
+            showMessage(_("OPTION EDITOR"), _("NOT AVAILABLE IN KID OR KIOSK MODE"));
+        }
+        return false;
     }
 
     bool createAndPushEditor(FileData* game,
@@ -62,12 +86,13 @@ namespace
                              const std::string& launcherLabel,
                              const std::string& optionSetJson,
                              std::string& error,
-                             std::function<void(const std::string&)> onLaunch)
+                             std::function<void(const std::string&)> onLaunch,
+                             std::function<void()> onPresetSaved)
     {
         SystemData* gameSystem {game->getSourceFileData()->getSystem()};
         if (gameSystem == nullptr || gameSystem->getSystemEnvData() == nullptr) {
             error = "the game system is not available for the option editor";
-            showMessage(error);
+            showMessage(_("OPTION EDITOR"), _("THE GAME SYSTEM IS NOT AVAILABLE"));
             return false;
         }
         const std::string system {gameSystem->getName()};
@@ -76,7 +101,8 @@ namespace
             SystemCommands::findIntegratedCommand(envData->mLaunchCommands, system, launcherLabel)};
         if (integrated == nullptr) {
             error = "system \"" + system + "\" has no integrated launcher";
-            showMessage(error);
+            showMessage(_("OPTION EDITOR"),
+                        _("NO INTEGRATED LAUNCHER IS CONFIGURED FOR THIS SYSTEM"));
             return false;
         }
 
@@ -88,16 +114,23 @@ namespace
         Configurator::Error clientError;
         if (!client.options(integrated->command, system, descriptor, clientError)) {
             error = "cannot load the option descriptor: " + clientError.describe();
-            showMessage(error);
+            showMessage(
+                _("OPTION EDITOR"),
+                withDetail(_("THE OPTION DESCRIPTOR COULD NOT BE LOADED"), clientError.describe()));
             return false;
         }
 
+        // The picker keeps an empty label for the default integrated launcher; resolve it here so
+        // the edited ad-hoc copy always carries a concrete launcher label for Save as preset.
+        const std::string resolvedLauncherLabel {launcherLabel.empty() ? integrated->label :
+                                                                         launcherLabel};
         LaunchPresets::PresetEditor editor;
         std::string loadError;
-        if (!editor.load(descriptor, system, sourceUuid, sourceName, launcherLabel, optionSetJson,
-                         loadError)) {
+        if (!editor.load(descriptor, system, sourceUuid, sourceName, resolvedLauncherLabel,
+                         optionSetJson, loadError)) {
             error = "cannot open the option set: " + loadError;
-            showMessage(error);
+            showMessage(_("OPTION EDITOR"),
+                        withDetail(_("THE OPTION SET COULD NOT BE OPENED"), loadError));
             return false;
         }
 
@@ -105,8 +138,8 @@ namespace
         const std::string sourceUuidCopy {editor.sourcePresetUuid()};
         const std::string launcherLabelCopy {editor.launcherLabel()};
         if (!onLaunch) {
-            onLaunch = [game, sourceUuidCopy, launcherLabelCopy](
-                           const std::string& editedOptionSetJson) {
+            onLaunch = [game, sourceUuidCopy,
+                        launcherLabelCopy](const std::string& editedOptionSetJson) {
                 FileData::LaunchSelection selection;
                 selection.adHoc = true;
                 selection.editedAdHoc = true;
@@ -116,25 +149,43 @@ namespace
                 ViewController::getInstance()->launchGameWithSelection(game, selection);
             };
         }
-        Window::getInstance()->pushGui(
-            new GuiOptionEditor(game, std::move(editor), store, std::move(onLaunch)));
+        Window::getInstance()->pushGui(new GuiOptionEditor(
+            std::move(editor), store, std::move(onLaunch), std::move(onPresetSaved)));
         return true;
     }
 } // namespace
 
-GuiOptionEditor::GuiOptionEditor(FileData* game,
-                                 LaunchPresets::PresetEditor editor,
+GuiOptionEditor::GuiOptionEditor(LaunchPresets::PresetEditor editor,
                                  ProfilePresets::Store* store,
-                                 std::function<void(const std::string&)> onLaunch)
-    : mWindow {Window::getInstance()}
-    , mMenu {_("LAUNCH OPTIONS")}
-    , mGame {game}
+                                 std::function<void(const std::string&)> onLaunch,
+                                 std::function<void()> onPresetSaved)
+    : mMenu {_("LAUNCH OPTIONS")}
+    , mRows {mMenu}
     , mEditor {std::move(editor)}
     , mStore {store}
     , mOnLaunch {std::move(onLaunch)}
+    , mOnPresetSaved {std::move(onPresetSaved)}
     , mAlive {std::make_shared<bool>(true)}
 {
     addChild(&mMenu);
+    mMenu.addButton(_("LAUNCH"), _("launch"), [this, alive = mAlive] {
+        if (alive == nullptr || !*alive)
+            return;
+        launch();
+    });
+    mMenu.addButton(_("SAVE AS PRESET"), _("save preset"), [this, alive = mAlive] {
+        if (alive == nullptr || !*alive)
+            return;
+        queueAction([this, alive] {
+            if (alive != nullptr && *alive)
+                saveAsPreset();
+        });
+    });
+    mMenu.addButton(_("BACK"), _("back"), [this, alive = mAlive] {
+        if (alive == nullptr || !*alive)
+            return;
+        close();
+    });
     rebuildRows("");
 }
 
@@ -144,40 +195,32 @@ GuiOptionEditor::~GuiOptionEditor()
         *mAlive = false;
 }
 
-void GuiOptionEditor::refreshLayout()
+void GuiOptionEditor::queueAction(std::function<void()> action)
 {
-    // Window owns this top-level component's position, origin and scale while the menu
-    // opening effect runs; only the menu is laid out here.
-    const float screenWidth {Renderer::getScreenWidth()};
-    const float screenHeight {Renderer::getScreenHeight()};
-    setSize(screenWidth, screenHeight);
+    if (mActionQueued)
+        return;
+    mActionQueued = true;
+    mWindow->defer([this, alive = mAlive, action = std::move(action)] {
+        if (alive == nullptr || !*alive)
+            return;
+        mActionQueued = false;
+        action();
+    });
+}
 
-    // Unavailable options carry their reason in the label, so keep the menu wide enough for
-    // the full reason to stay readable instead of being clipped by the control column.
-    const float wantedWidth {
-        std::min(screenWidth * 0.90f, std::max(mMenu.getSize().x, screenHeight * 1.35f))};
-    if (mMenu.getSize().x < wantedWidth)
-        mMenu.setSize(wantedWidth, mMenu.getSize().y);
-
-    mMenu.setPosition((screenWidth - mMenu.getSize().x) / 2.0f, screenHeight * 0.13f);
+void GuiOptionEditor::close()
+{
+    queueAction([this] {
+        Window* window {mWindow};
+        delete this;
+        if (window->getGuiStackSize() <= 1)
+            ViewController::getInstance()->startViewVideos();
+    });
 }
 
 void GuiOptionEditor::rebuildRows(const std::string& focusKey)
 {
-    std::string desiredFocus {focusKey};
-    if (desiredFocus.empty() && !mRowKeys.empty()) {
-        const int cursor {mMenu.getList()->getCursorId()};
-        if (cursor >= 0 && static_cast<std::size_t>(cursor) < mRowKeys.size())
-            desiredFocus = mRowKeys.at(static_cast<std::size_t>(cursor));
-    }
-
-    mMenu.clearRows();
-    mRowKeys.clear();
-
-    const auto addRow = [this](const ComponentListRow& row, const std::string& key) {
-        mMenu.addRow(row);
-        mRowKeys.push_back(key);
-    };
+    mRows.beginRebuild(focusKey);
 
     for (const LaunchPresets::EditorOption& option : mEditor.options()) {
         if (!option.visible)
@@ -186,31 +229,37 @@ void GuiOptionEditor::rebuildRows(const std::string& focusKey)
         ComponentListRow row;
         std::string label {option.label};
         if (!option.available) {
-            label += " [" + std::string {_("UNAVAILABLE")} + ": " + option.unavailableReason +
-                     "]";
+            label += " [" + std::string {_("UNAVAILABLE")};
+            if (!option.unavailableReason.empty())
+                label += ": " + option.unavailableReason;
+            label += "]";
         }
         auto labelText {std::make_shared<TextComponent>(label, Font::get(FONT_SIZE_MEDIUM),
                                                         mMenuColorPrimary, ALIGN_LEFT)};
-        labelText->setSelectable(true);
-        if (!option.available)
+        if (option.available) {
+            labelText->setSelectable(true);
+        }
+        else {
             labelText->setOpacity(DISABLED_OPACITY);
+        }
         row.addElement(labelText, true);
 
         if (option.type == Configurator::OptionType::Bool) {
             auto toggle {std::make_shared<SwitchComponent>(option.value.boolean)};
+            toggle->setState(option.value.boolean);
             toggle->setChangedColor(mMenuColorBlue);
             const std::string optionId {option.id};
             const std::weak_ptr<SwitchComponent> weakToggle {toggle};
             toggle->setCallback([this, alive = mAlive, optionId, weakToggle] {
-                if (alive == nullptr || !*alive)
+                if (alive == nullptr || !*alive || mActionQueued)
                     return;
                 if (const auto control = weakToggle.lock()) {
                     std::string error;
-                    mEditor.setBool(optionId, control->getState(), error);
-                    mWindow->defer([this, alive, optionId] {
-                        if (alive != nullptr && *alive)
-                            rebuildRows("option:" + optionId);
-                    });
+                    if (!mEditor.setBool(optionId, control->getState(), error)) {
+                        LOG(LogWarning)
+                            << "Could not change option \"" << optionId << "\": " << error;
+                    }
+                    queueAction([this, optionId] { rebuildRows("option:" + optionId); });
                 }
             });
             if (!option.available) {
@@ -220,7 +269,7 @@ void GuiOptionEditor::rebuildRows(const std::string& focusKey)
             row.addElement(toggle, false);
         }
         else {
-            auto list {std::make_shared<OptionListComponent<std::string>>("", false)};
+            auto list {std::make_shared<OptionListComponent<std::string>>(option.label, false)};
             bool selected {false};
             for (const std::string& value : option.values) {
                 const bool isCurrent {option.value.kind == Configurator::ValueKind::String &&
@@ -234,17 +283,15 @@ void GuiOptionEditor::rebuildRows(const std::string& focusKey)
             const std::string optionId {option.id};
             const std::weak_ptr<OptionListComponent<std::string>> weakList {list};
             list->setCallback([this, alive = mAlive, optionId, weakList](const std::string& value) {
-                if (alive == nullptr || !*alive)
+                if (alive == nullptr || !*alive || mActionQueued)
                     return;
-                if (const auto control = weakList.lock()) {
-                    (void)control;
-                    std::string error;
-                    mEditor.setEnum(optionId, value, error);
-                    mWindow->defer([this, alive, optionId] {
-                        if (alive != nullptr && *alive)
-                            rebuildRows("option:" + optionId);
-                    });
+                if (weakList.expired())
+                    return;
+                std::string error;
+                if (!mEditor.setEnum(optionId, value, error)) {
+                    LOG(LogWarning) << "Could not change option \"" << optionId << "\": " << error;
                 }
+                queueAction([this, optionId] { rebuildRows("option:" + optionId); });
             });
             if (!option.available) {
                 list->setEnabled(false);
@@ -252,49 +299,10 @@ void GuiOptionEditor::rebuildRows(const std::string& focusKey)
             }
             row.addElement(list, false);
         }
-        addRow(row, "option:" + option.id);
+        mRows.addRow(row, "option:" + option.id);
     }
 
-    {
-        ComponentListRow row;
-        auto label {std::make_shared<TextComponent>(_("LAUNCH"), Font::get(FONT_SIZE_MEDIUM),
-                                                    mMenuColorPrimary)};
-        label->setSelectable(true);
-        row.addElement(label, true);
-        row.makeAcceptInputHandler([this] { launch(); });
-        addRow(row, "action:launch");
-    }
-    {
-        ComponentListRow row;
-        auto label {std::make_shared<TextComponent>(_("SAVE AS PRESET"),
-                                                    Font::get(FONT_SIZE_MEDIUM),
-                                                    mMenuColorPrimary)};
-        label->setSelectable(true);
-        row.addElement(label, true);
-        row.makeAcceptInputHandler([this] { saveAsPreset(); });
-        addRow(row, "action:save");
-    }
-    {
-        ComponentListRow row;
-        auto label {std::make_shared<TextComponent>(_("BACK"), Font::get(FONT_SIZE_MEDIUM),
-                                                    mMenuColorPrimary)};
-        label->setSelectable(true);
-        row.addElement(label, true);
-        row.makeAcceptInputHandler([this] { delete this; });
-        addRow(row, "action:back");
-    }
-
-    int targetIndex {0};
-    for (std::size_t index {0}; index < mRowKeys.size(); ++index) {
-        if (mRowKeys[index] == desiredFocus) {
-            targetIndex = static_cast<int>(index);
-            break;
-        }
-    }
-    mMenu.getList()->refreshCursor();
-    if (targetIndex > 0)
-        mMenu.getList()->moveCursor(targetIndex);
-    refreshLayout();
+    mRows.finishRebuild(*this);
 }
 
 void GuiOptionEditor::saveAsPreset()
@@ -314,30 +322,51 @@ void GuiOptionEditor::saveAsPreset()
         std::string uuid;
         std::string error;
         if (!mEditor.saveAsPreset(*mStore, name, uuid, error)) {
-            showMessage(error.empty() ? std::string {_("THE PRESET COULD NOT BE SAVED")} : error);
+            LOG(LogWarning) << "Could not save the preset: " << error;
+            showMessage(_("THE PRESET COULD NOT BE SAVED"));
             return;
         }
+        if (mOnPresetSaved)
+            mOnPresetSaved();
         mWindow->pushGui(new GuiMsgBox(_("PRESET SAVED")));
     };
     if (Settings::getInstance()->getBool("VirtualKeyboard"))
-        mWindow->pushGui(new GuiTextEditKeyboardPopup(
-            0.0f, _("PRESET NAME"), "", saveWithName, false));
+        mWindow->pushGui(new GuiTextEditKeyboardPopup(0.0f, _("PRESET NAME"), "", saveWithName,
+                                                      false, _("SAVE"), _("SAVE CHANGES?")));
     else
-        mWindow->pushGui(new GuiTextEditPopup(
-            _("PRESET NAME"), "", saveWithName, false, _("SAVE"), _("SAVE CHANGES?")));
+        mWindow->pushGui(new GuiTextEditPopup(_("PRESET NAME"), "", saveWithName, false, _("SAVE"),
+                                              _("SAVE CHANGES?")));
 }
 
 void GuiOptionEditor::launch()
 {
     const std::string optionSetJson {mEditor.optionSetJson()};
     const auto callback {mOnLaunch};
-    Window* window {mWindow};
-    // Close the editor and any picker/actions screen below it before the launch hand-off.
-    // Nothing from this stack may be alive across the DEINIT_ON_LAUNCH window deinit/init.
-    while (window->getGuiStackSize() > 1)
-        delete window->peekGui();
-    if (callback)
-        callback(optionSetJson);
+    queueAction([this, optionSetJson, callback] {
+        Window* window {mWindow};
+        // Close the editor and any picker/actions screen below it before the launch hand-off.
+        // Nothing from this stack may be alive across the DEINIT_ON_LAUNCH window deinit/init.
+        while (window->getGuiStackSize() > 1)
+            delete window->peekGui();
+        if (callback)
+            callback(optionSetJson);
+    });
+}
+
+bool GuiOptionEditor::input(InputConfig* config, Input input)
+{
+    if (input.value != 0 && config->isMappedTo("b", input)) {
+        close();
+        return true;
+    }
+    return GuiComponent::input(config, input);
+}
+
+std::vector<HelpPrompt> GuiOptionEditor::getHelpPrompts()
+{
+    std::vector<HelpPrompt> prompts {mMenu.getHelpPrompts()};
+    prompts.push_back(HelpPrompt("b", _("back")));
+    return prompts;
 }
 
 std::string GuiOptionEditor::sceneState() const
@@ -368,24 +397,21 @@ namespace OptionEditor
     bool open(FileData* game,
               const std::string& presetIdentifier,
               std::string& error,
-              std::function<void(const std::string&)> onLaunch)
+              std::function<void(const std::string&)> onLaunch,
+              std::function<void()> onPresetSaved)
     {
         error.clear();
-        if (!editingAllowed()) {
-            error = "the option editor is not available in kid or kiosk mode";
-            showMessage(std::string {_("OPTION EDITOR")} + "\n\n" +
-                        _("NOT AVAILABLE IN KID OR KIOSK MODE"));
-            return false;
-        }
+        if (!editingAllowed())
+            return refuseUnavailableEditor(error);
         if (game == nullptr || game->getType() != GAME) {
             error = "no game is selected for the option editor";
-            showMessage(error);
+            showMessage(_("OPTION EDITOR"), _("NO GAME IS SELECTED"));
             return false;
         }
         SystemData* gameSystem {game->getSourceFileData()->getSystem()};
         if (gameSystem == nullptr || gameSystem->getSystemEnvData() == nullptr) {
             error = "the game system is not available for the option editor";
-            showMessage(error);
+            showMessage(_("OPTION EDITOR"), _("THE GAME SYSTEM IS NOT AVAILABLE"));
             return false;
         }
         const std::string system {gameSystem->getName()};
@@ -393,8 +419,7 @@ namespace OptionEditor
         LaunchPresets::DevicePresetReader devices;
         std::string deviceError;
         const bool devicesLoaded {
-            devices.loadFile(LaunchPresets::DevicePresetReader::defaultPresetsPath(),
-                             deviceError)};
+            devices.loadFile(LaunchPresets::DevicePresetReader::defaultPresetsPath(), deviceError)};
         std::string sourceUuid;
         std::string sourceName;
         std::string launcherLabel;
@@ -419,7 +444,8 @@ namespace OptionEditor
             std::string storeError;
             if (!store->getUserPreset(presetIdentifier, userPreset, found, storeError)) {
                 error = "cannot read the user preset: " + storeError;
-                showMessage(error);
+                LOG(LogWarning) << "Could not read the user preset: " << storeError;
+                showMessage(_("OPTION EDITOR"), _("THE USER PRESET COULD NOT BE READ"));
                 return false;
             }
             if (found) {
@@ -433,36 +459,37 @@ namespace OptionEditor
             error = devicesLoaded ? "no launch preset \"" + presetIdentifier + "\" for system \"" +
                                         system + "\"" :
                                     "cannot load launch presets: " + deviceError;
-            showMessage(error);
+            LOG(LogWarning) << "Could not open the launch preset: " << error;
+            showMessage(_("OPTION EDITOR"), devicesLoaded ? _("THE LAUNCH PRESET WAS NOT FOUND") :
+                                                            _("THE LAUNCH PRESETS COULD NOT BE "
+                                                              "LOADED"));
             return false;
         }
 
         return createAndPushEditor(game, sourceUuid, sourceName, launcherLabel, optionSetJson,
-                                   error, std::move(onLaunch));
+                                   error, std::move(onLaunch), std::move(onPresetSaved));
     }
 
     bool openAdHoc(FileData* game,
                    const std::string& sourcePresetUuid,
                    const std::string& launcherLabel,
                    const std::string& optionSetJson,
-                   std::string& error)
+                   std::string& error,
+                   std::function<void(const std::string&)> onLaunch,
+                   std::function<void()> onPresetSaved)
     {
         error.clear();
-        if (!editingAllowed()) {
-            error = "the option editor is not available in kid or kiosk mode";
-            showMessage(std::string {_("OPTION EDITOR")} + "\n\n" +
-                        _("NOT AVAILABLE IN KID OR KIOSK MODE"));
-            return false;
-        }
+        if (!editingAllowed())
+            return refuseUnavailableEditor(error);
         if (game == nullptr || game->getType() != GAME) {
             error = "no game is selected for the option editor";
-            showMessage(error);
+            showMessage(_("OPTION EDITOR"), _("NO GAME IS SELECTED"));
             return false;
         }
         SystemData* gameSystem {game->getSourceFileData()->getSystem()};
         if (gameSystem == nullptr || gameSystem->getSystemEnvData() == nullptr) {
             error = "the game system is not available for the option editor";
-            showMessage(error);
+            showMessage(_("OPTION EDITOR"), _("THE GAME SYSTEM IS NOT AVAILABLE"));
             return false;
         }
         const std::string system {gameSystem->getName()};
@@ -480,7 +507,7 @@ namespace OptionEditor
             }
         }
         if (sourceName.empty()) {
-            if (ProfilePresets::Store* store {ProfileMode::presetStore()}) {
+            if (ProfilePresets::Store * store {ProfileMode::presetStore()}) {
                 ProfilePresets::UserPreset preset;
                 bool found {false};
                 std::string storeError;
@@ -490,7 +517,7 @@ namespace OptionEditor
         }
         if (sourceName.empty())
             sourceName = sourcePresetUuid;
-        return createAndPushEditor(game, sourcePresetUuid, sourceName, launcherLabel,
-                                   optionSetJson, error, nullptr);
+        return createAndPushEditor(game, sourcePresetUuid, sourceName, launcherLabel, optionSetJson,
+                                   error, std::move(onLaunch), std::move(onPresetSaved));
     }
 } // namespace OptionEditor

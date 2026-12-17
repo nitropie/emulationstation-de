@@ -14,16 +14,17 @@
 
 #include "GuiComponent.h"
 #include "components/MenuComponent.h"
+#include "guis/LaunchMenuLayout.h"
 #include "profiles/ConfiguratorClient.h"
 #include "profiles/DeviceLaunchPresets.h"
 #include "profiles/LaunchPresetPicker.h"
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
 class FileData;
-class Window;
 
 namespace ProfilePresets
 {
@@ -53,15 +54,31 @@ private:
     bool loadStructure();
     bool reloadModel();
     void finishLoading();
-    void refreshLayout();
     void rebuildRows(const std::string& focusKey = "");
+    void addTextRow(const std::string& label,
+                    bool enabled,
+                    const std::string& key,
+                    const std::function<void()>& action);
     void showActions(const std::string& presetUuid);
     void showPresets(const std::string& focusPresetUuid = "");
     void executeAction(LaunchPresets::PickerActionKind kind, const std::string& presetUuid);
-    void showMessage(const std::string& message);
+    void launchPreset(const LaunchPresets::PickerPreset& preset);
+    void configurePreset(const LaunchPresets::PickerPreset& preset);
+    bool mutatePreset(LaunchPresets::PickerActionKind kind,
+                      const LaunchPresets::PickerPreset& preset,
+                      std::string& error);
+    void confirmDeletePreset(const LaunchPresets::PickerPreset& preset);
+    void deletePreset(const LaunchPresets::PickerPreset& preset);
+    void refreshGamelist();
+    void refreshAfterPresetSaved();
+    void close();
+    void queueAction(std::function<void()> action);
+    bool canManagePresets() const;
+    void showMessage(const std::string& title, const std::string& detail = std::string {});
+    void deferMessage(const std::string& title, const std::string& detail = std::string {});
 
-    Window* mWindow;
     MenuComponent mMenu;
+    LaunchMenuLayout::RowCursor mRows;
     FileData* mGame;
     LaunchPresets::DevicePresetReader mDevices;
     Configurator::Client mClient;
@@ -77,7 +94,7 @@ private:
     int mLoadDelayFrames {0};
     std::string mModelError;
     std::shared_ptr<bool> mAlive;
-    std::vector<std::string> mRowKeys;
+    bool mActionQueued {false};
 };
 
 #endif // ES_APP_GUIS_GUI_LAUNCH_PRESETS_H

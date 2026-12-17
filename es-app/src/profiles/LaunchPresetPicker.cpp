@@ -7,6 +7,7 @@
 #include "profiles/LaunchPresetPicker.h"
 
 #include "profiles/ProfilePresetStore.h"
+#include "utils/LocalizationUtil.h"
 
 #include <algorithm>
 #include <map>
@@ -195,7 +196,7 @@ namespace
                 uuid = baseUuid + "#" + std::to_string(suffix++);
             PickerPreset entry;
             entry.uuid = uuid;
-            entry.name = command.label.empty() ? "DEFAULT" : command.label;
+            entry.name = command.label.empty() ? _("DEFAULT") : command.label;
             entry.launcherLabel = command.label;
             entry.kind = PickerPresetKind::Naked;
             entry.classification = Configurator::Classification::Compatible;
@@ -420,7 +421,7 @@ namespace LaunchPresets
             result.push_back(PickerAction {kind, enabled, std::move(reason)});
         };
         const bool compatible {preset.classification != Configurator::Classification::Incompatible};
-        const std::string incompatibleReason {compatible ? "" : "INCOMPATIBLE"};
+        const std::string incompatibleReason {compatible ? std::string {} : _("INCOMPATIBLE")};
 
         add(PickerActionKind::Launch, compatible, incompatibleReason);
         if (!launchOnly) {
@@ -442,7 +443,7 @@ namespace LaunchPresets
             if (preset.kind == PickerPresetKind::User)
                 add(PickerActionKind::Delete, true, "");
             else if (preset.kind == PickerPresetKind::Device)
-                add(PickerActionKind::Delete, false, "DEVICE PRESET");
+                add(PickerActionKind::Delete, false, _("DEVICE PRESET"));
         }
         add(PickerActionKind::Back, true, "");
         return result;

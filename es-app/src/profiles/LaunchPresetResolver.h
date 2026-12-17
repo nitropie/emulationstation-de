@@ -12,10 +12,12 @@
 #ifndef ES_APP_PROFILES_LAUNCH_PRESET_RESOLVER_H
 #define ES_APP_PROFILES_LAUNCH_PRESET_RESOLVER_H
 
+#include "SystemCommand.h"
 #include "profiles/ConfiguratorClient.h"
 #include "profiles/DeviceLaunchPresets.h"
 
 #include <string>
+#include <vector>
 
 namespace ProfilePresets
 {
@@ -58,11 +60,15 @@ namespace LaunchPresets
                       Configurator::Classification& classification,
                       std::string& error) const;
 
+        // Resolves the effective preset for the game. When `commands` is provided, each
+        // candidate is validated with the launcher prefix resolved from its launcherLabel on a
+        // multi-launcher system (falling back to `launcherPrefix` when no entry matches).
         bool resolve(const std::string& launcherPrefix,
                      const std::string& system,
                      const std::string& gameKey,
                      ResolvedPreset& resolved,
-                     std::string& error) const;
+                     std::string& error,
+                     const std::vector<LaunchCommand>* commands = nullptr) const;
 
     private:
         const Configurator::Client& mClient;

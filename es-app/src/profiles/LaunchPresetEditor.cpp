@@ -7,6 +7,7 @@
 #include "profiles/LaunchPresetEditor.h"
 
 #include "profiles/ProfileJson.h"
+#include "utils/StringUtil.h"
 
 #include "rapidjson/document.h"
 #include "rapidjson/stringbuffer.h"
@@ -14,13 +15,14 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <functional>
+#include <map>
 #include <random>
 #include <utility>
 
 namespace
 {
-    template <typename Writer>
-    void writeValue(Writer& writer, const Configurator::Value& value)
+    template <typename Writer> void writeValue(Writer& writer, const Configurator::Value& value)
     {
         switch (value.kind) {
             case Configurator::ValueKind::Bool:
@@ -57,8 +59,7 @@ namespace LaunchPresets
 
             const rapidjson::Value& componentMember {document.FindMember("components")->value};
             components.clear();
-            for (rapidjson::Value::ConstMemberIterator component {
-                     componentMember.MemberBegin()};
+            for (rapidjson::Value::ConstMemberIterator component {componentMember.MemberBegin()};
                  component != componentMember.MemberEnd(); ++component) {
                 EditorComponent data;
                 const rapidjson::Value& componentValue {component->value};
@@ -85,9 +86,10 @@ namespace LaunchPresets
     std::string generatePresetUuidV4()
     {
         std::random_device device;
+        std::mt19937 generator {device()};
         unsigned char bytes[16] {};
         for (unsigned char& byte : bytes)
-            byte = static_cast<unsigned char>(device() & 0xffU);
+            byte = static_cast<unsigned char>(generator() & 0xffU);
         bytes[6] = static_cast<unsigned char>((bytes[6] & 0x0fU) | 0x40U);
         bytes[8] = static_cast<unsigned char>((bytes[8] & 0x3fU) | 0x80U);
         char text[37] {};
@@ -174,22 +176,43 @@ namespace LaunchPresets
 
     const EditorOption* PresetEditor::findOption(const std::string& id) const
     {
-        const auto found {std::find_if(mOptions.cbegin(), mOptions.cend(),
-                                       [&id](const EditorOption& option) { return option.id == id; })};
+        const auto found {
+            std::find_if(mOptions.cbegin(), mOptions.cend(),
+                         [&id](const EditorOption& option) { return option.id == id; })};
         return found == mOptions.cend() ? nullptr : &*found;
     }
 
     void PresetEditor::refreshVisibility()
     {
-        for (EditorOption& option : mOptions) {
-            if (!option.visibleWhen.has_value()) {
-                option.visible = true;
-                continue;
+        enum class VisitState {
+            Unvisited,
+            Visiting,
+            Done
+        };
+        std::map<std::string, VisitState> states;
+        std::map<std::string, bool> visibility;
+        std::function<bool(const EditorOption&)> evaluate;
+        evaluate = [this, &states, &visibility, &evaluate](const EditorOption& option) -> bool {
+            const auto visited {states.find(option.id)};
+            if (visited != states.end()) {
+                if (visited->second == VisitState::Done)
+                    return visibility[option.id];
+                // A visibleWhen cycle cannot be satisfied.
+                return false;
             }
-            const EditorOption* controlling {findOption(option.visibleWhen->option)};
-            option.visible = controlling != nullptr &&
-                             controlling->value == option.visibleWhen->value;
-        }
+            states[option.id] = VisitState::Visiting;
+            bool visible {true};
+            if (option.visibleWhen.has_value()) {
+                const EditorOption* controlling {findOption(option.visibleWhen->option)};
+                visible = controlling != nullptr && evaluate(*controlling) &&
+                          controlling->value == option.visibleWhen->value;
+            }
+            states[option.id] = VisitState::Done;
+            visibility[option.id] = visible;
+            return visible;
+        };
+        for (EditorOption& option : mOptions)
+            option.visible = evaluate(option);
     }
 
     bool PresetEditor::setValue(const std::string& optionId,
@@ -202,8 +225,7 @@ namespace LaunchPresets
                 continue;
             if (!option.available) {
                 error = "option \"" + optionId + "\" is unavailable" +
-                        (option.unavailableReason.empty() ? "" :
-                                                            ": " + option.unavailableReason);
+                        (option.unavailableReason.empty() ? "" : ": " + option.unavailableReason);
                 return false;
             }
             if (!option.visible) {
@@ -291,13 +313,12 @@ namespace LaunchPresets
                                     std::string& error) const
     {
         error.clear();
-        if (name.empty()) {
+        if (Utils::String::trim(name).empty()) {
             error = "a preset name is required";
             return false;
         }
         const std::string uuid {generatePresetUuidV4()};
-        ProfilePresets::UserPreset preset {
-            uuid, name, mSystem, mLauncherLabel, optionSetJson()};
+        ProfilePresets::UserPreset preset {uuid, name, mSystem, mLauncherLabel, optionSetJson()};
         if (!store.createUserPreset(preset, error))
             return false;
         newUuid = uuid;

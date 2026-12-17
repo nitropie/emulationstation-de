@@ -9,6 +9,7 @@
 #include "FileData.h"
 #include "Log.h"
 #include "Settings.h"
+#include "SystemCommand.h"
 #include "SystemData.h"
 #include "UIModeController.h"
 #include "Window.h"
@@ -71,24 +72,17 @@ namespace
         }
         const std::string system {gameSystem->getName()};
         SystemEnvironmentData* envData {gameSystem->getSystemEnvData()};
-        const LaunchCommand* integrated {nullptr};
-        for (const LaunchCommand& command : envData->mLaunchCommands) {
-            if (command.integrated &&
-                (command.system.empty() || command.system == system)) {
-                if (integrated == nullptr)
-                    integrated = &command;
-                if (launcherLabel.empty() || command.label == launcherLabel) {
-                    integrated = &command;
-                    break;
-                }
-            }
-        }
+        const LaunchCommand* integrated {
+            SystemCommands::findIntegratedCommand(envData->mLaunchCommands, system, launcherLabel)};
         if (integrated == nullptr) {
             error = "system \"" + system + "\" has no integrated launcher";
             showMessage(error);
             return false;
         }
 
+        // Each editor open refreshes the descriptor cache so runtime launcher availability is
+        // not stale for the lifetime of the process.
+        Configurator::Client::clearDescriptorCache();
         Configurator::Client client;
         Configurator::OptionDescriptor descriptor;
         Configurator::Error clientError;
@@ -475,8 +469,11 @@ namespace OptionEditor
         std::string sourceName;
         LaunchPresets::DevicePresetReader devices;
         std::string deviceError;
-        if (devices.loadFile(LaunchPresets::DevicePresetReader::defaultPresetsPath(),
-                             deviceError)) {
+        if (!devices.loadFile(LaunchPresets::DevicePresetReader::defaultPresetsPath(),
+                              deviceError)) {
+            LOG(LogWarning) << "Cannot load device launch presets: " << deviceError;
+        }
+        else {
             if (const LaunchPresets::DevicePreset* devicePreset {
                     devices.findPreset(system, sourcePresetUuid)}) {
                 sourceName = devicePreset->name;

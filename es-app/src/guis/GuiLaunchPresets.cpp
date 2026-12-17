@@ -10,6 +10,7 @@
 #include "guis/GuiLaunchPresets.h"
 
 #include "FileData.h"
+#include "Log.h"
 #include "SystemData.h"
 #include "UIModeController.h"
 #include "Window.h"
@@ -55,6 +56,8 @@ namespace
                 return "USER";
             case LaunchPresets::PickerPresetKind::Naked:
                 return "COMMAND";
+            case LaunchPresets::PickerPresetKind::AdHoc:
+                return std::string {_("AD-HOC")};
         }
         return "UNKNOWN";
     }
@@ -137,11 +140,16 @@ GuiLaunchPresets::GuiLaunchPresets(FileData* game)
     mLaunchOnly = LaunchPresets::pickerLaunchOnly(
         UIModeController::getInstance()->isUIModeKid(), ProfileRbac::current());
 
+    Configurator::Client::clearDescriptorCache();
     std::string deviceError;
-    (void)mDevices.loadFile(LaunchPresets::DevicePresetReader::defaultPresetsPath(), deviceError);
+    if (!mDevices.loadFile(LaunchPresets::DevicePresetReader::defaultPresetsPath(), deviceError)) {
+        LOG(LogWarning) << "Cannot load device launch presets: " << deviceError;
+    }
     std::string defaultsError;
-    (void)mDevices.loadLaunchDefaultsFile(
-        LaunchPresets::DevicePresetReader::defaultLaunchDefaultsPath(), defaultsError);
+    if (!mDevices.loadLaunchDefaultsFile(
+            LaunchPresets::DevicePresetReader::defaultLaunchDefaultsPath(), defaultsError)) {
+        LOG(LogWarning) << "Cannot load launch defaults: " << defaultsError;
+    }
 
     if (!loadStructure()) {
         mLoading = false;
@@ -402,7 +410,7 @@ void GuiLaunchPresets::executeAction(const LaunchPresets::PickerActionKind kind,
             selected.integrated && selected.kind != LaunchPresets::PickerPresetKind::Naked};
         FileData::LaunchSelection selection;
         if (useSelection) {
-            selection.adHoc = false;
+            selection.adHoc = selected.adHocDefault;
             selection.editedAdHoc = false;
             selection.launcherLabel = selected.launcherLabel;
             selection.presetUuid = selected.uuid;
@@ -421,7 +429,13 @@ void GuiLaunchPresets::executeAction(const LaunchPresets::PickerActionKind kind,
     }
     if (kind == LaunchPresets::PickerActionKind::Configure) {
         std::string error;
-        (void)OptionEditor::open(mGame, selected.uuid, error);
+        const bool opened {selected.adHocDefault ?
+                               OptionEditor::openAdHoc(mGame, selected.uuid, selected.launcherLabel,
+                                                       selected.optionSetJson, error) :
+                               OptionEditor::open(mGame, selected.uuid, error)};
+        if (!opened && !error.empty()) {
+            LOG(LogWarning) << "Could not open the option editor: " << error;
+        }
         return;
     }
 
@@ -436,14 +450,14 @@ void GuiLaunchPresets::executeAction(const LaunchPresets::PickerActionKind kind,
     std::string error;
     switch (kind) {
         case LaunchPresets::PickerActionKind::SetGameDefault:
-            if (!mPicker.setGameDefault(*mStore, mGameKey, selected, error)) {
+            if (!mPicker.setGameDefault(*mStore, selected, error)) {
                 showMessage(error);
                 return;
             }
             refreshGamelist();
             break;
         case LaunchPresets::PickerActionKind::UnsetGameDefault:
-            if (!mPicker.unsetGameDefault(*mStore, mGameKey, error)) {
+            if (!mPicker.unsetGameDefault(*mStore, error)) {
                 showMessage(error);
                 return;
             }

@@ -6,6 +6,7 @@
 
 #include "profiles/IntegratedLaunch.h"
 
+#include "Log.h"
 #include "profiles/ConfiguratorClient.h"
 #include "profiles/DeviceLaunchPresets.h"
 #include "profiles/LaunchPresetResolver.h"
@@ -36,10 +37,7 @@ namespace
 
 namespace LaunchPresets
 {
-    PerLaunchOptionSetFile::~PerLaunchOptionSetFile()
-    {
-        remove();
-    }
+    PerLaunchOptionSetFile::~PerLaunchOptionSetFile() { remove(); }
 
     void PerLaunchOptionSetFile::remove()
     {
@@ -151,9 +149,14 @@ namespace LaunchPresets
             return false;
         DevicePresetReader devices;
         std::string deviceError;
-        (void)devices.loadFile(DevicePresetReader::defaultPresetsPath(), deviceError);
-        (void)devices.loadLaunchDefaultsFile(DevicePresetReader::defaultLaunchDefaultsPath(),
-                                             deviceError);
+        if (!devices.loadFile(DevicePresetReader::defaultPresetsPath(), deviceError)) {
+            LOG(LogWarning) << "Cannot load device launch presets: " << deviceError;
+        }
+        std::string defaultsError;
+        if (!devices.loadLaunchDefaultsFile(DevicePresetReader::defaultLaunchDefaultsPath(),
+                                            defaultsError)) {
+            LOG(LogWarning) << "Cannot load launch defaults: " << defaultsError;
+        }
         Configurator::Client client;
         Resolver resolver {client, devices, store};
         ResolvedPreset resolved;

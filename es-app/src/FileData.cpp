@@ -17,6 +17,7 @@
 #include "Log.h"
 #include "MameNames.h"
 #include "Scripting.h"
+#include "SystemCommand.h"
 #include "SystemData.h"
 #include "SystemStatus.h"
 #include "UIModeController.h"
@@ -257,13 +258,8 @@ bool FileData::hasActiveAdHocConfiguration()
     if (gameSystem == nullptr || envData == nullptr)
         return false;
     const std::string systemName {gameSystem->getName()};
-    const LaunchCommand* integrated {nullptr};
-    for (const LaunchCommand& command : envData->mLaunchCommands) {
-        if (command.integrated && (command.system.empty() || command.system == systemName)) {
-            integrated = &command;
-            break;
-        }
-    }
+    const LaunchCommand* integrated {
+        SystemCommands::findIntegratedCommand(envData->mLaunchCommands, systemName)};
     if (integrated == nullptr)
         return false;
     ProfilePresets::Store* store {ProfileMode::presetStore()};
@@ -1157,25 +1153,10 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
         return relative;
     };
 
-    const auto findIntegratedCommand =
-        [&](const std::string& preferredLabel) -> const LaunchCommand* {
-        const LaunchCommand* fallback {nullptr};
-        for (const LaunchCommand& entry : envData->mLaunchCommands) {
-            if (!entry.integrated || (!entry.system.empty() && entry.system != systemName))
-                continue;
-            if (fallback == nullptr)
-                fallback = &entry;
-            if (!preferredLabel.empty() && entry.label == preferredLabel)
-                return &entry;
-        }
-        return preferredLabel.empty() ? fallback : nullptr;
-    };
-
     const LaunchCommand* integratedCommand {nullptr};
     if (selection != nullptr) {
-        integratedCommand = findIntegratedCommand(selection->launcherLabel);
-        if (integratedCommand == nullptr)
-            integratedCommand = findIntegratedCommand("");
+        integratedCommand = SystemCommands::findIntegratedCommand(
+            envData->mLaunchCommands, systemName, selection->launcherLabel);
         if (integratedCommand != nullptr) {
             integratedLaunch = true;
             integratedPrefix = integratedCommand->command;
@@ -1193,15 +1174,21 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
         }
     }
     else {
-        integratedCommand = findIntegratedCommand("");
+        integratedCommand = SystemCommands::findIntegratedCommand(envData->mLaunchCommands,
+                                                                  systemName);
         if (integratedCommand != nullptr) {
             LaunchPresets::DevicePresetReader devices;
             std::string deviceError;
-            (void)devices.loadFile(LaunchPresets::DevicePresetReader::defaultPresetsPath(),
-                                   deviceError);
+            if (!devices.loadFile(LaunchPresets::DevicePresetReader::defaultPresetsPath(),
+                                  deviceError)) {
+                LOG(LogWarning) << "Cannot load device launch presets: " << deviceError;
+            }
             std::string defaultsError;
-            (void)devices.loadLaunchDefaultsFile(
-                LaunchPresets::DevicePresetReader::defaultLaunchDefaultsPath(), defaultsError);
+            if (!devices.loadLaunchDefaultsFile(
+                    LaunchPresets::DevicePresetReader::defaultLaunchDefaultsPath(),
+                    defaultsError)) {
+                LOG(LogWarning) << "Cannot load launch defaults: " << defaultsError;
+            }
             ProfilePresets::Store* store {ProfileMode::presetStore()};
             Configurator::Client client;
             LaunchPresets::Resolver resolver {client, devices, store};
@@ -1209,13 +1196,15 @@ void FileData::launchGameInternal(const std::string& selectedLabel,
             LaunchPresets::ResolvedPreset resolved;
             std::string resolveError;
             if (!resolver.resolve(integratedCommand->command, systemName, gameKey, resolved,
-                                  resolveError)) {
+                                  resolveError,
+                                  envData != nullptr ? &envData->mLaunchCommands : nullptr)) {
                 LOG(LogError) << "FileData::launchGame(): " << resolveError;
                 window->pushGui(new GuiMsgBox(std::string {_("CONFIGURATION ERROR")} + "\n\n" +
                                               resolveError));
                 return;
             }
-            const LaunchCommand* chosen {findIntegratedCommand(resolved.launcherLabel)};
+            const LaunchCommand* chosen {SystemCommands::findIntegratedCommand(
+                envData->mLaunchCommands, systemName, resolved.launcherLabel)};
             if (chosen == nullptr)
                 chosen = integratedCommand;
             integratedLaunch = true;

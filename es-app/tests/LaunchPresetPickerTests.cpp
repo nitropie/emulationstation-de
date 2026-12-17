@@ -406,7 +406,7 @@ TEST_CASE(pickerMutationsPersistAndNakedSystemsStayCompatible)
     if (userOk == nullptr || userBad == nullptr || device == nullptr)
         return;
 
-    EXPECT(picker.setGameDefault(store, "Precedence Game.nes", *userOk, error));
+    EXPECT(picker.setGameDefault(store, *userOk, error));
     ProfilePresets::UserGameDefault gameDefault;
     bool found {false};
     EXPECT(store.getUserGameDefault("nes", "Precedence Game.nes", gameDefault, found, error));
@@ -416,12 +416,12 @@ TEST_CASE(pickerMutationsPersistAndNakedSystemsStayCompatible)
     std::string systemDefault;
     EXPECT(store.getUserSystemDefault("nes", systemDefault, found, error));
     EXPECT(found && systemDefault == "user-ok");
-    EXPECT(!picker.setGameDefault(store, "Precedence Game.nes", *userBad, error));
+    EXPECT(!picker.setGameDefault(store, *userBad, error));
     EXPECT(!error.empty());
     EXPECT(!picker.setSystemDefault(store, *userBad, error));
     EXPECT(!picker.deleteUserPreset(store, *device, error));
     EXPECT(error.find("device") != std::string::npos);
-    EXPECT(picker.unsetGameDefault(store, "Precedence Game.nes", error));
+    EXPECT(picker.unsetGameDefault(store, error));
     EXPECT(store.getUserGameDefault("nes", "Precedence Game.nes", gameDefault, found, error));
     EXPECT(!found);
     EXPECT(picker.unsetSystemDefault(store, error));
@@ -429,7 +429,7 @@ TEST_CASE(pickerMutationsPersistAndNakedSystemsStayCompatible)
     EXPECT(!found);
 
     // A device preset can be set as a user game/system default and unset again.
-    EXPECT(picker.setGameDefault(store, "Precedence Game.nes", *device, error));
+    EXPECT(picker.setGameDefault(store, *device, error));
     EXPECT(error.empty());
     EXPECT(store.getUserGameDefault("nes", "Precedence Game.nes", gameDefault, found, error));
     EXPECT(found && gameDefault.presetUuid == "dev-default");
@@ -437,7 +437,7 @@ TEST_CASE(pickerMutationsPersistAndNakedSystemsStayCompatible)
     EXPECT(error.empty());
     EXPECT(store.getUserSystemDefault("nes", systemDefault, found, error));
     EXPECT(found && systemDefault == "dev-default");
-    EXPECT(picker.unsetGameDefault(store, "Precedence Game.nes", error));
+    EXPECT(picker.unsetGameDefault(store, error));
     EXPECT(picker.unsetSystemDefault(store, error));
     EXPECT(picker.deleteUserPreset(store, *userBad, error));
     ProfilePresets::UserPreset gone;

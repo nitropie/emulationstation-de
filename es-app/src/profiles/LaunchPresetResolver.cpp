@@ -8,6 +8,10 @@
 
 #include "profiles/ProfilePresetStore.h"
 
+#include <map>
+#include <utility>
+#include <vector>
+
 namespace
 {
     struct Candidate {
@@ -18,6 +22,176 @@ namespace
         std::string launcherLabel;
         std::string optionSetJson;
     };
+
+    struct PresetLookup {
+        bool found {false};
+        std::string name;
+        std::string launcherLabel;
+        std::string optionSetJson;
+    };
+
+    // Resolves a preset UUID against the profile's user presets first and then the device
+    // presets for this system. A user preset of another system is rejected, and a UUID found in
+    // neither store is a dangling default that the calling level skips.
+    bool lookupUuid(const ProfilePresets::Store* store,
+                    const LaunchPresets::DevicePresetReader& devices,
+                    const std::string& system,
+                    const std::string& uuid,
+                    PresetLookup& lookup,
+                    std::string& error)
+    {
+        lookup = PresetLookup {};
+        if (store != nullptr) {
+            ProfilePresets::UserPreset preset;
+            bool found {false};
+            if (!store->getUserPreset(uuid, preset, found, error)) {
+                error = "cannot read the user preset: " + error;
+                return false;
+            }
+            if (found && preset.system == system) {
+                lookup.found = true;
+                lookup.name = preset.name;
+                lookup.launcherLabel = preset.launcherLabel;
+                lookup.optionSetJson = preset.optionSetJson;
+                return true;
+            }
+        }
+        if (const LaunchPresets::DevicePreset* devicePreset {devices.findPreset(system, uuid)}) {
+            lookup.found = true;
+            lookup.name = devicePreset->name;
+            lookup.launcherLabel = devicePreset->label;
+            lookup.optionSetJson = devicePreset->optionSetJson;
+        }
+        return true;
+    }
+
+    bool appendUserGameDefaultCandidates(const ProfilePresets::Store* store,
+                                         const LaunchPresets::DevicePresetReader& devices,
+                                         const std::string& system,
+                                         const std::string& gameKey,
+                                         std::vector<Candidate>& candidates,
+                                         std::string& error)
+    {
+        if (store == nullptr)
+            return true;
+        ProfilePresets::UserGameDefault gameDefault;
+        bool foundGameDefault {false};
+        if (!store->getUserGameDefault(system, gameKey, gameDefault, foundGameDefault, error)) {
+            error = "cannot read the user game default: " + error;
+            return false;
+        }
+        if (!foundGameDefault)
+            return true;
+        if (gameDefault.kind == ProfilePresets::UserGameDefaultKind::AdHoc) {
+            ProfilePresets::AdHocConfiguration adHoc;
+            bool foundAdHoc {false};
+            if (!store->getAdHocConfiguration(system, gameKey, adHoc, foundAdHoc, error)) {
+                error = "cannot read the ad-hoc configuration: " + error;
+                return false;
+            }
+            if (!foundAdHoc)
+                return true;
+            PresetLookup source;
+            if (!lookupUuid(store, devices, system, adHoc.sourcePresetUuid, source, error))
+                return false;
+            Candidate candidate;
+            candidate.source = LaunchPresets::PresetSource::UserGameDefault;
+            candidate.isAdHoc = true;
+            candidate.uuid = adHoc.sourcePresetUuid;
+            candidate.name = source.found ? source.name : adHoc.sourcePresetUuid;
+            candidate.launcherLabel = source.found ? source.launcherLabel : "";
+            candidate.optionSetJson = adHoc.optionSetJson;
+            candidates.push_back(std::move(candidate));
+            return true;
+        }
+        PresetLookup lookup;
+        if (!lookupUuid(store, devices, system, gameDefault.presetUuid, lookup, error))
+            return false;
+        if (lookup.found) {
+            Candidate candidate;
+            candidate.source = LaunchPresets::PresetSource::UserGameDefault;
+            candidate.uuid = gameDefault.presetUuid;
+            candidate.name = lookup.name;
+            candidate.launcherLabel = lookup.launcherLabel;
+            candidate.optionSetJson = lookup.optionSetJson;
+            candidates.push_back(std::move(candidate));
+        }
+        return true;
+    }
+
+    void appendDeviceGameDefaultCandidate(const LaunchPresets::DevicePresetReader& devices,
+                                          const std::string& system,
+                                          const std::string& gameKey,
+                                          std::vector<Candidate>& candidates)
+    {
+        if (const LaunchPresets::DevicePreset* deviceGame {
+                devices.resolveLaunchDefault(system, gameKey)}) {
+            Candidate candidate;
+            candidate.source = LaunchPresets::PresetSource::DeviceGameDefault;
+            candidate.uuid = deviceGame->uuid;
+            candidate.name = deviceGame->name;
+            candidate.launcherLabel = deviceGame->label;
+            candidate.optionSetJson = deviceGame->optionSetJson;
+            candidates.push_back(std::move(candidate));
+        }
+    }
+
+    bool appendUserSystemDefaultCandidate(const ProfilePresets::Store* store,
+                                          const LaunchPresets::DevicePresetReader& devices,
+                                          const std::string& system,
+                                          std::vector<Candidate>& candidates,
+                                          std::string& error)
+    {
+        if (store == nullptr)
+            return true;
+        std::string presetUuid;
+        bool foundSystemDefault {false};
+        if (!store->getUserSystemDefault(system, presetUuid, foundSystemDefault, error)) {
+            error = "cannot read the user system default: " + error;
+            return false;
+        }
+        if (!foundSystemDefault)
+            return true;
+        PresetLookup lookup;
+        if (!lookupUuid(store, devices, system, presetUuid, lookup, error))
+            return false;
+        if (lookup.found) {
+            Candidate candidate;
+            candidate.source = LaunchPresets::PresetSource::UserSystemDefault;
+            candidate.uuid = presetUuid;
+            candidate.name = lookup.name;
+            candidate.launcherLabel = lookup.launcherLabel;
+            candidate.optionSetJson = lookup.optionSetJson;
+            candidates.push_back(std::move(candidate));
+        }
+        return true;
+    }
+
+    void appendDeviceSystemCandidates(const LaunchPresets::DevicePresetReader& devices,
+                                      const std::string& system,
+                                      std::vector<Candidate>& candidates)
+    {
+        const LaunchPresets::DeviceSystem* deviceSystem {devices.findSystem(system)};
+        if (deviceSystem == nullptr)
+            return;
+        const LaunchPresets::DevicePreset* defaultPreset {devices.findSystemDefault(system)};
+        const auto appendDevice = [&candidates](const LaunchPresets::DevicePreset& preset) {
+            Candidate candidate;
+            candidate.source = LaunchPresets::PresetSource::DeviceSystemDefault;
+            candidate.uuid = preset.uuid;
+            candidate.name = preset.name;
+            candidate.launcherLabel = preset.label;
+            candidate.optionSetJson = preset.optionSetJson;
+            candidates.push_back(std::move(candidate));
+        };
+        if (defaultPreset != nullptr)
+            appendDevice(*defaultPreset);
+        for (const LaunchPresets::DevicePreset& preset : deviceSystem->presets) {
+            if (defaultPreset != nullptr && preset.uuid == defaultPreset->uuid)
+                continue;
+            appendDevice(preset);
+        }
+    }
 } // namespace
 
 namespace LaunchPresets
@@ -52,13 +226,20 @@ namespace LaunchPresets
                             Configurator::Classification& classification,
                             std::string& error) const
     {
+        error.clear();
         Configurator::ValidationResult validation;
         Configurator::Error clientError;
         if (!mClient.validate(launcherPrefix, system, optionSetJson, validation, clientError)) {
+            if (clientError.kind == Configurator::ErrorKind::ConfigError) {
+                classification = Configurator::Classification::Incompatible;
+                error.clear();
+                return true;
+            }
             error = "configurator validate failed: " + clientError.describe();
             return false;
         }
         classification = validation.status;
+        error.clear();
         return true;
     }
 
@@ -66,19 +247,54 @@ namespace LaunchPresets
                            const std::string& system,
                            const std::string& gameKey,
                            ResolvedPreset& resolved,
-                           std::string& error) const
+                           std::string& error,
+                           const std::vector<LaunchCommand>* commands) const
     {
         error.clear();
+        if (system.empty() || gameKey.empty()) {
+            error = "resolve needs a system and a game key";
+            return false;
+        }
 
-        const auto tryCandidate = [&](const Candidate& candidate,
-                                      Configurator::Classification& classification,
-                                      bool& selected) -> bool {
-            if (!classify(launcherPrefix, system, candidate.optionSetJson, classification,
-                          error))
-                return false;
-            selected = classification != Configurator::Classification::Incompatible;
-            if (!selected)
+        std::vector<Candidate> candidates;
+        if (!appendUserGameDefaultCandidates(mUserStore, mDevices, system, gameKey, candidates,
+                                             error))
+            return false;
+        appendDeviceGameDefaultCandidate(mDevices, system, gameKey, candidates);
+        if (!appendUserSystemDefaultCandidate(mUserStore, mDevices, system, candidates, error))
+            return false;
+        appendDeviceSystemCandidates(mDevices, system, candidates);
+
+        const auto launcherPrefixFor = [&system, launcherPrefix,
+                                        commands](const std::string& launcherLabel) {
+            if (commands != nullptr && !commands->empty()) {
+                if (const LaunchCommand* command {
+                        SystemCommands::findIntegratedCommand(*commands, system, launcherLabel)})
+                    return command->command;
+            }
+            return launcherPrefix;
+        };
+
+        // Reuses the classification when the same launcher/option-set pair appears at more than
+        // one precedence level or among the fallback device presets.
+        std::map<std::pair<std::string, std::string>, Configurator::Classification> classifications;
+        const auto tryCandidate = [&](const Candidate& candidate, bool& selected) -> bool {
+            selected = false;
+            const std::string prefix {launcherPrefixFor(candidate.launcherLabel)};
+            const auto key {std::make_pair(prefix, candidate.optionSetJson)};
+            Configurator::Classification classification {Configurator::Classification::Compatible};
+            const auto cached {classifications.find(key)};
+            if (cached != classifications.end()) {
+                classification = cached->second;
+            }
+            else {
+                if (!classify(prefix, system, candidate.optionSetJson, classification, error))
+                    return false;
+                classifications.emplace(key, classification);
+            }
+            if (classification == Configurator::Classification::Incompatible)
                 return true;
+            selected = true;
             resolved.source = candidate.source;
             resolved.isAdHoc = candidate.isAdHoc;
             resolved.presetUuid = candidate.uuid;
@@ -89,195 +305,12 @@ namespace LaunchPresets
             return true;
         };
 
-        // Resolves a preset UUID against the profile's user presets first and then the device
-        // presets for this system. A UUID found in neither is a dangling default and is skipped
-        // by the calling level so resolution falls through to the next precedence level.
-        const auto lookupUuid = [this, &system, &error](const std::string& uuid,
-                                                        std::string& name,
-                                                        std::string& launcherLabel,
-                                                        std::string& optionSetJson,
-                                                        bool& found) -> bool {
-            found = false;
-            if (mUserStore != nullptr) {
-                ProfilePresets::UserPreset preset;
-                if (!mUserStore->getUserPreset(uuid, preset, found, error)) {
-                    error = "cannot read the user preset: " + error;
-                    return false;
-                }
-                if (found) {
-                    name = preset.name;
-                    launcherLabel = preset.launcherLabel;
-                    optionSetJson = preset.optionSetJson;
-                    return true;
-                }
-            }
-            if (const DevicePreset* devicePreset {mDevices.findPreset(system, uuid)}) {
-                found = true;
-                name = devicePreset->name;
-                launcherLabel = devicePreset->label;
-                optionSetJson = devicePreset->optionSetJson;
-            }
-            return true;
-        };
-
-        // 1. User game default (preset UUID or ad-hoc configuration). The UUID may name a user
-        //    preset or a device preset.
-        if (mUserStore != nullptr) {
-            ProfilePresets::UserGameDefault gameDefault;
-            bool foundGameDefault {false};
-            if (!mUserStore->getUserGameDefault(system, gameKey, gameDefault, foundGameDefault,
-                                                error)) {
-                error = "cannot read the user game default: " + error;
-                return false;
-            }
-            if (foundGameDefault) {
-                Candidate candidate;
-                candidate.source = PresetSource::UserGameDefault;
-                if (gameDefault.kind == ProfilePresets::UserGameDefaultKind::AdHoc) {
-                    ProfilePresets::AdHocConfiguration adHoc;
-                    bool foundAdHoc {false};
-                    if (!mUserStore->getAdHocConfiguration(system, gameKey, adHoc, foundAdHoc,
-                                                           error)) {
-                        error = "cannot read the ad-hoc configuration: " + error;
-                        return false;
-                    }
-                    if (foundAdHoc) {
-                        candidate.isAdHoc = true;
-                        candidate.uuid = adHoc.sourcePresetUuid;
-                        candidate.optionSetJson = adHoc.optionSetJson;
-                        std::string sourceName;
-                        std::string sourceLauncher;
-                        std::string sourceOptionSet;
-                        bool foundSource {false};
-                        if (!lookupUuid(adHoc.sourcePresetUuid, sourceName, sourceLauncher,
-                                        sourceOptionSet, foundSource))
-                            return false;
-                        if (foundSource) {
-                            candidate.name = sourceName;
-                            candidate.launcherLabel = sourceLauncher;
-                        }
-                        else {
-                            // The source preset was removed; the ad-hoc configuration stays
-                            // usable if it validates.
-                            candidate.name = adHoc.sourcePresetUuid;
-                        }
-                        Configurator::Classification classification;
-                        bool selected {false};
-                        if (!tryCandidate(candidate, classification, selected))
-                            return false;
-                        if (selected)
-                            return true;
-                    }
-                }
-                else {
-                    candidate.uuid = gameDefault.presetUuid;
-                    std::string presetName;
-                    std::string presetLauncher;
-                    std::string presetOptionSet;
-                    bool foundPreset {false};
-                    if (!lookupUuid(gameDefault.presetUuid, presetName, presetLauncher,
-                                    presetOptionSet, foundPreset))
-                        return false;
-                    if (foundPreset) {
-                        candidate.name = presetName;
-                        candidate.launcherLabel = presetLauncher;
-                        candidate.optionSetJson = presetOptionSet;
-                        Configurator::Classification classification;
-                        bool selected {false};
-                        if (!tryCandidate(candidate, classification, selected))
-                            return false;
-                        if (selected)
-                            return true;
-                    }
-                }
-            }
-        }
-
-        // 2. Device game default from launch_defaults.json, with legacy aliases.
-        if (const DevicePreset* deviceGame {mDevices.resolveLaunchDefault(system, gameKey)}) {
-            Candidate candidate;
-            candidate.source = PresetSource::DeviceGameDefault;
-            candidate.uuid = deviceGame->uuid;
-            candidate.name = deviceGame->name;
-            candidate.launcherLabel = deviceGame->label;
-            candidate.optionSetJson = deviceGame->optionSetJson;
-            Configurator::Classification classification;
+        for (const Candidate& candidate : candidates) {
             bool selected {false};
-            if (!tryCandidate(candidate, classification, selected))
+            if (!tryCandidate(candidate, selected))
                 return false;
             if (selected)
                 return true;
-        }
-
-        // 3. User system default.
-        if (mUserStore != nullptr) {
-            std::string presetUuid;
-            bool foundSystemDefault {false};
-            if (!mUserStore->getUserSystemDefault(system, presetUuid, foundSystemDefault,
-                                                  error)) {
-                error = "cannot read the user system default: " + error;
-                return false;
-            }
-            if (foundSystemDefault) {
-                std::string presetName;
-                std::string presetLauncher;
-                std::string presetOptionSet;
-                bool foundPreset {false};
-                if (!lookupUuid(presetUuid, presetName, presetLauncher, presetOptionSet,
-                                foundPreset))
-                    return false;
-                if (foundPreset) {
-                    Candidate candidate;
-                    candidate.source = PresetSource::UserSystemDefault;
-                    candidate.uuid = presetUuid;
-                    candidate.name = presetName;
-                    candidate.launcherLabel = presetLauncher;
-                    candidate.optionSetJson = presetOptionSet;
-                    Configurator::Classification classification;
-                    bool selected {false};
-                    if (!tryCandidate(candidate, classification, selected))
-                        return false;
-                    if (selected)
-                        return true;
-                }
-            }
-        }
-
-        // 4. Device system default. If the declared default itself is incompatible, try the
-        //    remaining device presets so resolution still ends in a usable preset.
-        const DeviceSystem* deviceSystem {mDevices.findSystem(system)};
-        if (deviceSystem != nullptr) {
-            const DevicePreset* defaultPreset {mDevices.findSystemDefault(system)};
-            if (defaultPreset != nullptr) {
-                Candidate candidate;
-                candidate.source = PresetSource::DeviceSystemDefault;
-                candidate.uuid = defaultPreset->uuid;
-                candidate.name = defaultPreset->name;
-                candidate.launcherLabel = defaultPreset->label;
-                candidate.optionSetJson = defaultPreset->optionSetJson;
-                Configurator::Classification classification;
-                bool selected {false};
-                if (!tryCandidate(candidate, classification, selected))
-                    return false;
-                if (selected)
-                    return true;
-            }
-            for (const DevicePreset& preset : deviceSystem->presets) {
-                if (defaultPreset != nullptr && preset.uuid == defaultPreset->uuid)
-                    continue;
-                Candidate candidate;
-                candidate.source = PresetSource::DeviceSystemDefault;
-                candidate.uuid = preset.uuid;
-                candidate.name = preset.name;
-                candidate.launcherLabel = preset.label;
-                candidate.optionSetJson = preset.optionSetJson;
-                Configurator::Classification classification;
-                bool selected {false};
-                if (!tryCandidate(candidate, classification, selected))
-                    return false;
-                if (selected)
-                    return true;
-            }
         }
 
         error = "no compatible preset exists for system \"" + system + "\"";

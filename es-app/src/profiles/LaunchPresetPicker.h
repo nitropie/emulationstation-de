@@ -31,7 +31,8 @@ namespace LaunchPresets
     enum class PickerPresetKind {
         Device,
         User,
-        Naked
+        Naked,
+        AdHoc
     };
 
     const char* pickerPresetKindName(PickerPresetKind kind);
@@ -59,6 +60,9 @@ namespace LaunchPresets
         bool effective {false};
         bool effectiveSourceSet {false};
         PresetSource effectiveSource {PresetSource::DeviceSystemDefault};
+        // The game's stored ad-hoc default is represented by this row; optionSetJson and
+        // launcher details refer to the ad-hoc configuration rather than the source preset.
+        bool adHocDefault {false};
         bool adHocEffective {false};
         bool userGameDefault {false};
         bool userSystemDefault {false};
@@ -109,12 +113,9 @@ namespace LaunchPresets
         std::vector<PickerAction> actions(const PickerPreset& preset, bool launchOnly) const;
 
         bool setGameDefault(ProfilePresets::Store& store,
-                            const std::string& gameKey,
                             const PickerPreset& preset,
                             std::string& error) const;
-        bool unsetGameDefault(ProfilePresets::Store& store,
-                              const std::string& gameKey,
-                              std::string& error) const;
+        bool unsetGameDefault(ProfilePresets::Store& store, std::string& error) const;
         bool setSystemDefault(ProfilePresets::Store& store,
                               const PickerPreset& preset,
                               std::string& error) const;

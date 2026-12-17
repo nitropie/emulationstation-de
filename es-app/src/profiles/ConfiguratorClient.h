@@ -166,8 +166,8 @@ namespace Configurator
                          std::string& migratedOptionSetJson,
                          Error& error) const;
 
-        // Clears the process-wide descriptor cache (used by tests and after a configurator
-        // installation change).
+        // Clears the process-wide descriptor cache. Picker/editor opens call this so runtime
+        // launcher availability is not stale for the lifetime of the process.
         static void clearDescriptorCache();
 
     private:

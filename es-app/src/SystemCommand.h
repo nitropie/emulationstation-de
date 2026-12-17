@@ -13,6 +13,7 @@
 #define ES_APP_SYSTEM_COMMAND_H
 
 #include <string>
+#include <vector>
 
 struct LaunchCommand {
     std::string command {};
@@ -20,5 +21,15 @@ struct LaunchCommand {
     bool integrated {false};
     std::string system {};
 };
+
+namespace SystemCommands
+{
+    // Finds an integrated command entry for `system`. A non-empty `preferredLabel` selects the
+    // matching label when present; otherwise the first integrated entry for the system is
+    // returned. Returns nullptr when the system has no integrated command entry.
+    const LaunchCommand* findIntegratedCommand(const std::vector<LaunchCommand>& commands,
+                                               const std::string& system,
+                                               const std::string& preferredLabel = {});
+} // namespace SystemCommands
 
 #endif // ES_APP_SYSTEM_COMMAND_H

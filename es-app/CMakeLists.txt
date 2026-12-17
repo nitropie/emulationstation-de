@@ -143,6 +143,7 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/PasscodeHash.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileDatabase.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSchema.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSnapshot.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileJson.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileMetadata.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfilePresetStore.h
@@ -261,6 +262,7 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/LaunchPresetResolver.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileDatabase.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSchema.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSnapshot.cpp
     ${ES_PROFILE_SCHEMA_GENERATED_SOURCE}
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileJson.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileMetadata.cpp
@@ -670,7 +672,8 @@ if(BUILD_TESTS)
                                ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui
                                ${ES_PROFILE_SCHEMA_GENERATED_DIR})
     target_compile_definitions(es-app-codec-test-objects PUBLIC ES_DE_CODEC_UI_TESTS
-                                                              ES_DE_LAUNCH_TEST_HOOKS)
+                                                              ES_DE_LAUNCH_TEST_HOOKS
+                                                              ES_DE_PROFILE_SNAPSHOT_TEST_HOOKS)
     add_dependencies(es-app-codec-test-objects es-profile-schema-generated)
 
     add_executable(es-app-tests
@@ -693,6 +696,7 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileLoadTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSaveTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileDatabaseTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSnapshotTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfilePresetStoreTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/TestEnvironment.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/MetaDataOwnershipTests.cpp

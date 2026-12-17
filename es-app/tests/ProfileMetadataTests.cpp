@@ -285,3 +285,50 @@ TEST_CASE(missingCorruptTooNewAndRowlessMetadataAreUnresolved)
     }
     EXPECT(readFile(rowless) == rowlessBytes);
 }
+
+TEST_CASE(readOnlyV1MetadataReadsProfileRowWithoutMigration)
+{
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-meta-v1"};
+    const fs::path directory {tempDirectory.path()};
+    const fs::path database {directory / "profile.db"};
+    EXPECT(ProfileDatabaseTestSupport::createHistoricalV1(database));
+    std::string beforeContent;
+    {
+        ProfileDatabaseTestSupport::RawDatabase seed;
+        EXPECT(ProfileDatabaseTestSupport::openRaw(database, SQLITE_OPEN_READWRITE, seed));
+        if (seed.db == nullptr)
+            return;
+        EXPECT(ProfileDatabaseTestSupport::seedHistoricalV1Rows(seed.db));
+        beforeContent = ProfileDatabaseTestSupport::contentSnapshot(seed.db);
+        EXPECT(!beforeContent.empty());
+        EXPECT(ProfileDatabaseTestSupport::closeCleanly(seed, database));
+    }
+    const std::string beforeBytes {ProfileDatabaseTestSupport::readFileBytes(database)};
+    {
+        ProfileMetadata metadata {ProfileDatabaseTestSupport::metadataPathFor(database).string(),
+                                  "profile-id", ProfileState::systemFileOperations()};
+        EXPECT(metadata.isResolved());
+        EXPECT(metadata.loadErrors().empty());
+        EXPECT(metadata.displayName() == "Historical");
+        EXPECT(metadata.avatarId() == "fox");
+        std::string error;
+        EXPECT(!metadata.setDisplayName("Changed", error));
+        EXPECT(!error.empty());
+        EXPECT(!metadata.hasPendingWrites());
+    }
+    EXPECT(ProfileDatabaseTestSupport::readFileBytes(database) == beforeBytes);
+    EXPECT(!fs::exists(database.string() + "-wal"));
+    EXPECT(!fs::exists(database.string() + "-shm"));
+    EXPECT(!fs::exists(database.string() + "-journal"));
+
+    ProfileDatabaseTestSupport::RawDatabase verify;
+    EXPECT(ProfileDatabaseTestSupport::openRaw(database, SQLITE_OPEN_READWRITE, verify));
+    if (verify.db != nullptr) {
+        EXPECT(ProfileDatabaseTestSupport::integer(verify.db, "PRAGMA user_version") == 1);
+        EXPECT(ProfileDatabaseTestSupport::contentSnapshot(verify.db) == beforeContent);
+        EXPECT(ProfileDatabaseTestSupport::integer(
+                   verify.db, "SELECT count(*) FROM sqlite_master WHERE name = 'user_presets'") ==
+               0);
+        EXPECT(ProfileDatabaseTestSupport::closeCleanly(verify, database));
+    }
+}

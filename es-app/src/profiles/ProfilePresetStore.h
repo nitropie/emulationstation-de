@@ -19,6 +19,10 @@
 
 namespace ProfilePresets
 {
+    // The first profile schema version that contains the launch-preset tables. Feature
+    // compatibility is checked against this minimum, not the current plan version.
+    inline constexpr int kMinimumSchemaVersion {2};
+
     struct UserPreset {
         std::string uuid;
         std::string name;
@@ -108,7 +112,7 @@ namespace ProfilePresets
                                    std::string& error) const;
 
     private:
-        bool ensureDatabase(std::string& error) const;
+        bool ensureDatabase(bool mutating, std::string& error) const;
 
         ProfileDatabase& mDatabase;
     };

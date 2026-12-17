@@ -17,9 +17,7 @@
 #include <sqlite3.h>
 
 #include <filesystem>
-#include <fstream>
 #include <functional>
-#include <sstream>
 #include <string>
 #include <vector>
 
@@ -27,50 +25,19 @@ namespace
 {
     namespace fs = std::filesystem;
 
-    struct RawDatabase {
-        ~RawDatabase()
-        {
-            if (db != nullptr)
-                sqlite3_close(db);
-        }
-        sqlite3* db {nullptr};
-    };
-
-    sqlite3_int64 rawInteger(sqlite3* db, const std::string& sql)
-    {
-        sqlite3_stmt* statement {nullptr};
-        if (sqlite3_prepare_v2(db, sql.c_str(), -1, &statement, nullptr) != SQLITE_OK)
-            return -1;
-        sqlite3_int64 value {-1};
-        if (sqlite3_step(statement) == SQLITE_ROW)
-            value = sqlite3_column_int64(statement, 0);
-        sqlite3_finalize(statement);
-        return value;
-    }
-
-    std::string rawText(sqlite3* db, const std::string& sql)
-    {
-        sqlite3_stmt* statement {nullptr};
-        if (sqlite3_prepare_v2(db, sql.c_str(), -1, &statement, nullptr) != SQLITE_OK)
-            return {};
-        std::string value;
-        if (sqlite3_step(statement) == SQLITE_ROW) {
-            const unsigned char* column {sqlite3_column_text(statement, 0)};
-            if (column != nullptr)
-                value = std::string {reinterpret_cast<const char*>(column),
-                                     static_cast<std::size_t>(sqlite3_column_bytes(statement, 0))};
-        }
-        sqlite3_finalize(statement);
-        return value;
-    }
-
-    std::string readBytes(const fs::path& path)
-    {
-        std::ifstream file {path, std::ios::binary};
-        std::stringstream buffer;
-        buffer << file.rdbuf();
-        return buffer.str();
-    }
+    using ProfileDatabaseTestSupport::closeCleanly;
+    using ProfileDatabaseTestSupport::contentSnapshot;
+    using ProfileDatabaseTestSupport::createHistoricalV1;
+    using ProfileDatabaseTestSupport::createHistoricalV2;
+    using ProfileDatabaseTestSupport::execute;
+    using ProfileDatabaseTestSupport::integer;
+    using ProfileDatabaseTestSupport::openRaw;
+    using ProfileDatabaseTestSupport::RawDatabase;
+    using ProfileDatabaseTestSupport::readFileBytes;
+    using ProfileDatabaseTestSupport::schemaSnapshot;
+    using ProfileDatabaseTestSupport::seedHistoricalV1Rows;
+    using ProfileDatabaseTestSupport::seedHistoricalV2Rows;
+    using ProfileDatabaseTestSupport::text;
 
     ProfilePresets::UserPreset makePreset(const std::string& uuid,
                                           const std::string& name,
@@ -550,39 +517,24 @@ TEST_CASE(storeValidatesInputsAndSurfacesErrors)
     EXPECT(error.find("system and a game key") != std::string::npos);
 }
 
-TEST_CASE(storeRejectsReadOnlyV1DatabaseWithoutLaunchPresetTables)
+TEST_CASE(storeRejectsReadOnlyHistoricalV1AndPreservesBytes)
 {
     ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-preset-store"};
     const fs::path directory {tempDirectory.path()};
     const fs::path path {directory / "profile.db"};
+    EXPECT(createHistoricalV1(path));
+    std::string beforeContent;
     {
-        ProfileDatabase database {path.string()};
-        EXPECT(database.isResolved());
-        if (!database.isResolved())
+        RawDatabase seed;
+        EXPECT(openRaw(path, SQLITE_OPEN_READWRITE, seed));
+        if (seed.db == nullptr)
             return;
-        std::string error;
-        EXPECT(database.checkpointTruncate(error));
+        EXPECT(seedHistoricalV1Rows(seed.db));
+        beforeContent = contentSnapshot(seed.db);
+        EXPECT(!beforeContent.empty());
+        EXPECT(closeCleanly(seed, path));
     }
-    {
-        RawDatabase raw;
-        EXPECT(sqlite3_open_v2(path.string().c_str(), &raw.db, SQLITE_OPEN_READWRITE, nullptr) ==
-               SQLITE_OK);
-        if (raw.db == nullptr)
-            return;
-        EXPECT(sqlite3_exec(raw.db, "DROP INDEX idx_user_presets_system;", nullptr, nullptr,
-                            nullptr) == SQLITE_OK);
-        EXPECT(sqlite3_exec(raw.db, "DROP TABLE user_game_defaults;", nullptr, nullptr, nullptr) ==
-               SQLITE_OK);
-        EXPECT(sqlite3_exec(raw.db, "DROP TABLE user_system_defaults;", nullptr, nullptr,
-                            nullptr) == SQLITE_OK);
-        EXPECT(sqlite3_exec(raw.db, "DROP TABLE ad_hoc_configs;", nullptr, nullptr, nullptr) ==
-               SQLITE_OK);
-        EXPECT(sqlite3_exec(raw.db, "DROP TABLE user_presets;", nullptr, nullptr, nullptr) ==
-               SQLITE_OK);
-        EXPECT(sqlite3_exec(raw.db, "PRAGMA user_version = 1; PRAGMA wal_checkpoint(TRUNCATE);",
-                            nullptr, nullptr, nullptr) == SQLITE_OK);
-    }
-    const std::string beforeBytes {readBytes(path)};
+    const std::string beforeBytes {readFileBytes(path)};
     {
         ProfileDatabase readOnly {path.string(), ProfileDatabase::OpenMode::readOnly};
         EXPECT(readOnly.isResolved());
@@ -591,29 +543,203 @@ TEST_CASE(storeRejectsReadOnlyV1DatabaseWithoutLaunchPresetTables)
             return;
         ProfilePresets::Store store {readOnly};
         std::string error;
-        EXPECT(!store.createUserPreset({"id", "Name", "nes", "RetroArch", "{}"}, error));
-        EXPECT(error.find("read-only") != std::string::npos);
-        EXPECT(error.find("schema version 1") != std::string::npos);
+
+        // Read operations refuse because the v1 schema has no launch-preset tables, without
+        // blaming the read-only mode.
         ProfilePresets::UserPreset preset;
-        bool found {false};
-        EXPECT(!store.getUserPreset("id", preset, found, error));
+        bool found {true};
+        EXPECT(!store.getUserPreset("preset-1", preset, found, error));
+        EXPECT(!found);
+        EXPECT(error.find("schema version 1") != std::string::npos);
+        EXPECT(error.find("no launch-preset tables") != std::string::npos);
+        EXPECT(error.find("requires schema version 2") != std::string::npos);
+        EXPECT(error.find("read-only") == std::string::npos);
+
         std::vector<ProfilePresets::UserPreset> presets;
-        EXPECT(!store.listUserPresets("nes", presets, error));
-        EXPECT(!store.setUserSystemDefault("nes", "id", error));
-        EXPECT(!store.setAdHocConfiguration({"nes", "Game.nes", "{}", "id"}, error));
+        EXPECT(!store.listUserPresets("snes", presets, error));
+        EXPECT(error.find("requires schema version 2") != std::string::npos);
+        EXPECT(error.find("read-only") == std::string::npos);
+
+        ProfilePresets::UserGameDefault gameDefault;
+        found = true;
+        EXPECT(!store.getUserGameDefault("snes", "Game.sfc", gameDefault, found, error));
+        EXPECT(!found);
+        EXPECT(error.find("requires schema version 2") != std::string::npos);
+        EXPECT(error.find("read-only") == std::string::npos);
+
+        std::string systemDefault;
+        found = true;
+        EXPECT(!store.getUserSystemDefault("snes", systemDefault, found, error));
+        EXPECT(!found);
+        EXPECT(error.find("requires schema version 2") != std::string::npos);
+        EXPECT(error.find("read-only") == std::string::npos);
+
+        ProfilePresets::AdHocConfiguration adHoc;
+        found = true;
+        EXPECT(!store.getAdHocConfiguration("snes", "Game.sfc", adHoc, found, error));
+        EXPECT(!found);
+        EXPECT(error.find("requires schema version 2") != std::string::npos);
+        EXPECT(error.find("read-only") == std::string::npos);
+
+        std::vector<ProfilePresets::AdHocGameDefault> adHocDefaults;
+        EXPECT(!store.listAdHocGameDefaults(adHocDefaults, error));
+        EXPECT(error.find("requires schema version 2") != std::string::npos);
+        EXPECT(error.find("read-only") == std::string::npos);
+
+        // Every mutating operation refuses with both the read-only and missing-feature facts.
+        const auto expectMutationRefused = [&](bool result) {
+            EXPECT(!result);
+            EXPECT(error.find("read-only") != std::string::npos);
+            EXPECT(error.find("schema version 1") != std::string::npos);
+            EXPECT(error.find("no launch-preset tables") != std::string::npos);
+            EXPECT(error.find("requires schema version 2") != std::string::npos);
+        };
+        expectMutationRefused(
+            store.createUserPreset({"id", "Name", "nes", "RetroArch", "{}"}, error));
+        expectMutationRefused(
+            store.updateUserPreset({"id", "Name", "nes", "RetroArch", "{}"}, error));
+        expectMutationRefused(store.deleteUserPreset("id", error));
+        expectMutationRefused(store.setUserGameDefault(
+            "nes", "Game.nes",
+            ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::preset, "id"},
+            error));
+        expectMutationRefused(store.clearUserGameDefault("nes", "Game.nes", error));
+        expectMutationRefused(store.setUserSystemDefault("nes", "id", error));
+        expectMutationRefused(store.clearUserSystemDefault("nes", error));
+        expectMutationRefused(store.setAdHocConfiguration({"nes", "Game.nes", "{}", "id"}, error));
+        expectMutationRefused(
+            store.setAdHocConfigurationWithGameDefault({"nes", "Game.nes", "{}", "id"}, error));
+        expectMutationRefused(store.clearAdHocConfiguration("nes", "Game.nes", error));
     }
-    EXPECT(readBytes(path) == beforeBytes);
+    EXPECT(readFileBytes(path) == beforeBytes);
+    EXPECT(!fs::exists(path.string() + "-wal"));
+    EXPECT(!fs::exists(path.string() + "-shm"));
+    EXPECT(!fs::exists(path.string() + "-journal"));
 
     RawDatabase verify;
-    EXPECT(sqlite3_open_v2(path.string().c_str(), &verify.db, SQLITE_OPEN_READONLY, nullptr) ==
-           SQLITE_OK);
+    EXPECT(openRaw(path, SQLITE_OPEN_READWRITE, verify));
     if (verify.db != nullptr) {
-        EXPECT(rawInteger(verify.db, "PRAGMA user_version") == 1);
-        EXPECT(rawInteger(verify.db,
-                          "SELECT count(*) FROM sqlite_master WHERE name = 'user_presets'") == 0);
-        EXPECT(rawInteger(verify.db,
-                          "SELECT count(*) FROM sqlite_master WHERE name = 'user_game_defaults'") ==
-               0);
+        EXPECT(integer(verify.db, "PRAGMA user_version") == 1);
+        EXPECT(contentSnapshot(verify.db) == beforeContent);
+        EXPECT(integer(verify.db,
+                       "SELECT count(*) FROM sqlite_master WHERE name = 'user_presets'") == 0);
+        EXPECT(closeCleanly(verify, path));
+    }
+}
+
+TEST_CASE(storeReadsReadOnlyHistoricalV2PresetsAndRefusesMutations)
+{
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-preset-store"};
+    const fs::path directory {tempDirectory.path()};
+    const fs::path path {directory / "profile.db"};
+    EXPECT(createHistoricalV2(path));
+    std::string beforeContent;
+    {
+        RawDatabase seed;
+        EXPECT(openRaw(path, SQLITE_OPEN_READWRITE, seed));
+        if (seed.db == nullptr)
+            return;
+        EXPECT(seedHistoricalV2Rows(seed.db));
+        EXPECT(execute(seed.db,
+                       "INSERT INTO user_game_defaults (system, game_key, preset_uuid, ad_hoc) "
+                       "VALUES ('snes', 'Other.sfc', NULL, 1)"));
+        beforeContent = contentSnapshot(seed.db);
+        EXPECT(!beforeContent.empty());
+        EXPECT(closeCleanly(seed, path));
+    }
+    const std::string beforeBytes {readFileBytes(path)};
+    {
+        ProfileDatabase readOnly {path.string(), ProfileDatabase::OpenMode::readOnly};
+        EXPECT(readOnly.isResolved());
+        EXPECT(readOnly.schemaVersion() == 2);
+        if (!readOnly.isResolved())
+            return;
+        ProfilePresets::Store store {readOnly};
+        std::string error;
+
+        ProfilePresets::UserPreset preset;
+        bool found {false};
+        EXPECT(store.getUserPreset("preset-1", preset, found, error));
+        EXPECT(found);
+        EXPECT(error.empty());
+        EXPECT(preset.uuid == "preset-1");
+        EXPECT(preset.name == "Default");
+        EXPECT(preset.system == "snes");
+        EXPECT(preset.launcherLabel == "RetroArch");
+        EXPECT(preset.optionSetJson == "{\"a\":1}");
+
+        std::vector<ProfilePresets::UserPreset> presets;
+        EXPECT(store.listUserPresets("snes", presets, error));
+        EXPECT(presets.size() == 1);
+        if (presets.size() == 1)
+            EXPECT(samePreset(presets[0], preset));
+
+        ProfilePresets::UserGameDefault gameDefault;
+        EXPECT(store.getUserGameDefault("snes", "Game.sfc", gameDefault, found, error));
+        EXPECT(found);
+        EXPECT(gameDefault.kind == ProfilePresets::UserGameDefaultKind::preset);
+        EXPECT(gameDefault.presetUuid == "preset-1");
+
+        std::string systemDefault;
+        EXPECT(store.getUserSystemDefault("snes", systemDefault, found, error));
+        EXPECT(found);
+        EXPECT(systemDefault == "preset-1");
+
+        ProfilePresets::AdHocConfiguration adHoc;
+        EXPECT(store.getAdHocConfiguration("snes", "Other.sfc", adHoc, found, error));
+        EXPECT(found);
+        EXPECT(adHoc.system == "snes");
+        EXPECT(adHoc.gameKey == "Other.sfc");
+        EXPECT(adHoc.optionSetJson == "{\"b\":2}");
+        EXPECT(adHoc.sourcePresetUuid == "preset-1");
+
+        std::vector<ProfilePresets::AdHocGameDefault> defaults;
+        EXPECT(store.listAdHocGameDefaults(defaults, error));
+        EXPECT(defaults.size() == 1);
+        if (defaults.size() == 1) {
+            EXPECT(defaults[0].system == "snes");
+            EXPECT(defaults[0].gameKey == "Other.sfc");
+        }
+
+        // Mutations on the read-only v2 database refuse with the read-only diagnostic, not the
+        // missing-feature diagnostic.
+        const auto expectReadOnlyRefusal = [&](bool result) {
+            EXPECT(!result);
+            EXPECT(error.find("read-only") != std::string::npos);
+            EXPECT(error.find("no launch-preset tables") == std::string::npos);
+        };
+        expectReadOnlyRefusal(
+            store.createUserPreset({"new", "New", "nes", "RetroArch", "{}"}, error));
+        expectReadOnlyRefusal(
+            store.updateUserPreset({"preset-1", "Changed", "snes", "RetroArch", "{}"}, error));
+        expectReadOnlyRefusal(store.deleteUserPreset("preset-1", error));
+        expectReadOnlyRefusal(
+            store.setUserGameDefault("snes", "Game.sfc",
+                                     ProfilePresets::UserGameDefault {
+                                         ProfilePresets::UserGameDefaultKind::preset, "preset-1"},
+                                     error));
+        expectReadOnlyRefusal(store.clearUserGameDefault("snes", "Game.sfc", error));
+        expectReadOnlyRefusal(store.setUserSystemDefault("snes", "preset-1", error));
+        expectReadOnlyRefusal(store.clearUserSystemDefault("snes", error));
+        expectReadOnlyRefusal(
+            store.setAdHocConfiguration({"snes", "Other.sfc", "{}", "preset-1"}, error));
+        expectReadOnlyRefusal(store.setAdHocConfigurationWithGameDefault(
+            {"snes", "Other.sfc", "{}", "preset-1"}, error));
+        expectReadOnlyRefusal(store.clearAdHocConfiguration("snes", "Other.sfc", error));
+    }
+    EXPECT(readFileBytes(path) == beforeBytes);
+    EXPECT(!fs::exists(path.string() + "-wal"));
+    EXPECT(!fs::exists(path.string() + "-shm"));
+    EXPECT(!fs::exists(path.string() + "-journal"));
+
+    RawDatabase verify;
+    EXPECT(openRaw(path, SQLITE_OPEN_READWRITE, verify));
+    if (verify.db != nullptr) {
+        EXPECT(integer(verify.db, "PRAGMA user_version") == 2);
+        EXPECT(contentSnapshot(verify.db) == beforeContent);
+        EXPECT(text(verify.db, "SELECT option_set_json FROM user_presets "
+                               "WHERE uuid = 'preset-1'") == "{\"a\":1}");
+        EXPECT(closeCleanly(verify, path));
     }
 }
 
@@ -643,26 +769,25 @@ TEST_CASE(storeOperationsAreVisibleThroughIndependentSqliteHandle)
                SQLITE_OK);
         if (raw.db == nullptr)
             return;
-        EXPECT(rawInteger(raw.db, "SELECT count(*) FROM user_presets") == 1);
-        EXPECT(rawText(raw.db, "SELECT name FROM user_presets WHERE uuid = 'user-1'") ==
-               "Player One");
-        EXPECT(rawText(raw.db, "SELECT option_set_json FROM user_presets WHERE uuid = 'user-1'") ==
+        EXPECT(integer(raw.db, "SELECT count(*) FROM user_presets") == 1);
+        EXPECT(text(raw.db, "SELECT name FROM user_presets WHERE uuid = 'user-1'") == "Player One");
+        EXPECT(text(raw.db, "SELECT option_set_json FROM user_presets WHERE uuid = 'user-1'") ==
                "{\"verbatim\":true}");
-        EXPECT(rawText(raw.db, "SELECT preset_uuid FROM user_game_defaults "
-                               "WHERE system = 'nes' AND game_key = 'Game.nes'") == "user-1");
-        EXPECT(rawText(raw.db, "SELECT preset_uuid FROM user_system_defaults "
-                               "WHERE system = 'nes'") == "user-1");
-        EXPECT(rawText(raw.db, "SELECT source_preset_uuid FROM ad_hoc_configs "
-                               "WHERE system = 'nes' AND game_key = 'AdHoc.nes'") == "user-1");
+        EXPECT(text(raw.db, "SELECT preset_uuid FROM user_game_defaults "
+                            "WHERE system = 'nes' AND game_key = 'Game.nes'") == "user-1");
+        EXPECT(text(raw.db, "SELECT preset_uuid FROM user_system_defaults "
+                            "WHERE system = 'nes'") == "user-1");
+        EXPECT(text(raw.db, "SELECT source_preset_uuid FROM ad_hoc_configs "
+                            "WHERE system = 'nes' AND game_key = 'AdHoc.nes'") == "user-1");
 
         EXPECT(store.deleteUserPreset("user-1", error));
-        EXPECT(rawInteger(raw.db, "SELECT count(*) FROM user_presets") == 0);
-        EXPECT(rawInteger(raw.db,
-                          "SELECT count(*) FROM user_game_defaults WHERE preset_uuid = 'user-1'") ==
+        EXPECT(integer(raw.db, "SELECT count(*) FROM user_presets") == 0);
+        EXPECT(integer(raw.db,
+                       "SELECT count(*) FROM user_game_defaults WHERE preset_uuid = 'user-1'") ==
                0);
-        EXPECT(rawInteger(raw.db, "SELECT count(*) FROM user_system_defaults WHERE preset_uuid = "
-                                  "'user-1'") == 0);
-        EXPECT(rawInteger(raw.db, "SELECT count(*) FROM ad_hoc_configs WHERE source_preset_uuid "
-                                  "= 'user-1'") == 0);
+        EXPECT(integer(raw.db, "SELECT count(*) FROM user_system_defaults WHERE preset_uuid = "
+                               "'user-1'") == 0);
+        EXPECT(integer(raw.db, "SELECT count(*) FROM ad_hoc_configs WHERE source_preset_uuid "
+                               "= 'user-1'") == 0);
     }
 }

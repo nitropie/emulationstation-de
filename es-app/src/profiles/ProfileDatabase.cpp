@@ -160,14 +160,14 @@ void ProfileDatabase::open()
     }
 
     if (mMode == OpenMode::readOnly) {
-        if (mSchemaVersion == 1) {
-            if (!verifySchemaV1())
-                return;
-            mResolved = true;
+        // A read-only open never migrates; any valid supported historical version (1 to latest)
+        // keeps its stored version and is validated with the shared version-aware validator.
+        std::string error;
+        if (!ProfileSchema::validateShape(mDb, mSchemaVersion, error)) {
+            reject(error);
             return;
         }
-        reject("the profile database has unsupported schema version " +
-               std::to_string(mSchemaVersion));
+        mResolved = true;
         return;
     }
 

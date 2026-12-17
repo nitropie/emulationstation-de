@@ -70,18 +70,33 @@ namespace ProfilePresets
     {
     }
 
-    bool Store::ensureDatabase(std::string& error) const
+    bool Store::ensureDatabase(bool mutating, std::string& error) const
     {
         if (!mDatabase.isResolved() || mDatabase.handle() == nullptr) {
             error =
                 mDatabase.error().empty() ? "the profile database is not open" : mDatabase.error();
             return false;
         }
-        if (mDatabase.mode() == ProfileDatabase::OpenMode::readOnly &&
-            mDatabase.schemaVersion() < ProfileDatabase::kSchemaVersion) {
-            error = "the profile database was opened read-only with schema version " +
-                    std::to_string(mDatabase.schemaVersion()) +
-                    ", which has no launch-preset tables";
+        const int version {mDatabase.schemaVersion()};
+        const bool hasLaunchPresetSchema {version >= kMinimumSchemaVersion};
+        const bool readOnly {mDatabase.mode() == ProfileDatabase::OpenMode::readOnly};
+        if (!hasLaunchPresetSchema) {
+            if (mutating && readOnly) {
+                error = "cannot modify launch presets on the read-only profile database: schema "
+                        "version " +
+                        std::to_string(version) +
+                        " has no launch-preset tables (requires schema version " +
+                        std::to_string(kMinimumSchemaVersion) + ")";
+            }
+            else {
+                error = "the profile database schema version " + std::to_string(version) +
+                        " has no launch-preset tables (requires schema version " +
+                        std::to_string(kMinimumSchemaVersion) + ")";
+            }
+            return false;
+        }
+        if (mutating && readOnly) {
+            error = "cannot modify launch presets on a read-only profile database";
             return false;
         }
         return true;
@@ -90,7 +105,7 @@ namespace ProfilePresets
     bool Store::createUserPreset(const UserPreset& preset, std::string& error)
     {
         error.clear();
-        if (!ensureDatabase(error))
+        if (!ensureDatabase(true, error))
             return false;
         if (!validatePreset(preset, error))
             return false;
@@ -111,7 +126,7 @@ namespace ProfilePresets
     bool Store::updateUserPreset(const UserPreset& preset, std::string& error)
     {
         error.clear();
-        if (!ensureDatabase(error))
+        if (!ensureDatabase(true, error))
             return false;
         if (!validatePreset(preset, error))
             return false;
@@ -166,7 +181,7 @@ namespace ProfilePresets
     bool Store::deleteUserPreset(const std::string& uuid, std::string& error)
     {
         error.clear();
-        if (!ensureDatabase(error))
+        if (!ensureDatabase(true, error))
             return false;
         if (!validateUuid(uuid, error))
             return false;
@@ -222,7 +237,7 @@ namespace ProfilePresets
     {
         error.clear();
         found = false;
-        if (!ensureDatabase(error))
+        if (!ensureDatabase(false, error))
             return false;
         if (!validateUuid(uuid, error))
             return false;
@@ -253,7 +268,7 @@ namespace ProfilePresets
     {
         error.clear();
         presets.clear();
-        if (!ensureDatabase(error))
+        if (!ensureDatabase(false, error))
             return false;
         if (system.empty()) {
             error = "a user preset needs a system";
@@ -287,7 +302,7 @@ namespace ProfilePresets
                                    std::string& error)
     {
         error.clear();
-        if (!ensureDatabase(error))
+        if (!ensureDatabase(true, error))
             return false;
         if (!validateGameKey(system, gameKey, error))
             return false;
@@ -350,7 +365,7 @@ namespace ProfilePresets
     {
         error.clear();
         found = false;
-        if (!ensureDatabase(error))
+        if (!ensureDatabase(false, error))
             return false;
         if (!validateGameKey(system, gameKey, error))
             return false;
@@ -378,7 +393,7 @@ namespace ProfilePresets
                                      std::string& error)
     {
         error.clear();
-        if (!ensureDatabase(error))
+        if (!ensureDatabase(true, error))
             return false;
         if (!validateGameKey(system, gameKey, error))
             return false;
@@ -399,7 +414,7 @@ namespace ProfilePresets
                                      std::string& error)
     {
         error.clear();
-        if (!ensureDatabase(error))
+        if (!ensureDatabase(true, error))
             return false;
         if (system.empty() || presetUuid.empty()) {
             error = "a system default needs a system and a preset uuid";
@@ -423,7 +438,7 @@ namespace ProfilePresets
     {
         error.clear();
         found = false;
-        if (!ensureDatabase(error))
+        if (!ensureDatabase(false, error))
             return false;
         if (!validateSystem(system, error))
             return false;
@@ -446,7 +461,7 @@ namespace ProfilePresets
     bool Store::clearUserSystemDefault(const std::string& system, std::string& error)
     {
         error.clear();
-        if (!ensureDatabase(error))
+        if (!ensureDatabase(true, error))
             return false;
         if (!validateSystem(system, error))
             return false;
@@ -460,7 +475,7 @@ namespace ProfilePresets
     bool Store::setAdHocConfiguration(const AdHocConfiguration& configuration, std::string& error)
     {
         error.clear();
-        if (!ensureDatabase(error))
+        if (!ensureDatabase(true, error))
             return false;
         if (!validateAdHocConfiguration(configuration, error))
             return false;
@@ -487,7 +502,7 @@ namespace ProfilePresets
                                                      std::string& error)
     {
         error.clear();
-        if (!ensureDatabase(error))
+        if (!ensureDatabase(true, error))
             return false;
         if (!validateAdHocConfiguration(configuration, error))
             return false;
@@ -546,7 +561,7 @@ namespace ProfilePresets
     {
         error.clear();
         found = false;
-        if (!ensureDatabase(error))
+        if (!ensureDatabase(false, error))
             return false;
         if (!validateGameKey(system, gameKey, error))
             return false;
@@ -576,7 +591,7 @@ namespace ProfilePresets
                                         std::string& error)
     {
         error.clear();
-        if (!ensureDatabase(error))
+        if (!ensureDatabase(true, error))
             return false;
         if (!validateGameKey(system, gameKey, error))
             return false;
@@ -624,7 +639,7 @@ namespace ProfilePresets
     {
         error.clear();
         defaults.clear();
-        if (!ensureDatabase(error))
+        if (!ensureDatabase(false, error))
             return false;
         ProfileSqlite::Statement statement;
         if (!statement.prepare(

@@ -3,8 +3,9 @@
 //  ES-DE Frontend
 //  ConfiguratorClientTests.cpp
 //
-//  Test cases for the configurator CLI client: descriptor parsing and caching, validate
-//  classification, migrate output parsing, timeout and named errors for bad output/exit codes.
+//  Test cases for the nitropod protocol v2 client: options with and without config, presets,
+//  validate problems and fixes, repair output parsing, schema rejections, timeout and named
+//  errors for bad output/exit codes.
 //
 
 #include "TestHarness.h"
@@ -14,42 +15,17 @@
 #include "LaunchPresetTestSupport.h"
 #include "ProfileDatabaseTestSupport.h"
 
-#include "rapidjson/document.h"
-
 #include <chrono>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <sstream>
 #include <string>
 
 namespace
 {
     namespace fs = std::filesystem;
-    using LaunchPresetTestSupport::fixturePath;
-    using LaunchPresetTestSupport::optionSet;
+    using LaunchPresetTestSupport::presetJson;
     using LaunchPresetTestSupport::scriptPrefix;
     using LaunchPresetTestSupport::shellQuote;
-
-    std::string readFile(const fs::path& path)
-    {
-        std::ifstream input {path};
-        std::stringstream buffer;
-        buffer << input.rdbuf();
-        return buffer.str();
-    }
-
-    std::size_t logLines(const fs::path& path)
-    {
-        if (!fs::exists(path))
-            return 0;
-        std::ifstream input {path};
-        std::string line;
-        std::size_t count {0};
-        while (std::getline(input, line))
-            ++count;
-        return count;
-    }
 
     std::string outputPrefix(const std::string& stdoutText,
                              const std::string& stderrText = "",
@@ -60,115 +36,205 @@ namespace
                                      "; printf '%s' " + shellQuote(stderrText) + " >&2") +
                "; exit " + std::to_string(exitCode) + " #";
     }
-
-    bool parseJsonObjectText(const std::string& text, rapidjson::Document& document)
-    {
-        document.Parse(text.c_str(), text.size());
-        return !document.HasParseError() && document.IsObject();
-    }
 } // namespace
 
 #if !defined(_WIN64)
-TEST_CASE(configuratorClientParsesDescriptorsValidatesAndMigrates)
+TEST_CASE(configuratorClientParsesV2OptionsPresetsAndValidate)
 {
-    Configurator::Client::clearDescriptorCache();
     Configurator::Client client {std::chrono::milliseconds {3000}};
     const std::string prefix {scriptPrefix()};
     Configurator::Error error;
 
-    Configurator::OptionDescriptor descriptor;
-    EXPECT(client.options(prefix, "nes", descriptor, error));
+    Configurator::OptionsDocument options;
+    EXPECT(client.options(prefix, "nes", options, error));
     EXPECT(error.message.empty());
-    EXPECT(descriptor.schema == "nitropie.configurator.options");
-    EXPECT(descriptor.version == 1);
-    EXPECT(descriptor.system == "nes");
-    EXPECT(descriptor.components.size() == 2);
-    const Configurator::DescriptorOption* core {descriptor.findOption("core")};
+    EXPECT(options.system == "nes");
+    EXPECT(options.templateId == "nes-retroarch");
+    EXPECT(options.templates.empty());
+    EXPECT(options.rows.size() == 3);
+    const Configurator::OptionsRow* core {options.findRow("core")};
     EXPECT(core != nullptr);
     if (core != nullptr) {
-        EXPECT(core->type == Configurator::OptionType::Enum);
-        EXPECT(core->component == "retroarch");
+        EXPECT(core->widget == Configurator::RowWidget::Choice);
         EXPECT(core->label == "Core");
-        EXPECT(core->defaultValue.kind == Configurator::ValueKind::String);
-        EXPECT(core->defaultValue.text == "fceumm");
-        EXPECT(core->values.size() == 2);
-        EXPECT(!core->visibleWhen.has_value());
+        EXPECT(core->choices.size() == 2);
+        EXPECT(core->value == "fceumm");
+        EXPECT(core->defaultValue == "fceumm");
+        EXPECT(!core->explicitValue);
         EXPECT(core->availability.available);
     }
-    const Configurator::DescriptorOption* genie {descriptor.findOption("fceumm.game_genie")};
+    const Configurator::OptionsRow* genie {options.findRow("fceumm.game_genie")};
     EXPECT(genie != nullptr);
     if (genie != nullptr) {
-        EXPECT(genie->type == Configurator::OptionType::Bool);
-        EXPECT(genie->defaultValue.kind == Configurator::ValueKind::Bool);
-        EXPECT(!genie->defaultValue.boolean);
-        EXPECT(genie->visibleWhen.has_value());
-        if (genie->visibleWhen.has_value()) {
-            EXPECT(genie->visibleWhen->option == "core");
-            EXPECT(genie->visibleWhen->value.kind == Configurator::ValueKind::String);
-            EXPECT(genie->visibleWhen->value.text == "fceumm");
-        }
+        EXPECT(genie->widget == Configurator::RowWidget::Switch);
+        EXPECT(genie->on == "true");
+        EXPECT(genie->off == "false");
+        EXPECT(genie->group == "Cheats");
         EXPECT(!genie->availability.available);
         EXPECT(genie->availability.reason == "gamegenie.nes not installed");
     }
 
+    const std::string configuredPresetText {
+        R"({"schema":"nitropod.preset","version":1,"uuid":"p1","name":"P1","origin":"user",)"
+        R"("template":"nes-retroarch","selection":{"core":"nestopia",)"
+        R"("retroarch.video_threaded":"false"}})"};
+    EXPECT(client.optionsWithConfig(prefix, "nes", configuredPresetText, options, error));
+    core = options.findRow("core");
+    EXPECT(core != nullptr && core->value == "nestopia" && core->explicitValue);
+    const Configurator::OptionsRow* threaded {options.findRow("retroarch.video_threaded")};
+    EXPECT(threaded != nullptr && threaded->value == "false" && threaded->explicitValue);
+    const Configurator::OptionsRow* genieConfigured {options.findRow("fceumm.game_genie")};
+    EXPECT(genieConfigured != nullptr && genieConfigured->value == "false" &&
+           !genieConfigured->explicitValue);
+
+    Configurator::PresetsDocument presets;
+    EXPECT(client.presets(prefix, "nes", presets, error));
+    EXPECT(presets.system == "nes");
+    EXPECT(presets.systemDefault == "dev-default");
+    EXPECT(presets.presets.size() == 4);
+    const Configurator::Preset* gamePreset {presets.findPreset("dev-game")};
+    EXPECT(gamePreset != nullptr);
+    if (gamePreset != nullptr) {
+        EXPECT(gamePreset->name == "fceumm-gamegenie");
+        EXPECT(gamePreset->origin == Configurator::PresetOrigin::Device);
+        EXPECT(gamePreset->templateId == "nes-retroarch");
+        EXPECT(gamePreset->aliases.size() == 2);
+        EXPECT(gamePreset->aliases[0] == "lr-fceumm-gamegenie");
+        const auto fakeId {gamePreset->selection.find("fake_id")};
+        EXPECT(fakeId != gamePreset->selection.end() && fakeId->second == "device-game");
+    }
+    if (!presets.presets.empty()) {
+        const std::string serialized {Configurator::serializePreset(presets.presets.front())};
+        Configurator::Preset roundTripped;
+        EXPECT(Configurator::parsePresetText(serialized, roundTripped, error));
+        EXPECT(roundTripped.uuid == presets.presets.front().uuid);
+        EXPECT(roundTripped.aliases == presets.presets.front().aliases);
+        EXPECT(roundTripped.selection == presets.presets.front().selection);
+    }
+
+    Configurator::PresetsDocument snesPresets;
+    EXPECT(client.presets(prefix, "snes", snesPresets, error));
+    EXPECT(snesPresets.system == "snes");
+    EXPECT(snesPresets.systemDefault == "snes-bad-default");
+    EXPECT(snesPresets.presets.size() == 2);
+
     Configurator::ValidationResult validation;
-    EXPECT(client.validate(prefix, "nes", optionSet("nes", "compatible"), validation, error));
+    EXPECT(
+        client.validate(prefix, "nes", presetJson("nes", "ok", "compatible"), validation, error));
     EXPECT(validation.status == Configurator::Classification::Compatible);
     EXPECT(validation.system == "nes");
-    EXPECT(validation.components.size() == 1);
-    if (validation.components.size() == 1) {
-        EXPECT(validation.components[0].id == "retroarch");
-        EXPECT(validation.components[0].status == Configurator::Classification::Compatible);
-        EXPECT(!validation.components[0].targetVersion.has_value());
-    }
+    EXPECT(validation.templateId.has_value());
+    if (validation.templateId.has_value())
+        EXPECT(*validation.templateId == "nes-retroarch");
+    EXPECT(validation.problems.empty());
 
-    EXPECT(client.validate(prefix, "nes", optionSet("nes", "upgradable"), validation, error));
-    EXPECT(validation.status == Configurator::Classification::Upgradable);
-    if (validation.components.size() == 1) {
-        EXPECT(validation.components[0].status == Configurator::Classification::Upgradable);
-        EXPECT(validation.components[0].targetVersion == 2);
-    }
-
-    EXPECT(client.validate(prefix, "nes", optionSet("nes", "incompatible"), validation, error));
+    EXPECT(client.validate(prefix, "nes", presetJson("nes", "bad", "incompatible"), validation,
+                           error));
     EXPECT(validation.status == Configurator::Classification::Incompatible);
-    if (validation.components.size() == 1) {
-        EXPECT(validation.components[0].status == Configurator::Classification::Incompatible);
-        EXPECT(validation.components[0].reason.has_value());
-        if (validation.components[0].reason.has_value())
-            EXPECT(validation.components[0].reason->find("fake") != std::string::npos);
+    EXPECT(validation.problems.size() == 1);
+    if (validation.problems.size() == 1) {
+        EXPECT(validation.problems[0].path == "fake");
+        EXPECT(validation.problems[0].kind == Configurator::ProblemKind::RuleViolated);
+        EXPECT(validation.problems[0].rule.has_value() &&
+               *validation.problems[0].rule == "fake incompatible");
     }
 
-    std::string migrated;
-    EXPECT(client.migrate(prefix, "nes", optionSet("nes", "upgradable"), migrated, error));
-    rapidjson::Document migratedDocument;
-    EXPECT(parseJsonObjectText(migrated, migratedDocument));
-    if (!migratedDocument.HasParseError() && migratedDocument.IsObject()) {
-        const auto schema {migratedDocument.FindMember("schema")};
-        const auto version {migratedDocument.FindMember("version")};
-        const auto system {migratedDocument.FindMember("system")};
-        const auto components {migratedDocument.FindMember("components")};
-        EXPECT(schema != migratedDocument.MemberEnd() && schema->value.IsString() &&
-               std::string {schema->value.GetString()} == "nitropie.option-set");
-        EXPECT(version != migratedDocument.MemberEnd() && version->value.IsInt() &&
-               version->value.GetInt() == 1);
-        EXPECT(system != migratedDocument.MemberEnd() && system->value.IsString() &&
-               std::string {system->value.GetString()} == "nes");
-        EXPECT(components != migratedDocument.MemberEnd() && components->value.IsObject());
-        if (components != migratedDocument.MemberEnd() && components->value.IsObject()) {
-            const auto retroarch {components->value.FindMember("retroarch")};
-            EXPECT(retroarch != components->value.MemberEnd() && retroarch->value.IsObject());
-            if (retroarch != components->value.MemberEnd() && retroarch->value.IsObject()) {
-                const auto componentVersion {retroarch->value.FindMember("version")};
-                EXPECT(componentVersion != retroarch->value.MemberEnd() &&
-                       componentVersion->value.IsInt() && componentVersion->value.GetInt() == 2);
-                const auto values {retroarch->value.FindMember("values")};
-                EXPECT(values != retroarch->value.MemberEnd() && values->value.IsObject());
-                if (values != retroarch->value.MemberEnd() && values->value.IsObject()) {
-                    EXPECT(values->value.FindMember("fake_status") == values->value.MemberEnd());
-                    EXPECT(values->value.FindMember("fake_id") != values->value.MemberEnd());
-                }
-            }
+    // A stored 6ho v1 option-set is a valid JSON document with an unknown schema: the v2
+    // configurator reports it incompatible rather than migrating it.
+    EXPECT(client.validate(
+        prefix, "nes",
+        R"({"schema":"nitropie.option-set","version":1,"system":"nes","components":{"retroarch":{"version":1,"values":{}}}})",
+        validation, error));
+    EXPECT(validation.status == Configurator::Classification::Incompatible);
+    EXPECT(validation.problems.size() == 1);
+    if (validation.problems.size() == 1) {
+        EXPECT(validation.problems[0].kind == Configurator::ProblemKind::UnknownSchema);
+        EXPECT(validation.problems[0].path == "$");
+    }
+}
+
+TEST_CASE(configuratorClientParsesProblemsFixesAndRepairOutput)
+{
+    Configurator::Client client {std::chrono::milliseconds {3000}};
+    const std::string validateOutput {
+        R"({"schema":"nitropod.validate-result","version":1,"system":"nes","template":"nes-retroarch","status":"incompatible","problems":[)"
+        R"({"path":"config.removed","kind":"removed-option","value":"true","fix":{"kind":"drop"}},)"
+        R"({"path":"config.video_threaded","kind":"value-not-allowed","value":"maybe","fix":{"kind":"reset","to":"false"}},)"
+        R"({"path":"core","kind":"missing-ref","value":"fceumm@removed","fix":{"kind":"repoint","to":"fceumm@latest"}},)"
+        R"({"path":"systemFiles.gamegenie","kind":"rule-violated","rule":"game_genie_rom_required","paths":["coreOptions.fceumm.fceumm_game_genie","systemFiles.gamegenie"]}]})"};
+    Configurator::ValidationResult validation;
+    Configurator::Error error;
+    EXPECT(client.validate(outputPrefix(validateOutput), "nes", presetJson("nes", "x", "ok"),
+                           validation, error));
+    EXPECT(validation.status == Configurator::Classification::Incompatible);
+    EXPECT(validation.problems.size() == 4);
+    if (validation.problems.size() == 4) {
+        EXPECT(validation.problems[0].kind == Configurator::ProblemKind::RemovedOption);
+        EXPECT(validation.problems[0].valueSet && validation.problems[0].value == "true");
+        EXPECT(validation.problems[0].hasFix &&
+               validation.problems[0].fix.kind == Configurator::ProblemFix::Kind::Drop);
+        EXPECT(validation.problems[1].hasFix &&
+               validation.problems[1].fix.kind == Configurator::ProblemFix::Kind::Reset);
+        EXPECT(validation.problems[1].fix.toSet && validation.problems[1].fix.to == "false");
+        EXPECT(validation.problems[2].kind == Configurator::ProblemKind::MissingRef);
+        EXPECT(validation.problems[2].hasFix &&
+               validation.problems[2].fix.kind == Configurator::ProblemFix::Kind::Repoint);
+        EXPECT(validation.problems[2].fix.to == "fceumm@latest");
+        EXPECT(validation.problems[3].kind == Configurator::ProblemKind::RuleViolated);
+        EXPECT(validation.problems[3].rule == "game_genie_rom_required");
+        EXPECT(validation.problems[3].paths.size() == 2);
+        EXPECT(!validation.problems[3].hasFix);
+    }
+
+    const std::string source {
+        R"({"schema":"nitropod.preset","version":1,"uuid":"p1","name":"Broken","origin":"user","aliases":["lr-broken"],"template":"nes-retroarch","selection":{"removed.flag":"removed","core":"old","retroarch.video_threaded":"false"}})"};
+    Configurator::Preset repaired;
+    EXPECT(client.repair(scriptPrefix(), "nes", source, repaired, error));
+    EXPECT(repaired.uuid == "p1");
+    EXPECT(repaired.name == "Broken");
+    EXPECT(repaired.aliases.size() == 1 && repaired.aliases[0] == "lr-broken");
+    EXPECT(repaired.selection.find("removed.flag") == repaired.selection.end());
+    const auto core {repaired.selection.find("core")};
+    EXPECT(core != repaired.selection.end() && core->second == "fceumm");
+    const auto threaded {repaired.selection.find("retroarch.video_threaded")};
+    EXPECT(threaded != repaired.selection.end() && threaded->second == "false");
+}
+
+TEST_CASE(configuratorClientParsesOptionsTemplatesAndRowProblems)
+{
+    const std::string optionsOutput {
+        R"({"schema":"nitropod.options","version":1,"system":"nes","template":"nes-retroarch","templates":[{"id":"nes-retroarch","label":"RetroArch"},{"id":"nes-standalone","label":"Standalone"}],"rows":[)"
+        R"({"path":"core","widget":"choice","label":"Core","group":"Emulator","choices":[{"value":"fceumm@latest","label":"FCEUmm"},{"value":null,"label":"None"}],"value":"fceumm@latest","explicit":true,"default":"fceumm@latest","availability":{"available":true},"problems":[{"kind":"value-not-allowed","message":"value is not allowed","fix":{"kind":"reset","to":"false"}}]},)"
+        R"({"path":"gamemode","widget":"switch","label":"GameMode","on":"on","off":"off","value":"off","explicit":false,"default":"off","availability":{"available":false,"reason":"gamemoderun missing"},"problems":[]}]})"};
+    Configurator::Client client {std::chrono::milliseconds {3000}};
+    Configurator::OptionsDocument options;
+    Configurator::Error error;
+    EXPECT(client.options(outputPrefix(optionsOutput), "nes", options, error));
+    EXPECT(options.templateId == "nes-retroarch");
+    EXPECT(options.templates.size() == 2);
+    if (options.templates.size() == 2)
+        EXPECT(options.templates[1].label == "Standalone");
+    const Configurator::OptionsRow* core {options.findRow("core")};
+    EXPECT(core != nullptr);
+    if (core != nullptr) {
+        EXPECT(core->choices.size() == 2);
+        EXPECT(!core->choices[1].value.has_value());
+        EXPECT(core->choices[1].label == "None");
+        EXPECT(core->explicitValue);
+        EXPECT(core->problems.size() == 1);
+        if (core->problems.size() == 1) {
+            EXPECT(core->problems[0].kind == Configurator::ProblemKind::ValueNotAllowed);
+            EXPECT(core->problems[0].message == "value is not allowed");
+            EXPECT(core->problems[0].hasFix &&
+                   core->problems[0].fix.kind == Configurator::ProblemFix::Kind::Reset);
         }
+    }
+    const Configurator::OptionsRow* gamemode {options.findRow("gamemode")};
+    EXPECT(gamemode != nullptr);
+    if (gamemode != nullptr) {
+        EXPECT(gamemode->widget == Configurator::RowWidget::Switch);
+        EXPECT(!gamemode->availability.available);
+        EXPECT(gamemode->availability.reason == "gamemoderun missing");
     }
 }
 
@@ -178,194 +244,244 @@ TEST_CASE(configuratorClientTurnsTimeoutAndGarbageIntoNamedErrors)
     Configurator::Error error;
 
     Configurator::Client shortClient {std::chrono::milliseconds {150}};
-    Configurator::OptionDescriptor descriptor;
-    EXPECT(!shortClient.options(prefix, "slow", descriptor, error));
+    Configurator::OptionsDocument options;
+    EXPECT(!shortClient.options(prefix, "slow", options, error));
     EXPECT(error.kind == Configurator::ErrorKind::Timeout);
     EXPECT(std::string {error.name()} == "timeout");
     EXPECT(error.code == "timeout");
 
     Configurator::ValidationResult validation;
-    EXPECT(
-        !shortClient.validate(prefix, "slow", optionSet("nes", "compatible"), validation, error));
+    EXPECT(!shortClient.validate(prefix, "slow", presetJson("nes", "ok", "compatible"), validation,
+                                 error));
     EXPECT(error.kind == Configurator::ErrorKind::Timeout);
     EXPECT(std::string {error.name()} == "timeout");
 
+    Configurator::PresetsDocument presets;
+    EXPECT(!shortClient.presets(prefix, "slow", presets, error));
+    EXPECT(error.kind == Configurator::ErrorKind::Timeout);
+
     Configurator::Client client {std::chrono::milliseconds {3000}};
-    EXPECT(!client.options(prefix, "garbage", descriptor, error));
+    EXPECT(!client.options(prefix, "garbage", options, error));
     EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
     EXPECT(std::string {error.name()} == "invalid-output");
     EXPECT(error.code == "invalid-output");
 
-    EXPECT(!client.validate(prefix, "garbage", optionSet("nes", "compatible"), validation, error));
+    EXPECT(!client.validate(prefix, "garbage", presetJson("nes", "ok", "compatible"), validation,
+                            error));
     EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
 
-    EXPECT(!client.options(prefix, "error78", descriptor, error));
+    EXPECT(!client.presets(prefix, "garbage", presets, error));
+    EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
+
+    EXPECT(!client.options(prefix, "error78", options, error));
     EXPECT(error.kind == Configurator::ErrorKind::ConfigError);
     EXPECT(std::string {error.name()} == "config-error");
     EXPECT(error.code == "config_error");
     EXPECT(error.exitCode == 78);
     EXPECT(error.message == "fake configuration error");
 
-    EXPECT(!client.options(prefix, "nonzero", descriptor, error));
+    EXPECT(!client.presets(prefix, "nonzero", presets, error));
     EXPECT(error.kind == Configurator::ErrorKind::ProcessFailed);
     EXPECT(std::string {error.name()} == "process-failed");
     EXPECT(error.exitCode == 2);
     EXPECT(error.message.find("fake diagnostics") != std::string::npos);
 
     Configurator::Client emptyPrefix {std::chrono::milliseconds {3000}};
-    EXPECT(!emptyPrefix.options("", "nes", descriptor, error));
+    EXPECT(!emptyPrefix.options("", "nes", options, error));
     EXPECT(error.kind == Configurator::ErrorKind::InvalidRequest);
     EXPECT(std::string {error.name()} == "invalid-request");
+
+    EXPECT(!emptyPrefix.presets(prefix, "", presets, error));
+    EXPECT(error.kind == Configurator::ErrorKind::InvalidRequest);
 }
 
-TEST_CASE(configuratorClientRejectsInvalidDescriptorAndValidationDocuments)
+TEST_CASE(configuratorClientRejectsInvalidV2Documents)
 {
-    Configurator::Client::clearDescriptorCache();
     Configurator::Client client {std::chrono::milliseconds {3000}};
     Configurator::Error error;
-    Configurator::OptionDescriptor descriptor;
+    Configurator::OptionsDocument options;
+    Configurator::PresetsDocument presets;
     Configurator::ValidationResult validation;
+    Configurator::Preset repaired;
 
-    // parseDescriptor schema rejections.
-    EXPECT(!client.options(outputPrefix(R"({"schema":"wrong"})"), "nes", descriptor, error));
+    EXPECT(!client.options(outputPrefix(R"({"schema":"wrong"})"), "nes", options, error));
     EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
     EXPECT(error.message.find("schema") != std::string::npos);
 
     EXPECT(
-        !client.options(outputPrefix(R"({"schema":"nitropie.configurator.options","version":2})"),
-                        "nes", descriptor, error));
+        !client.options(outputPrefix(R"({"schema":"nitropie.configurator.options","version":1})"),
+                        "nes", options, error));
+    EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
+    EXPECT(error.message.find("schema") != std::string::npos);
+
+    EXPECT(!client.options(
+        outputPrefix(
+            R"({"schema":"nitropod.options","version":2,"system":"nes","template":"t","rows":[]})"),
+        "nes", options, error));
     EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
     EXPECT(error.message.find("version") != std::string::npos);
 
     EXPECT(!client.options(
         outputPrefix(
-            R"({"schema":"nitropie.configurator.options","version":1,"system":"nes","components":[],"options":[],"unknown":true})"),
-        "nes", descriptor, error));
+            R"({"schema":"nitropod.options","version":1,"system":"nes","template":"t","rows":[],"extra":true})"),
+        "nes", options, error));
     EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
     EXPECT(error.message.find("unexpected member") != std::string::npos);
 
-    // parseValidationResult schema rejections.
-    EXPECT(!client.validate(outputPrefix(R"({"schema":"wrong"})"), "nes",
-                            optionSet("nes", "compatible"), validation, error));
+    EXPECT(!client.options(
+        outputPrefix(
+            R"({"schema":"nitropod.options","version":1,"system":"snes","template":"t","rows":[]})"),
+        "nes", options, error));
+    EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
+    EXPECT(error.message.find("system") != std::string::npos);
+
+    EXPECT(!client.options(
+        outputPrefix(
+            R"({"schema":"nitropod.options","version":1,"system":"nes","template":"t","rows":[{"path":"x","widget":"bogus"}]})"),
+        "nes", options, error));
+    EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
+
+    EXPECT(!client.options(
+        outputPrefix(
+            R"({"schema":"nitropod.options","version":1,"system":"nes","template":"t","rows":[{"path":"x","widget":"switch","label":"X","on":"1","off":"0","value":true,"explicit":false,"default":"0","availability":{"available":true},"problems":[]}]})"),
+        "nes", options, error));
+    EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
+
+    EXPECT(!client.presets(outputPrefix(R"({"schema":"nitropie.launch-presets","version":1})"),
+                           "nes", presets, error));
     EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
     EXPECT(error.message.find("schema") != std::string::npos);
 
-    EXPECT(!client.validate(
-        outputPrefix(R"({"schema":"nitropie.configurator.validate-result","version":2})"), "nes",
-        optionSet("nes", "compatible"), validation, error));
+    EXPECT(!client.presets(
+        outputPrefix(
+            R"({"schema":"nitropod.presets","version":1,"system":"nes","presets":[],"systemDefault":"x"})"),
+        "nes", presets, error));
     EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
-    EXPECT(error.message.find("version") != std::string::npos);
+    EXPECT(error.message.find("no presets") != std::string::npos);
+
+    EXPECT(!client.presets(
+        outputPrefix(
+            R"({"schema":"nitropod.presets","version":1,"system":"nes","presets":[{"schema":"wrong","version":1,"uuid":"a","name":"n","origin":"device","template":"t","selection":{}}],"systemDefault":"a"})"),
+        "nes", presets, error));
+    EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
 
     EXPECT(!client.validate(
         outputPrefix(
-            R"({"schema":"nitropie.configurator.validate-result","version":1,"system":"nes","status":"compatible","components":[],"extra":1})"),
-        "nes", optionSet("nes", "compatible"), validation, error));
+            R"({"schema":"nitropod.validate-result","version":1,"system":"nes","template":null,"status":"upgradable","problems":[]})"),
+        "nes", presetJson("nes", "ok", "compatible"), validation, error));
     EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
-    EXPECT(error.message.find("unexpected member") != std::string::npos);
+    EXPECT(error.message.find("status") != std::string::npos);
+
+    EXPECT(!client.validate(
+        outputPrefix(
+            R"({"schema":"nitropie.configurator.validate-result","version":1,"system":"nes","status":"compatible","components":[]})"),
+        "nes", presetJson("nes", "ok", "compatible"), validation, error));
+    EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
+
+    EXPECT(!client.validate(
+        outputPrefix(
+            R"({"schema":"nitropod.validate-result","version":1,"system":"nes","template":"t","status":"incompatible","problems":[{"path":"x","kind":"bogus"}]})"),
+        "nes", presetJson("nes", "ok", "compatible"), validation, error));
+    EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
+
+    EXPECT(!client.repair(outputPrefix(R"({"schema":"nitropie.option-set","version":1})"), "nes",
+                          presetJson("nes", "ok", "compatible"), repaired, error));
+    EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
+    EXPECT(error.message.find("schema") != std::string::npos);
 }
 
-TEST_CASE(configuratorClientReportsMigrateErrorsAndExit78Fallback)
+TEST_CASE(configuratorErrorTextParsesNitropodError)
 {
-    Configurator::Client::clearDescriptorCache();
+    Configurator::Error error;
+    EXPECT(Configurator::parseErrorText(
+        R"({"schema":"nitropod.error","version":1,"code":"config_error","message":"gamegenie.nes not installed"})",
+        error));
+    EXPECT(error.kind == Configurator::ErrorKind::ConfigError);
+    EXPECT(error.code == "config_error");
+    EXPECT(error.message == "gamegenie.nes not installed");
+    EXPECT(Configurator::parseErrorText(
+        R"({"schema":"nitropod.error","version":1,"code":"usage","message":"missing","path":"/tmp/x"})",
+        error));
+    EXPECT(error.kind == Configurator::ErrorKind::ConfigError);
+    EXPECT(!Configurator::parseErrorText("not json", error));
+    EXPECT(!Configurator::parseErrorText(
+        R"({"schema":"nitropie.configurator.error","version":1,"code":"config_error","message":"x"})",
+        error));
+    EXPECT(!Configurator::parseErrorText(
+        R"({"schema":"nitropod.error","version":2,"code":"config_error","message":"x"})", error));
+    EXPECT(!Configurator::parseErrorText(
+        R"({"schema":"nitropod.error","version":1,"code":"config_error","message":"x","extra":1})",
+        error));
+}
+
+TEST_CASE(configuratorClientReportsRepairErrorsAndExit78Fallback)
+{
     Configurator::Client client {std::chrono::milliseconds {3000}};
     const std::string prefix {scriptPrefix()};
     Configurator::Error error;
-    std::string migrated;
+    Configurator::Preset repaired;
 
-    // Exit 78 with the documented JSON error.
-    EXPECT(!client.migrate(prefix, "nes", optionSet("nes", "incompatible"), migrated, error));
+    EXPECT(
+        !client.repair(prefix, "error78", presetJson("nes", "ok", "compatible"), repaired, error));
     EXPECT(error.kind == Configurator::ErrorKind::ConfigError);
     EXPECT(error.code == "config_error");
     EXPECT(error.exitCode == 78);
-    EXPECT(error.message.find("incompatible") != std::string::npos);
+    EXPECT(error.message.find("fake configuration error") != std::string::npos);
 
-    // Malformed JSON and malformed component dictionaries are protocol config errors.
-    EXPECT(!client.migrate(prefix, "nes", "not json", migrated, error));
+    EXPECT(!client.repair(prefix, "nes", "not json", repaired, error));
     EXPECT(error.kind == Configurator::ErrorKind::ConfigError);
     EXPECT(error.code == "config_error");
 
-    EXPECT(!client.migrate(
-        prefix, "nes",
-        R"({"schema":"nitropie.option-set","version":1,"system":"nes","components":{"retroarch":[]}})",
-        migrated, error));
-    EXPECT(error.kind == Configurator::ErrorKind::ConfigError);
-    EXPECT(error.code == "config_error");
-    EXPECT(error.message.find("not an object") != std::string::npos);
-
-    // Nonzero exit and invalid output.
-    EXPECT(!client.migrate(prefix, "nonzero", optionSet("nes", "compatible"), migrated, error));
+    EXPECT(
+        !client.repair(prefix, "nonzero", presetJson("nes", "ok", "compatible"), repaired, error));
     EXPECT(error.kind == Configurator::ErrorKind::ProcessFailed);
     EXPECT(error.exitCode == 2);
-    EXPECT(!client.migrate(prefix, "garbage", optionSet("nes", "compatible"), migrated, error));
+
+    EXPECT(
+        !client.repair(prefix, "garbage", presetJson("nes", "ok", "compatible"), repaired, error));
     EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
 
-    // Exit 78 without a JSON error document falls back to ProcessFailed with diagnostics.
-    EXPECT(!client.migrate(outputPrefix("", "not json diagnostics\n", 78), "nes",
-                           optionSet("nes", "compatible"), migrated, error));
+    EXPECT(!client.repair(outputPrefix("", "not json diagnostics\n", 78), "nes",
+                          presetJson("nes", "ok", "compatible"), repaired, error));
     EXPECT(error.kind == Configurator::ErrorKind::ProcessFailed);
     EXPECT(error.code == "process-failed");
     EXPECT(error.exitCode == 78);
     EXPECT(error.message.find("not json diagnostics") != std::string::npos);
 }
 
-TEST_CASE(configuratorDescriptorCacheIsPerLauncherAndSystem)
+TEST_CASE(configuratorOptionsInvocationLogsEveryCallAndRecoversAfterFailure)
 {
-    Configurator::Client::clearDescriptorCache();
-    ProfileDatabaseTestSupport::TempDirectory directory {"es-de-configurator-cache"};
-    const fs::path log {directory.path() / "cache.log"};
+    ProfileDatabaseTestSupport::TempDirectory directory {"es-de-configurator-options"};
+    const fs::path log {directory.path() / "log.txt"};
     const std::string logPath {log.string()};
-    const std::string prefixA {scriptPrefix(logPath)};
-    const std::string prefixB {scriptPrefix(logPath, "--launcher b")};
     Configurator::Client client {std::chrono::milliseconds {3000}};
     Configurator::Error error;
-    Configurator::OptionDescriptor descriptor;
+    Configurator::OptionsDocument options;
 
-    EXPECT(client.options(prefixA, "nes", descriptor, error));
-    EXPECT(descriptor.system == "nes");
-    EXPECT(logLines(log) == 1);
+    EXPECT(client.options(scriptPrefix(logPath), "nes", options, error));
+    EXPECT(client.options(scriptPrefix(logPath), "nes", options, error));
+    EXPECT(client.options(scriptPrefix(logPath), "snes", options, error));
+    std::ifstream input {log};
+    std::string line;
+    int count {0};
+    while (std::getline(input, line))
+        ++count;
+    EXPECT(count == 3);
+    input.close();
+    std::ifstream text {log};
+    std::string all;
+    std::getline(text, line);
+    all += line + "\n";
+    std::getline(text, line);
+    all += line + "\n";
+    std::getline(text, line);
+    all += line + "\n";
+    EXPECT(all.find("options nes") != std::string::npos);
+    EXPECT(all.find("options snes") != std::string::npos);
 
-    EXPECT(client.options(prefixA, "nes", descriptor, error));
-    EXPECT(descriptor.system == "nes");
-    EXPECT(logLines(log) == 1);
-
-    EXPECT(client.options(prefixB, "nes", descriptor, error));
-    EXPECT(logLines(log) == 2);
-
-    EXPECT(client.options(prefixA, "snes", descriptor, error));
-    EXPECT(descriptor.system == "snes");
-    EXPECT(logLines(log) == 3);
-
-    const std::string logText {readFile(log)};
-    EXPECT(logText.find("options nes") != std::string::npos);
-    EXPECT(logText.find("options snes") != std::string::npos);
-}
-
-TEST_CASE(failedOptionsCallDoesNotPoisonDescriptorCache)
-{
-    Configurator::Client::clearDescriptorCache();
-    ProfileDatabaseTestSupport::TempDirectory directory {"es-de-configurator-flaky"};
-    const fs::path marker {directory.path() / "first-call-marker"};
-    const fs::path script {directory.path() / "flaky-configurator.sh"};
-    {
-        std::ofstream file {script};
-        file << "if [ -f " << shellQuote(marker.string()) << " ]; then\n"
-             << "  cat " << shellQuote(fixturePath("configurator-options.json")) << "\n"
-             << "else\n"
-             << "  : > " << shellQuote(marker.string()) << "\n"
-             << "  printf '%s' 'not json'\n"
-             << "fi\n";
-    }
-    const std::string prefix {"sh " + shellQuote(script.string())};
-    Configurator::Client client {std::chrono::milliseconds {3000}};
-    Configurator::Error error;
-    Configurator::OptionDescriptor descriptor;
-
-    EXPECT(!client.options(prefix, "nes", descriptor, error));
-    EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
-    EXPECT(fs::exists(marker));
-    EXPECT(client.options(prefix, "nes", descriptor, error));
+    EXPECT(client.options(scriptPrefix(logPath), "nes", options, error));
     EXPECT(error.message.empty());
-    EXPECT(descriptor.system == "nes");
-    EXPECT(descriptor.components.size() == 2);
+    EXPECT(options.system == "nes");
+    EXPECT(options.rows.size() == 3);
 }
 #endif

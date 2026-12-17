@@ -16,7 +16,7 @@
 #include "components/MenuComponent.h"
 #include "guis/LaunchMenuLayout.h"
 #include "profiles/ConfiguratorClient.h"
-#include "profiles/DeviceLaunchPresets.h"
+#include "profiles/DevicePresets.h"
 #include "profiles/LaunchPresetPicker.h"
 
 #include <functional>
@@ -80,7 +80,7 @@ private:
     MenuComponent mMenu;
     LaunchMenuLayout::RowCursor mRows;
     FileData* mGame;
-    LaunchPresets::DevicePresetReader mDevices;
+    LaunchPresets::DevicePresets mDevices;
     Configurator::Client mClient;
     ProfilePresets::Store* mStore {nullptr};
     LaunchPresets::Picker mPicker;

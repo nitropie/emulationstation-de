@@ -21,7 +21,7 @@ assert-text "broken-device [DEVICE] [INCOMPATIBLE: fake incompatible]"
 assert-text "preset[uuid=cccccccc-3333-4333-8333-333333333333,name=broken-device,kind=device,classification=incompatible,effective=0,source=none,userGameDefault=0,userSystemDefault=0,integrated=1,reason=fake incompatible]"
 assert-text "Broken Choice [USER] [INCOMPATIBLE: fake incompatible]"
 assert-text "preset[uuid=11111111-1111-4111-8111-111111111111,name=Player Choice,kind=user,classification=compatible,effective=0,source=none,userGameDefault=0,userSystemDefault=0,integrated=1,reason=]"
-assert-text "preset[uuid=22222222-2222-4222-8222-222222222222,name=Upgradable Choice,kind=user,classification=upgradable,effective=0,source=none,userGameDefault=0,userSystemDefault=0,integrated=1,reason=]"
+assert-text "preset[uuid=22222222-2222-4222-8222-222222222222,name=Upgradable Choice,kind=user,classification=compatible,effective=0,source=none,userGameDefault=0,userSystemDefault=0,integrated=1,reason=]"
 assert-text "preset[uuid=33333333-3333-4333-8333-333333333333,name=Broken Choice,kind=user,classification=incompatible,effective=0,source=none,userGameDefault=0,userSystemDefault=0,integrated=1,reason=fake incompatible]"
 capture picker-list
 

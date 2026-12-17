@@ -4,9 +4,10 @@
 //  LaunchPresetResolver.h
 //
 //  Resolves the effective launch preset for one game using the agreed precedence:
-//  user game default > device game default (launch_defaults.json) > user system default >
-//  device system default. Each candidate is classified through the configurator's validate
-//  command; an incompatible candidate is skipped so resolution falls through to the next level.
+//  user game default > device game default (launch_defaults.json via preset aliases) > user
+//  system default > device system default. Each candidate is classified through the
+//  configurator's validate command; an incompatible candidate is skipped so resolution falls
+//  through to the next level.
 //
 
 #ifndef ES_APP_PROFILES_LAUNCH_PRESET_RESOLVER_H
@@ -14,7 +15,7 @@
 
 #include "SystemCommand.h"
 #include "profiles/ConfiguratorClient.h"
-#include "profiles/DeviceLaunchPresets.h"
+#include "profiles/DevicePresets.h"
 
 #include <string>
 #include <vector>
@@ -50,7 +51,7 @@ namespace LaunchPresets
     {
     public:
         Resolver(const Configurator::Client& client,
-                 const DevicePresetReader& devices,
+                 const DevicePresets& devices,
                  const ProfilePresets::Store* userStore = nullptr);
 
         // Classifies one preset option set through validate.
@@ -72,7 +73,7 @@ namespace LaunchPresets
 
     private:
         const Configurator::Client& mClient;
-        const DevicePresetReader& mDevices;
+        const DevicePresets& mDevices;
         const ProfilePresets::Store* mUserStore;
     };
 } // namespace LaunchPresets

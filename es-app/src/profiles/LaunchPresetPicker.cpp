@@ -16,9 +16,7 @@
 
 namespace
 {
-    using LaunchPresets::DevicePreset;
-    using LaunchPresets::DevicePresetReader;
-    using LaunchPresets::DeviceSystem;
+    using LaunchPresets::DevicePresets;
     using LaunchPresets::PickerPreset;
     using LaunchPresets::PickerPresetKind;
     using LaunchPresets::PresetSource;
@@ -46,11 +44,13 @@ namespace
         classification = validation.status;
         reason.clear();
         if (classification == Configurator::Classification::Incompatible) {
-            for (const Configurator::ComponentClassification& component : validation.components) {
-                if (component.reason.has_value() && !component.reason->empty()) {
-                    reason = *component.reason;
+            for (const Configurator::Problem& problem : validation.problems) {
+                if (problem.rule.has_value() && !problem.rule->empty()) {
+                    reason = *problem.rule;
                     break;
                 }
+                if (reason.empty())
+                    reason = Configurator::problemKindName(problem.kind);
             }
         }
         return true;
@@ -101,7 +101,7 @@ namespace
 
     void appendStoredPresets(const std::string& system,
                              const std::vector<LaunchCommand>& commands,
-                             const DevicePresetReader& devices,
+                             const DevicePresets& devices,
                              const PickerInputs& inputs,
                              std::vector<PickerPreset>& presets,
                              std::set<std::string>& usedUuids)
@@ -147,11 +147,11 @@ namespace
             usedUuids.insert(uuid);
             presets.push_back(std::move(entry));
         };
-        const DeviceSystem* deviceSystem {devices.findSystem(system)};
+        const Configurator::PresetsDocument* deviceSystem {devices.findSystem(system)};
         if (deviceSystem != nullptr) {
-            for (const DevicePreset& devicePreset : deviceSystem->presets) {
+            for (const Configurator::Preset& devicePreset : deviceSystem->presets) {
                 addPreset(PickerPresetKind::Device, devicePreset.uuid, devicePreset.name,
-                          devicePreset.label, devicePreset.optionSetJson);
+                          std::string {}, Configurator::serializePreset(devicePreset));
             }
         }
         for (const ProfilePresets::UserPreset& userPreset : inputs.userPresets) {
@@ -178,7 +178,7 @@ namespace
     void appendNakedPresets(const std::string& system,
                             const std::string& gameKey,
                             const std::vector<LaunchCommand>& commands,
-                            const DevicePresetReader& devices,
+                            const DevicePresets& devices,
                             const bool hasIntegratedLauncher,
                             std::vector<PickerPreset>& presets,
                             std::set<std::string>& usedUuids)
@@ -272,7 +272,7 @@ namespace LaunchPresets
     bool Picker::loadStructure(const std::string& system,
                                const std::string& gameKey,
                                const std::vector<LaunchCommand>& commands,
-                               const DevicePresetReader& devices,
+                               const DevicePresets& devices,
                                const ProfilePresets::Store* store,
                                std::string& error)
     {
@@ -302,7 +302,7 @@ namespace LaunchPresets
     }
 
     bool Picker::classify(const std::vector<LaunchCommand>& commands,
-                          const DevicePresetReader& devices,
+                          const DevicePresets& devices,
                           const ProfilePresets::Store* store,
                           const Configurator::Client& client,
                           std::string& error)
@@ -394,7 +394,7 @@ namespace LaunchPresets
     bool Picker::load(const std::string& system,
                       const std::string& gameKey,
                       const std::vector<LaunchCommand>& commands,
-                      const DevicePresetReader& devices,
+                      const DevicePresets& devices,
                       const ProfilePresets::Store* store,
                       const Configurator::Client& client,
                       std::string& error)

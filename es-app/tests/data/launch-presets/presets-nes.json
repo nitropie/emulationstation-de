@@ -1,0 +1,48 @@
+{
+  "schema": "nitropod.presets",
+  "version": 1,
+  "system": "nes",
+  "presets": [
+    {
+      "schema": "nitropod.preset",
+      "version": 1,
+      "uuid": "dev-default",
+      "name": "fceumm",
+      "origin": "device",
+      "aliases": ["lr-fceumm"],
+      "template": "nes-retroarch",
+      "selection": { "fake_id": "device-default", "fake_status": "compatible" }
+    },
+    {
+      "schema": "nitropod.preset",
+      "version": 1,
+      "uuid": "dev-game",
+      "name": "fceumm-gamegenie",
+      "origin": "device",
+      "aliases": ["lr-fceumm-gamegenie", "lr-gamegenie"],
+      "template": "nes-retroarch",
+      "selection": { "fake_id": "device-game", "fake_status": "compatible" }
+    },
+    {
+      "schema": "nitropod.preset",
+      "version": 1,
+      "uuid": "dev-other",
+      "name": "nestopia",
+      "origin": "device",
+      "aliases": ["lr-nestopia"],
+      "template": "nes-retroarch",
+      "selection": { "fake_id": "device-other", "fake_status": "compatible" }
+    },
+    {
+      "schema": "nitropod.preset",
+      "version": 1,
+      "uuid": "dev-bad",
+      "name": "broken",
+      "origin": "device",
+      "aliases": ["lr-broken"],
+      "template": "nes-retroarch",
+      "selection": { "fake_id": "device-bad", "fake_status": "incompatible" }
+    }
+  ],
+  "systemDefault": "dev-default"
+}

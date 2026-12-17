@@ -50,7 +50,7 @@
     {
       "launcher_label": "RetroArch",
       "name": "Upgradable Choice",
-      "option_set_json": "{\"schema\":\"nitropie.option-set\",\"version\":1,\"system\":\"nes\",\"components\":{\"fceumm\":{\"version\":1,\"values\":{\"fceumm.game_genie\":false}},\"retroarch\":{\"version\":1,\"values\":{\"core\":\"fceumm\",\"fake_status\":\"upgradable\",\"retroarch.video_threaded\":true}}}}",
+      "option_set_json": "{\"schema\":\"nitropod.preset\",\"version\":1,\"uuid\":\"22222222-2222-4222-8222-222222222222\",\"name\":\"Upgradable Choice\",\"origin\":\"user\",\"template\":\"nes-retroarch\",\"selection\":{\"core\":\"fceumm\",\"fake_status\":\"compatible\",\"fceumm.game_genie\":\"false\",\"retroarch.video_threaded\":\"true\"}}",
       "system": "nes",
       "uuid": "22222222-2222-4222-8222-222222222222"
     }

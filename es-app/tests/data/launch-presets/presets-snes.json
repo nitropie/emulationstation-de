@@ -1,0 +1,28 @@
+{
+  "schema": "nitropod.presets",
+  "version": 1,
+  "system": "snes",
+  "presets": [
+    {
+      "schema": "nitropod.preset",
+      "version": 1,
+      "uuid": "snes-bad-default",
+      "name": "bad_default",
+      "origin": "device",
+      "aliases": ["lr-snes-bad"],
+      "template": "snes-retroarch",
+      "selection": { "fake_id": "snes-bad-default", "fake_status": "incompatible" }
+    },
+    {
+      "schema": "nitropod.preset",
+      "version": 1,
+      "uuid": "snes-fallback",
+      "name": "good_fallback",
+      "origin": "device",
+      "aliases": ["lr-snes-good"],
+      "template": "snes-retroarch",
+      "selection": { "fake_id": "snes-fallback", "fake_status": "compatible" }
+    }
+  ],
+  "systemDefault": "snes-bad-default"
+}

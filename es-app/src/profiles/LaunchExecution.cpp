@@ -8,7 +8,7 @@
 
 #include "Log.h"
 #include "profiles/ConfiguratorClient.h"
-#include "profiles/DeviceLaunchPresets.h"
+#include "profiles/DevicePresets.h"
 #include "profiles/LaunchPresetResolver.h"
 #include "profiles/ProfilePresetStore.h"
 #include "utils/FileSystemUtil.h"
@@ -31,15 +31,18 @@ namespace
         return nullptr;
     }
 
-    void loadDevicePresets(LaunchPresets::DevicePresetReader& devices)
+    void loadDevicePresets(LaunchPresets::DevicePresets& devices,
+                           const Configurator::Client& client,
+                           const std::string& launcherPrefix,
+                           const std::string& system)
     {
         std::string error;
-        if (!devices.loadFile(LaunchPresets::DevicePresetReader::defaultPresetsPath(), error)) {
-            LOG(LogWarning) << "Cannot load device launch presets: " << error;
+        if (!devices.loadSystem(client, launcherPrefix, system, error)) {
+            LOG(LogWarning) << "Cannot load device presets: " << error;
         }
         error.clear();
         if (!devices.loadLaunchDefaultsFile(
-                LaunchPresets::DevicePresetReader::defaultLaunchDefaultsPath(), error)) {
+                LaunchPresets::DevicePresets::defaultLaunchDefaultsPath(), error)) {
             LOG(LogWarning) << "Cannot load launch defaults: " << error;
         }
     }
@@ -130,9 +133,9 @@ namespace LaunchPresets
                          << "\" for system \"" << system << "\"";
         }
         else if (defaultIntegrated != nullptr) {
-            DevicePresetReader devices;
-            loadDevicePresets(devices);
             Configurator::Client client;
+            DevicePresets devices;
+            loadDevicePresets(devices, client, defaultIntegrated->command, system);
             Resolver resolver {client, devices, store};
             ResolvedPreset resolved;
             std::string resolveError;

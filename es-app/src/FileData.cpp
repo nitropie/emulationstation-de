@@ -28,8 +28,6 @@
 #include "views/GamelistView.h"
 #include "views/ViewController.h"
 
-#include "profiles/ConfiguratorClient.h"
-#include "profiles/DeviceLaunchPresets.h"
 #include "profiles/IntegratedLaunch.h"
 #include "profiles/LaunchExecution.h"
 #include "profiles/LaunchPresetMarker.h"

@@ -1303,7 +1303,7 @@ def stage_gamelist_data(fixture_root, home, appdata, copy_profile_state=True):
     with open(os.path.join(appdata, "custom_systems", "es_systems.xml"), "w",
               encoding="utf-8") as handle:
         handle.write(es_systems)
-    for name in ("launch_presets.json", "launch_defaults.json"):
+    for name in ("launch_defaults.json",):
         optional = os.path.join(fixture_root, "custom_systems", name)
         if os.path.isfile(optional):
             shutil.copyfile(optional, os.path.join(appdata, "custom_systems", name))

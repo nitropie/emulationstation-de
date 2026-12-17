@@ -129,7 +129,7 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/AvatarManifest.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ConfiguratorClient.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DaemonRpcClient.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DeviceLaunchPresets.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DevicePresets.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DeviceSettingsStore.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/GuestExit.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/IntegratedLaunch.h
@@ -253,7 +253,7 @@ set(ES_SOURCES
     # Profiles
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/AvatarManifest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ConfiguratorClient.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DeviceLaunchPresets.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DevicePresets.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/IntegratedLaunch.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/LaunchExecution.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/LaunchPresetEditor.cpp

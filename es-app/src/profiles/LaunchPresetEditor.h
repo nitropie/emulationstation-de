@@ -3,8 +3,8 @@
 //  ES-DE Frontend
 //  LaunchPresetEditor.h
 //
-//  Editable copy of one launch preset's option set. The model owns the descriptor-driven option
-//  values, visibleWhen visibility, availability, option-set serialization and Save as preset
+//  Editable copy of one launch preset. The model binds a sparse nitropod.preset selection to
+//  the protocol v2 options rows, owns row values, availability, problems and Save as preset
 //  semantics (a fresh UUID is always assigned; the source preset is never modified).
 //
 
@@ -14,29 +14,32 @@
 #include "profiles/ConfiguratorClient.h"
 #include "profiles/ProfilePresetStore.h"
 
-#include <map>
 #include <optional>
 #include <string>
 #include <vector>
 
 namespace LaunchPresets
 {
-    struct EditorOption {
-        std::string id;
-        std::string component;
-        Configurator::OptionType type {Configurator::OptionType::Bool};
+    struct EditorChoice {
+        std::optional<std::string> value;
         std::string label;
-        std::vector<std::string> values;
-        Configurator::Value value;
-        std::optional<Configurator::VisibleWhen> visibleWhen;
-        bool available {true};
-        std::string unavailableReason;
-        bool visible {true};
     };
 
-    struct EditorComponent {
-        int version {1};
-        std::map<std::string, Configurator::Value> values;
+    struct EditorOption {
+        std::string id;
+        Configurator::RowWidget widget {Configurator::RowWidget::Choice};
+        std::string label;
+        std::optional<std::string> group;
+        std::string onLabel;
+        std::string offLabel;
+        std::vector<EditorChoice> choices;
+        std::optional<std::string> value;
+        bool explicitValue {false};
+        std::optional<std::string> defaultValue;
+        bool available {true};
+        std::string unavailableReason;
+        std::vector<Configurator::RowProblem> problems;
+        bool visible {true};
     };
 
     std::string generatePresetUuidV4();
@@ -44,14 +47,14 @@ namespace LaunchPresets
     class PresetEditor
     {
     public:
-        // Copies the source option set and binds it to the descriptor. The source JSON string is
-        // retained verbatim for comparison and is never mutated.
-        bool load(const Configurator::OptionDescriptor& descriptor,
+        // Copies the source preset selection and binds it to the options rows. The source JSON
+        // string is retained verbatim for comparison and is never mutated.
+        bool load(const Configurator::OptionsDocument& options,
                   const std::string& system,
                   const std::string& sourcePresetUuid,
                   const std::string& sourcePresetName,
                   const std::string& launcherLabel,
-                  const std::string& sourceOptionSetJson,
+                  const std::string& sourcePresetJson,
                   std::string& error);
 
         const std::vector<EditorOption>& options() const { return mOptions; }
@@ -61,16 +64,17 @@ namespace LaunchPresets
         const std::string& sourcePresetName() const { return mSourcePresetName; }
         const std::string& launcherLabel() const { return mLauncherLabel; }
         const std::string& sourceOptionSetJson() const { return mSourceOptionSetJson; }
+        const Configurator::Preset& preset() const { return mPreset; }
 
         bool setValue(const std::string& optionId,
-                      const Configurator::Value& value,
+                      const std::optional<std::string>& value,
                       std::string& error);
-        bool setBool(const std::string& optionId, bool value, std::string& error);
-        bool setEnum(const std::string& optionId, const std::string& value, std::string& error);
+        bool setSwitch(const std::string& optionId, bool on, std::string& error);
+        bool setChoice(const std::string& optionId,
+                       const std::optional<std::string>& value,
+                       std::string& error);
 
-        void refreshVisibility();
-
-        // Compact, deterministic JSON of the edited copy. The source preset is unchanged.
+        // Compact, deterministic nitropod.preset JSON of the edited copy.
         std::string optionSetJson() const;
 
         // Persists a new user preset with a fresh UUIDv4. Duplicate equivalent presets are
@@ -86,7 +90,7 @@ namespace LaunchPresets
         std::string mSourcePresetName;
         std::string mLauncherLabel;
         std::string mSourceOptionSetJson;
-        std::map<std::string, EditorComponent> mComponents;
+        Configurator::Preset mPreset;
         std::vector<EditorOption> mOptions;
     };
 } // namespace LaunchPresets

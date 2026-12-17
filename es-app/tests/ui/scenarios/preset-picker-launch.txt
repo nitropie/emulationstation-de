@@ -10,7 +10,7 @@ wait-frames 5
 key return down
 key return up
 wait-text "launch-presets screen=presets" 300
-assert-text "preset[uuid=22222222-2222-4222-8222-222222222222,name=Upgradable Choice,kind=user,classification=upgradable,effective=0,source=none,userGameDefault=0,userSystemDefault=0,integrated=1,reason=]"
+assert-text "preset[uuid=22222222-2222-4222-8222-222222222222,name=Upgradable Choice,kind=user,classification=compatible,effective=0,source=none,userGameDefault=0,userSystemDefault=0,integrated=1,reason=]"
 
 # Upgradable Choice is row 6 (index 5).
 key down down

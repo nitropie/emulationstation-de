@@ -114,7 +114,7 @@ TEST_CASE(perLaunchOptionSetWritesVerbatimInRuntimeDirAndIsRemoved)
     setenv("XDG_RUNTIME_DIR", runtime.c_str(), 1);
 
     const std::string optionSet {
-        R"({"schema":"nitropie.option-set","version":1,"system":"nes","components":{}})"};
+        R"({"schema":"nitropod.preset","version":1,"uuid":"test","name":"Test","origin":"user","template":"nes-retroarch","selection":{}})"};
     LaunchPresets::PerLaunchOptionSetFile file;
     std::string error;
     EXPECT(file.write(optionSet, error));
@@ -162,7 +162,7 @@ TEST_CASE(configuratorErrorTextParsesDocumentedJsonMessage)
 {
     Configurator::Error error;
     EXPECT(Configurator::parseErrorText(
-        R"({"schema":"nitropie.configurator.error","version":1,"code":"config_error","message":"gamegenie.nes not installed"})",
+        R"({"schema":"nitropod.error","version":1,"code":"config_error","message":"gamegenie.nes not installed"})",
         error));
     EXPECT(error.kind == Configurator::ErrorKind::ConfigError);
     EXPECT(error.code == "config_error");
@@ -171,8 +171,10 @@ TEST_CASE(configuratorErrorTextParsesDocumentedJsonMessage)
     EXPECT(!Configurator::parseErrorText(
         R"({"schema":"wrong","version":1,"code":"config_error","message":"x"})", error));
     EXPECT(!Configurator::parseErrorText(
-        R"({"schema":"nitropie.configurator.error","version":2,"code":"config_error","message":"x"})",
+        R"({"schema":"nitropie.configurator.error","version":1,"code":"config_error","message":"x"})",
         error));
+    EXPECT(!Configurator::parseErrorText(
+        R"({"schema":"nitropod.error","version":2,"code":"config_error","message":"x"})", error));
 }
 
 TEST_CASE(persistAdHocDefaultStoresConfigurationAndGameDefault)
@@ -187,7 +189,7 @@ TEST_CASE(persistAdHocDefaultStoresConfigurationAndGameDefault)
     std::string error;
     const std::string sourceUuid {"aaaaaaaa-1111-4111-8111-111111111111"};
     const std::string optionSet {
-        R"({"schema":"nitropie.option-set","version":1,"system":"nes","components":{"retroarch":{"version":1,"values":{"retroarch.video_threaded":false}}}})"};
+        R"({"schema":"nitropod.preset","version":1,"uuid":"test","name":"Test","origin":"user","template":"nes-retroarch","selection":{"retroarch.video_threaded":"false"}})"};
 
     EXPECT(LaunchPresets::persistAdHocDefault(&store, "nes", "Ad Hoc Game.nes", optionSet,
                                               sourceUuid, error));
@@ -240,7 +242,7 @@ TEST_CASE(activeAdHocCheckFollowsStoredDefaultAndEffectiveResolution)
     const std::string sourceUuid {"aaaaaaaa-1111-4111-8111-111111111111"};
     EXPECT(
         store.createUserPreset({sourceUuid, "Source", "nes", "RetroArch",
-                                LaunchPresetTestSupport::optionSet("nes", "source", "compatible")},
+                                LaunchPresetTestSupport::presetJson("nes", "source", "compatible")},
                                error));
 
     EXPECT(!LaunchPresets::hasStoredAdHocDefault(&store, "nes", "Ad Hoc Game.nes"));
@@ -251,7 +253,7 @@ TEST_CASE(activeAdHocCheckFollowsStoredDefaultAndEffectiveResolution)
     // An ad-hoc configuration without the ad-hoc game default is not active.
     EXPECT(store.setAdHocConfiguration(
         {"nes", "Ad Hoc Game.nes",
-         LaunchPresetTestSupport::optionSet("nes", "ad-hoc", "compatible"), sourceUuid},
+         LaunchPresetTestSupport::presetJson("nes", "ad-hoc", "compatible"), sourceUuid},
         error));
     EXPECT(!LaunchPresets::hasStoredAdHocDefault(&store, "nes", "Ad Hoc Game.nes"));
     EXPECT(!LaunchPresets::isAdHocConfigurationEffective(
@@ -279,7 +281,7 @@ TEST_CASE(activeAdHocCheckFollowsStoredDefaultAndEffectiveResolution)
     // effective preset is not the ad-hoc configuration and the marker must not show.
     EXPECT(store.setAdHocConfiguration(
         {"nes", "Ad Hoc Game.nes",
-         LaunchPresetTestSupport::optionSet("nes", "ad-hoc-bad", "incompatible"), sourceUuid},
+         LaunchPresetTestSupport::presetJson("nes", "ad-hoc-bad", "incompatible"), sourceUuid},
         error));
     EXPECT(store.setUserGameDefault(
         "nes", "Ad Hoc Game.nes",
@@ -390,7 +392,7 @@ namespace
             selection.launcherLabel = "RetroArch";
             selection.presetUuid = "aaaaaaaa-1111-4111-8111-111111111111";
             selection.optionSetJson =
-                R"({"schema":"nitropie.option-set","version":1,"system":"nes","components":{}})";
+                R"({"schema":"nitropod.preset","version":1,"uuid":"test","name":"Test","origin":"user","template":"nes-retroarch","selection":{}})";
             game->launchGame(selection);
         }
         else {

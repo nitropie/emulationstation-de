@@ -20,7 +20,7 @@
 #include "guis/GuiTextEditKeyboardPopup.h"
 #include "guis/GuiTextEditPopup.h"
 #include "profiles/ConfiguratorClient.h"
-#include "profiles/DeviceLaunchPresets.h"
+#include "profiles/DevicePresets.h"
 #include "profiles/ProfileMode.h"
 #include "profiles/ProfilePresetStore.h"
 #include "profiles/ProfileRecordKey.h"
@@ -34,19 +34,23 @@
 
 namespace
 {
-    std::string optionValueText(const Configurator::Value& value)
+    std::string optionValueText(const std::optional<std::string>& value)
     {
-        switch (value.kind) {
-            case Configurator::ValueKind::Bool:
-                return value.boolean ? "true" : "false";
-            case Configurator::ValueKind::String:
-                return value.text;
-            case Configurator::ValueKind::Integer:
-                return std::to_string(value.integer);
-            case Configurator::ValueKind::Number:
-                return std::to_string(value.number);
-        }
-        return "";
+        return value.has_value() ? *value : "null";
+    }
+
+    std::string choiceKey(const std::optional<std::string>& value)
+    {
+        return value.has_value() ? "v:" + *value : "null";
+    }
+
+    std::optional<std::string> choiceValue(const std::string& key)
+    {
+        if (key == "null")
+            return std::nullopt;
+        if (key.rfind("v:", 0) == 0)
+            return key.substr(2);
+        return std::nullopt;
     }
 
     void showMessage(const std::string& title, const std::string& detail = std::string {})
@@ -106,13 +110,11 @@ namespace
             return false;
         }
 
-        // Each editor open refreshes the descriptor cache so runtime launcher availability is
-        // not stale for the lifetime of the process.
-        Configurator::Client::clearDescriptorCache();
         Configurator::Client client;
-        Configurator::OptionDescriptor descriptor;
+        Configurator::OptionsDocument options;
         Configurator::Error clientError;
-        if (!client.options(integrated->command, system, descriptor, clientError)) {
+        if (!client.optionsWithConfig(integrated->command, system, optionSetJson, options,
+                                      clientError)) {
             error = "cannot load the option descriptor: " + clientError.describe();
             showMessage(
                 _("OPTION EDITOR"),
@@ -126,7 +128,7 @@ namespace
                                                                          launcherLabel};
         LaunchPresets::PresetEditor editor;
         std::string loadError;
-        if (!editor.load(descriptor, system, sourceUuid, sourceName, resolvedLauncherLabel,
+        if (!editor.load(options, system, sourceUuid, sourceName, resolvedLauncherLabel,
                          optionSetJson, loadError)) {
             error = "cannot open the option set: " + loadError;
             showMessage(_("OPTION EDITOR"),
@@ -244,9 +246,13 @@ void GuiOptionEditor::rebuildRows(const std::string& focusKey)
         }
         row.addElement(labelText, true);
 
-        if (option.type == Configurator::OptionType::Bool) {
-            auto toggle {std::make_shared<SwitchComponent>(option.value.boolean)};
-            toggle->setState(option.value.boolean);
+        if (option.widget == Configurator::RowWidget::Switch) {
+            const bool initialState {
+                option.value.has_value() ?
+                    *option.value == option.onLabel :
+                    (option.defaultValue.has_value() && *option.defaultValue == option.onLabel)};
+            auto toggle {std::make_shared<SwitchComponent>(initialState)};
+            toggle->setState(initialState);
             toggle->setChangedColor(mMenuColorBlue);
             const std::string optionId {option.id};
             const std::weak_ptr<SwitchComponent> weakToggle {toggle};
@@ -255,7 +261,7 @@ void GuiOptionEditor::rebuildRows(const std::string& focusKey)
                     return;
                 if (const auto control = weakToggle.lock()) {
                     std::string error;
-                    if (!mEditor.setBool(optionId, control->getState(), error)) {
+                    if (!mEditor.setSwitch(optionId, control->getState(), error)) {
                         LOG(LogWarning)
                             << "Could not change option \"" << optionId << "\": " << error;
                     }
@@ -271,24 +277,22 @@ void GuiOptionEditor::rebuildRows(const std::string& focusKey)
         else {
             auto list {std::make_shared<OptionListComponent<std::string>>(option.label, false)};
             bool selected {false};
-            for (const std::string& value : option.values) {
-                const bool isCurrent {option.value.kind == Configurator::ValueKind::String &&
-                                      option.value.text == value};
-                list->add(value, value, isCurrent);
+            for (const LaunchPresets::EditorChoice& choice : option.choices) {
+                const bool isCurrent {option.value == choice.value};
+                list->add(choice.label, choiceKey(choice.value), isCurrent);
                 selected = selected || isCurrent;
             }
-            if (!selected && option.value.kind == Configurator::ValueKind::String &&
-                !option.value.text.empty())
-                list->add(option.value.text, option.value.text, true);
+            if (!selected && option.value.has_value())
+                list->add(optionValueText(option.value), choiceKey(option.value), true);
             const std::string optionId {option.id};
             const std::weak_ptr<OptionListComponent<std::string>> weakList {list};
-            list->setCallback([this, alive = mAlive, optionId, weakList](const std::string& value) {
+            list->setCallback([this, alive = mAlive, optionId, weakList](const std::string& key) {
                 if (alive == nullptr || !*alive || mActionQueued)
                     return;
                 if (weakList.expired())
                     return;
                 std::string error;
-                if (!mEditor.setEnum(optionId, value, error)) {
+                if (!mEditor.setChoice(optionId, choiceValue(key), error)) {
                     LOG(LogWarning) << "Could not change option \"" << optionId << "\": " << error;
                 }
                 queueAction([this, optionId] { rebuildRows("option:" + optionId); });
@@ -416,24 +420,29 @@ namespace OptionEditor
         }
         const std::string system {gameSystem->getName()};
 
-        LaunchPresets::DevicePresetReader devices;
+        Configurator::Client client;
+        LaunchPresets::DevicePresets devices;
         std::string deviceError;
-        const bool devicesLoaded {
-            devices.loadFile(LaunchPresets::DevicePresetReader::defaultPresetsPath(), deviceError)};
+        const LaunchCommand* integrated {SystemCommands::findIntegratedCommand(
+            gameSystem->getSystemEnvData()->mLaunchCommands, system)};
+        bool devicesLoaded {false};
+        if (integrated != nullptr)
+            devicesLoaded = devices.loadSystem(client, integrated->command, system, deviceError);
+        else
+            deviceError = "system \"" + system + "\" has no integrated launcher";
         std::string sourceUuid;
         std::string sourceName;
         std::string launcherLabel;
         std::string optionSetJson;
         if (devicesLoaded) {
-            const LaunchPresets::DevicePreset* devicePreset {
-                devices.findPreset(system, presetIdentifier)};
+            const Configurator::Preset* devicePreset {devices.findPreset(system, presetIdentifier)};
             if (devicePreset == nullptr)
                 devicePreset = devices.resolveLaunchDefaultLabel(system, presetIdentifier);
             if (devicePreset != nullptr) {
                 sourceUuid = devicePreset->uuid;
                 sourceName = devicePreset->name;
-                launcherLabel = devicePreset->label;
-                optionSetJson = devicePreset->optionSetJson;
+                launcherLabel.clear();
+                optionSetJson = Configurator::serializePreset(*devicePreset);
             }
         }
 
@@ -494,15 +503,17 @@ namespace OptionEditor
         }
         const std::string system {gameSystem->getName()};
         std::string sourceName;
-        LaunchPresets::DevicePresetReader devices;
-        std::string deviceError;
-        if (!devices.loadFile(LaunchPresets::DevicePresetReader::defaultPresetsPath(),
-                              deviceError)) {
-            LOG(LogWarning) << "Cannot load device launch presets: " << deviceError;
-        }
-        else {
-            if (const LaunchPresets::DevicePreset* devicePreset {
-                    devices.findPreset(system, sourcePresetUuid)}) {
+        const LaunchCommand* integrated {SystemCommands::findIntegratedCommand(
+            gameSystem->getSystemEnvData()->mLaunchCommands, system)};
+        if (integrated != nullptr) {
+            Configurator::Client client;
+            LaunchPresets::DevicePresets devices;
+            std::string deviceError;
+            if (!devices.loadSystem(client, integrated->command, system, deviceError)) {
+                LOG(LogWarning) << "Cannot load device presets: " << deviceError;
+            }
+            else if (const Configurator::Preset* devicePreset {
+                         devices.findPreset(system, sourcePresetUuid)}) {
                 sourceName = devicePreset->name;
             }
         }

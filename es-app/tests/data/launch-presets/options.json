@@ -1,0 +1,48 @@
+{
+  "schema": "nitropod.options",
+  "version": 1,
+  "system": "nes",
+  "template": "nes-retroarch",
+  "rows": [
+    {
+      "path": "core",
+      "widget": "choice",
+      "label": "Core",
+      "choices": [
+        { "value": "fceumm", "label": "Nintendo - NES / Famicom (FCEUmm)" },
+        { "value": "nestopia", "label": "Nintendo - NES / Famicom (Nestopia UE)" }
+      ],
+      "value": "fceumm",
+      "explicit": false,
+      "default": "fceumm",
+      "availability": { "available": true },
+      "problems": []
+    },
+    {
+      "path": "retroarch.video_threaded",
+      "widget": "switch",
+      "label": "Threaded video",
+      "group": "Video",
+      "on": "true",
+      "off": "false",
+      "value": "true",
+      "explicit": false,
+      "default": "true",
+      "availability": { "available": true },
+      "problems": []
+    },
+    {
+      "path": "fceumm.game_genie",
+      "widget": "switch",
+      "label": "Lock-on Game Genie",
+      "group": "Cheats",
+      "on": "true",
+      "off": "false",
+      "value": "false",
+      "explicit": false,
+      "default": "false",
+      "availability": { "available": false, "reason": "gamegenie.nes not installed" },
+      "problems": []
+    }
+  ]
+}

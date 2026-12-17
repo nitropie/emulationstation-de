@@ -1,39 +1,48 @@
 {
-  "schema": "nitropie.configurator.options",
+  "schema": "nitropod.options",
   "version": 1,
   "system": "nes",
-  "components": [
-    { "id": "retroarch", "version": 1 },
-    { "id": "fceumm", "version": 1 }
-  ],
-  "options": [
+  "template": "nes-retroarch",
+  "rows": [
     {
-      "id": "core",
-      "component": "retroarch",
-      "type": "enum",
+      "path": "core",
+      "widget": "choice",
       "label": "Core",
+      "choices": [
+        { "value": "fceumm", "label": "fceumm" },
+        { "value": "nestopia", "label": "nestopia" }
+      ],
+      "value": "fceumm",
+      "explicit": false,
       "default": "fceumm",
-      "values": ["fceumm", "nestopia"],
-      "visibleWhen": null,
-      "availability": { "available": true, "reason": null }
+      "availability": { "available": true },
+      "problems": []
     },
     {
-      "id": "retroarch.video_threaded",
-      "component": "retroarch",
-      "type": "bool",
+      "path": "retroarch.video_threaded",
+      "widget": "switch",
       "label": "Threaded video",
-      "default": true,
-      "visibleWhen": null,
-      "availability": { "available": true, "reason": null }
+      "group": "Video",
+      "on": "true",
+      "off": "false",
+      "value": "true",
+      "explicit": false,
+      "default": "true",
+      "availability": { "available": true },
+      "problems": []
     },
     {
-      "id": "fceumm.game_genie",
-      "component": "fceumm",
-      "type": "bool",
+      "path": "fceumm.game_genie",
+      "widget": "switch",
       "label": "Lock-on Game Genie",
-      "default": false,
-      "visibleWhen": { "option": "core", "value": "fceumm" },
-      "availability": { "available": false, "reason": "gamegenie.nes not installed" }
+      "group": "Cheats",
+      "on": "true",
+      "off": "false",
+      "value": "false",
+      "explicit": false,
+      "default": "false",
+      "availability": { "available": false, "reason": "gamegenie.nes not installed" },
+      "problems": []
     }
   ]
 }

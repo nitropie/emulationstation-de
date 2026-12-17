@@ -8,7 +8,7 @@
 
 #include "Log.h"
 #include "profiles/ConfiguratorClient.h"
-#include "profiles/DeviceLaunchPresets.h"
+#include "profiles/DevicePresets.h"
 #include "profiles/LaunchPresetResolver.h"
 #include "profiles/ProfilePresetStore.h"
 
@@ -27,19 +27,21 @@ namespace
         return cache;
     }
 
-    bool loadDevicePresets(LaunchPresets::DevicePresetReader& devices)
+    bool loadDevicePresets(LaunchPresets::DevicePresets& devices,
+                           const Configurator::Client& client,
+                           const std::string& launcherPrefix,
+                           const std::string& system)
     {
         std::string error;
         bool loaded {true};
-        if (!devices.loadFile(LaunchPresets::DevicePresetReader::defaultPresetsPath(), error)) {
-            LOG(LogWarning) << "Cannot load device launch presets: " << error;
+        if (!devices.loadSystem(client, launcherPrefix, system, error)) {
+            LOG(LogWarning) << "Cannot load device presets: " << error;
             loaded = false;
         }
         error.clear();
         if (!devices.loadLaunchDefaultsFile(
-                LaunchPresets::DevicePresetReader::defaultLaunchDefaultsPath(), error)) {
+                LaunchPresets::DevicePresets::defaultLaunchDefaultsPath(), error)) {
             LOG(LogWarning) << "Cannot load launch defaults: " << error;
-            loaded = false;
         }
         return loaded;
     }
@@ -122,8 +124,6 @@ namespace LaunchPresets
         if (defaults.empty())
             return;
 
-        DevicePresetReader devices;
-        loadDevicePresets(devices);
         std::map<std::string, const IntegratedSystemCommands*> systemsByName;
         for (const IntegratedSystemCommands& entry : systems)
             systemsByName.emplace(entry.system, &entry);
@@ -136,6 +136,9 @@ namespace LaunchPresets
             const LaunchCommand* integrated {
                 SystemCommands::findIntegratedCommand(systemFound->second->commands, entry.system)};
             if (integrated == nullptr)
+                continue;
+            DevicePresets devices;
+            if (!loadDevicePresets(devices, client, integrated->command, entry.system))
                 continue;
             Resolver resolver {client, devices, store};
             ResolvedPreset resolved;

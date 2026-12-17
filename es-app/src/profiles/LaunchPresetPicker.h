@@ -14,7 +14,7 @@
 
 #include "SystemCommand.h"
 #include "profiles/ConfiguratorClient.h"
-#include "profiles/DeviceLaunchPresets.h"
+#include "profiles/DevicePresets.h"
 #include "profiles/LaunchPresetResolver.h"
 #include "profiles/ProfileRbac.h"
 
@@ -88,18 +88,18 @@ namespace LaunchPresets
         bool loadStructure(const std::string& system,
                            const std::string& gameKey,
                            const std::vector<LaunchCommand>& commands,
-                           const DevicePresetReader& devices,
+                           const DevicePresets& devices,
                            const ProfilePresets::Store* store,
                            std::string& error);
         bool classify(const std::vector<LaunchCommand>& commands,
-                      const DevicePresetReader& devices,
+                      const DevicePresets& devices,
                       const ProfilePresets::Store* store,
                       const Configurator::Client& client,
                       std::string& error);
         bool load(const std::string& system,
                   const std::string& gameKey,
                   const std::vector<LaunchCommand>& commands,
-                  const DevicePresetReader& devices,
+                  const DevicePresets& devices,
                   const ProfilePresets::Store* store,
                   const Configurator::Client& client,
                   std::string& error);

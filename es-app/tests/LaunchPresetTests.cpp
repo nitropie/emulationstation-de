@@ -3,8 +3,8 @@
 //  ES-DE Frontend
 //  LaunchPresetTests.cpp
 //
-//  Test cases for the device launch-preset reader, legacy alias resolution and Q3 preset
-//  precedence with incompatible-default skipping using the fake configurator fixture.
+//  Test cases for device presets loaded through `presets --system`, legacy alias resolution and
+//  Q3 preset precedence with incompatible-default skipping using the fake configurator fixture.
 //
 
 #include "TestHarness.h"
@@ -12,7 +12,7 @@
 #include "TestEnvironment.h"
 
 #include "profiles/ConfiguratorClient.h"
-#include "profiles/DeviceLaunchPresets.h"
+#include "profiles/DevicePresets.h"
 #include "profiles/LaunchPresetResolver.h"
 #include "profiles/ProfileDatabase.h"
 #include "profiles/ProfilePresetStore.h"
@@ -29,7 +29,7 @@ namespace
     namespace fs = std::filesystem;
     using LaunchPresetTestSupport::fixturePath;
     using LaunchPresetTestSupport::loadDevices;
-    using LaunchPresetTestSupport::optionSet;
+    using LaunchPresetTestSupport::presetJson;
     using LaunchPresetTestSupport::scriptPrefix;
     using LaunchPresetTestSupport::shellQuote;
 
@@ -40,191 +40,92 @@ namespace
                           const std::string& status,
                           std::string& error)
     {
-        return store.createUserPreset(ProfilePresets::UserPreset {uuid, name, "nes", "RetroArch",
-                                                                  optionSet("nes", fakeId, status)},
-                                      error);
+        return store.createUserPreset(
+            ProfilePresets::UserPreset {uuid, name, "nes", "RetroArch",
+                                        presetJson("nes", fakeId, status, uuid, name)},
+            error);
     }
 } // namespace
 
-TEST_CASE(devicePresetReaderResolvesLegacyAliasesAndLaunchDefaults)
+TEST_CASE(devicePresetsResolveAliasesAndLaunchDefaults)
 {
-    LaunchPresets::DevicePresetReader reader;
+    LaunchPresets::DevicePresets devices;
     std::string error;
-    EXPECT(loadDevices(reader, error));
+    EXPECT(loadDevices(devices, error));
     EXPECT(error.empty());
 
-    const LaunchPresets::DevicePreset* altGameGenie {
-        reader.resolveAltEmulatorValue("nes", "lr-fceumm-gamegenie")};
+    const Configurator::PresetsDocument* nes {devices.findSystem("nes")};
+    EXPECT(nes != nullptr);
+    if (nes != nullptr) {
+        EXPECT(nes->system == "nes");
+        EXPECT(nes->presets.size() == 4);
+        EXPECT(nes->systemDefault == "dev-default");
+    }
+    const Configurator::Preset* defaultPreset {devices.findSystemDefault("nes")};
+    EXPECT(defaultPreset != nullptr);
+    if (defaultPreset != nullptr) {
+        EXPECT(defaultPreset->uuid == "dev-default");
+        EXPECT(defaultPreset->name == "fceumm");
+        EXPECT(defaultPreset->templateId == "nes-retroarch");
+        EXPECT(Configurator::serializePreset(*defaultPreset).find("device-default") !=
+               std::string::npos);
+    }
+
+    const Configurator::Preset* altGameGenie {
+        devices.resolveAltEmulatorValue("nes", "lr-fceumm-gamegenie")};
     EXPECT(altGameGenie != nullptr);
     if (altGameGenie != nullptr) {
         EXPECT(altGameGenie->uuid == "dev-game");
         EXPECT(altGameGenie->name == "fceumm-gamegenie");
-        EXPECT(altGameGenie->optionSetJson.find("device-game") != std::string::npos);
+        EXPECT(Configurator::serializePreset(*altGameGenie).find("device-game") !=
+               std::string::npos);
     }
-
-    const LaunchPresets::DevicePreset* altDefault {
-        reader.resolveAltEmulatorValue("nes", "lr-fceumm")};
+    const Configurator::Preset* altDefault {devices.resolveAltEmulatorValue("nes", "lr-fceumm")};
     EXPECT(altDefault != nullptr);
     if (altDefault != nullptr)
         EXPECT(altDefault->uuid == "dev-default");
 
-    const LaunchPresets::DevicePreset* launchDefaultGame {
-        reader.resolveLaunchDefault("nes", "Device Game (USA).nes")};
+    const Configurator::Preset* launchDefaultGame {
+        devices.resolveLaunchDefault("nes", "Device Game (USA).nes")};
     EXPECT(launchDefaultGame != nullptr);
     if (launchDefaultGame != nullptr)
         EXPECT(launchDefaultGame->uuid == "dev-game");
 
-    const LaunchPresets::DevicePreset* launchAlias {
-        reader.resolveLaunchDefaultLabel("nes", "lr-nestopia")};
+    const Configurator::Preset* launchAlias {
+        devices.resolveLaunchDefaultLabel("nes", "lr-nestopia")};
     EXPECT(launchAlias != nullptr);
     if (launchAlias != nullptr)
         EXPECT(launchAlias->uuid == "dev-other");
 
-    const LaunchPresets::DevicePreset* launchLabel {
-        reader.resolveLaunchDefault("nes", "Label Game.nes")};
-    EXPECT(launchLabel != nullptr);
-    if (launchLabel != nullptr)
-        EXPECT(launchLabel->uuid == "dev-default");
+    const Configurator::Preset* launchAliasByDefault {
+        devices.resolveLaunchDefault("nes", "Label Game.nes")};
+    EXPECT(launchAliasByDefault != nullptr);
+    if (launchAliasByDefault != nullptr)
+        EXPECT(launchAliasByDefault->uuid == "dev-default");
 
-    const std::string* label {reader.launchDefaultLabel("nes", "Device Game (USA).nes")};
+    const Configurator::Preset* launchByName {devices.resolveLaunchDefaultLabel("nes", "nestopia")};
+    EXPECT(launchByName != nullptr);
+    if (launchByName != nullptr)
+        EXPECT(launchByName->uuid == "dev-other");
+
+    const std::string* label {devices.launchDefaultLabel("nes", "Device Game (USA).nes")};
     EXPECT(label != nullptr);
     if (label != nullptr)
         EXPECT(*label == "lr-fceumm-gamegenie");
 
-    EXPECT(reader.resolveAltEmulatorValue("nes", "unknown") == nullptr);
-    EXPECT(reader.resolveLaunchDefaultLabel("nes", "unknown") == nullptr);
-    EXPECT(reader.resolveLaunchDefault("nes", "Unknown Game.nes") == nullptr);
-    EXPECT(reader.launchDefaultLabel("nes", "Unknown Game.nes") == nullptr);
+    EXPECT(devices.resolveAltEmulatorValue("nes", "unknown") == nullptr);
+    EXPECT(devices.resolveLaunchDefaultLabel("nes", "unknown") == nullptr);
+    EXPECT(devices.resolveLaunchDefault("nes", "Unknown Game.nes") == nullptr);
+    EXPECT(devices.launchDefaultLabel("nes", "Unknown Game.nes") == nullptr);
 }
 
-namespace
+TEST_CASE(devicePresetsKeepStateOnLaunchDefaultErrors)
 {
-    std::string testPreset(const std::string& uuid,
-                           const std::string& name,
-                           const std::string& label,
-                           const std::string& aliases,
-                           const bool systemDefault,
-                           const std::string& optionSetJson = {})
-    {
-        return R"({"uuid":")" + uuid + R"(","name":")" + name + R"(","label":")" + label +
-               R"(","aliases":[)" + aliases + R"(],"systemDefault":)" +
-               (systemDefault ? "true" : "false") + R"(,"optionSet":)" +
-               (optionSetJson.empty() ?
-                    R"({"schema":"nitropie.option-set","version":1,"system":"nes","components":{"retroarch":{"version":1,"values":{}}}})" :
-                    optionSetJson) +
-               "}";
-    }
-
-    std::string testPresetDocument(const std::string& presets)
-    {
-        return R"({"schema":"nitropie.launch-presets","version":1,"systems":{"nes":{"presets":[)" +
-               presets + R"(]}}})";
-    }
-} // namespace
-
-TEST_CASE(devicePresetReaderRejectsMalformedDocumentsAndKeepsState)
-{
-    LaunchPresets::DevicePresetReader reader;
+    LaunchPresets::DevicePresets devices;
     std::string error;
-    const std::string valid {
-        testPresetDocument(testPreset("dev-a", "Preserved", "RetroArch", "", false))};
-    EXPECT(reader.loadFromJson(valid, error));
+    EXPECT(loadDevices(devices, error));
     EXPECT(error.empty());
-    EXPECT(reader.findPreset("nes", "dev-a") != nullptr);
-
-    const auto rejects = [&reader, &error](const std::string& json,
-                                           const std::string& expectedFragment) {
-        error.clear();
-        const bool loaded {reader.loadFromJson(json, error)};
-        EXPECT(!loaded);
-        EXPECT(!error.empty());
-        EXPECT(error.find(expectedFragment) != std::string::npos);
-        const LaunchPresets::DevicePreset* preserved {reader.findPreset("nes", "dev-a")};
-        EXPECT(preserved != nullptr && preserved->name == "Preserved" &&
-               preserved->label == "RetroArch");
-    };
-
-    rejects(R"({"schema":"nitropie.launch-presets","version":1,"systems":{},"systems":{}})",
-            "duplicate JSON key");
-    rejects(
-        R"({"schema":"nitropie.launch-presets","version":1,"systems":{"nes":{"presets":[{"uuid":"a","uuid":"b","name":"n","label":"l","systemDefault":false,"optionSet":{"schema":"nitropie.option-set","version":1,"system":"nes","components":{"retroarch":{"version":1,"values":{}}}}}]}}})",
-        "duplicate JSON key");
-    rejects(R"({"schema":"nitropie.launch-presets","version":1,"systems":{},"extra":true})",
-            "unexpected member");
-    rejects(
-        R"({"schema":"nitropie.launch-presets","version":1,"systems":{"nes":{"presets":[],"extra":true}}})",
-        "unexpected member");
-    rejects(
-        testPresetDocument(
-            R"({"uuid":"dev-x","name":"X","label":"RetroArch","aliases":[],"systemDefault":false,"optionSet":{"schema":"nitropie.option-set","version":1,"system":"nes","components":{"retroarch":{"version":1,"values":{}}}},"extra":true})"),
-        "unexpected member");
-    rejects(R"({"schema":"wrong","version":1,"systems":{}})", "invalid schema");
-    rejects(R"({"schema":"nitropie.launch-presets","version":2,"systems":{}})", "invalid version");
-    rejects(R"({"schema":"nitropie.launch-presets","version":true,"systems":{}})",
-            "invalid version");
-    rejects(R"({"schema":"nitropie.launch-presets","version":1})", "missing \"systems\"");
-    rejects(R"({"schema":"nitropie.launch-presets","version":1,"systems":[]})",
-            "no systems object");
-    rejects(R"({"schema":"nitropie.launch-presets","version":1,"systems":{"":{"presets":[]}}})",
-            "empty system name");
-    rejects(R"({"schema":"nitropie.launch-presets","version":1,"systems":{"nes":[]}})",
-            "is not an object");
-    rejects(R"({"schema":"nitropie.launch-presets","version":1,"systems":{"nes":{"presets":[]}}})",
-            "has no presets");
-
-    rejects(testPresetDocument(testPreset("same", "One", "RetroArch", "", false) + "," +
-                               testPreset("same", "Two", "RetroArch", "", false)),
-            "duplicate preset uuid");
-    rejects(testPresetDocument(testPreset("one", "Same", "RetroArch", "", false) + "," +
-                               testPreset("two", "Same", "RetroArch", "", false)),
-            "duplicate preset name");
-    rejects(testPresetDocument(testPreset("one", "One", "RetroArch", "\"dual\",\"dual\"", false)),
-            "duplicate preset alias");
-    rejects(testPresetDocument(testPreset("one", "One", "RetroArch", "\"a\"", false) + "," +
-                               testPreset("two", "Two", "RetroArch", "\"a\"", false)),
-            "duplicate preset alias");
-    rejects(testPresetDocument(testPreset("one", "One", "RetroArch", "", true) + "," +
-                               testPreset("two", "Two", "RetroArch", "", true)),
-            "multiple systemDefault");
-    rejects(
-        testPresetDocument(testPreset(
-            "one", "One", "RetroArch", "", false,
-            R"({"schema":"nitropie.option-set","version":1,"system":"nes","components":{"retroarch":{"version":1,"values":{"key":[]}}}})")),
-        "non-scalar value");
-    rejects(
-        testPresetDocument(testPreset(
-            "one", "One", "RetroArch", "", false,
-            R"({"schema":"nitropie.option-set","version":1,"system":"nes","components":{"retroarch":{"version":1,"values":{"":true}}}})")),
-        "empty value key");
-    rejects(testPresetDocument(testPreset("", "One", "RetroArch", "", false)), "empty \"uuid\"");
-    rejects(testPresetDocument(testPreset("one", "", "RetroArch", "", false)), "empty \"name\"");
-    rejects(testPresetDocument(testPreset("one", "One", "", "", false)), "empty \"label\"");
-    rejects(testPresetDocument(testPreset("one", "One", "RetroArch", "\"\"", false)),
-            "invalid alias");
-    rejects(testPresetDocument(
-                R"({"uuid":"one","name":"One","label":"RetroArch","systemDefault":false})"),
-            "missing \"optionSet\"");
-    rejects(
-        testPresetDocument(
-            R"({"uuid":"one","name":"One","label":"RetroArch","aliases":"not-array","systemDefault":false,"optionSet":{"schema":"nitropie.option-set","version":1,"system":"nes","components":{"retroarch":{"version":1,"values":{}}}}})"),
-        "non-array aliases");
-    rejects(
-        testPresetDocument(
-            R"({"uuid":"one","name":"One","label":"RetroArch","aliases":[],"systemDefault":"yes","optionSet":{"schema":"nitropie.option-set","version":1,"system":"nes","components":{"retroarch":{"version":1,"values":{}}}}})"),
-        "non-boolean");
-    rejects(
-        testPresetDocument(
-            R"({"uuid":"one","name":"One","label":"RetroArch","aliases":[],"systemDefault":false,"optionSet":{"schema":"nitropie.option-set","version":1,"system":"snes","components":{"retroarch":{"version":1,"values":{}}}}})"),
-        "names system");
-}
-
-TEST_CASE(devicePresetReaderPreservesStateOnFileAndLaunchDefaultErrors)
-{
-    LaunchPresets::DevicePresetReader reader;
-    std::string error;
-    EXPECT(loadDevices(reader, error));
-    EXPECT(error.empty());
-    const LaunchPresets::DevicePreset* preset {reader.findPreset("nes", "dev-default")};
+    const Configurator::Preset* preset {devices.findPreset("nes", "dev-default")};
     EXPECT(preset != nullptr);
     if (preset == nullptr)
         return;
@@ -232,29 +133,26 @@ TEST_CASE(devicePresetReaderPreservesStateOnFileAndLaunchDefaultErrors)
     const std::string preservedName {preset->name};
 
     error.clear();
-    EXPECT(!reader.loadFile(fixturePath("does-not-exist.json"), error));
+    EXPECT(!devices.loadLaunchDefaultsFile(fixturePath("does-not-exist.json"), error));
     EXPECT(!error.empty());
-    preset = reader.findPreset("nes", "dev-default");
+    preset = devices.findPreset("nes", "dev-default");
     EXPECT(preset != nullptr && preset->uuid == preservedUuid && preset->name == preservedName);
 
     error.clear();
-    EXPECT(!reader.loadFromJson("", error));
+    EXPECT(!devices.setDocument(Configurator::PresetsDocument {}, error));
     EXPECT(!error.empty());
-    preset = reader.findPreset("nes", "dev-default");
-    EXPECT(preset != nullptr && preset->uuid == preservedUuid && preset->name == preservedName);
 
-    // Launch defaults parse into a temporary map and leave earlier state untouched on failure.
-    EXPECT(reader.loadLaunchDefaultsFromJson(R"({"nes":{"Game.nes":"Label"}})", error));
-    const std::string* label {reader.launchDefaultLabel("nes", "Game.nes")};
+    EXPECT(devices.loadLaunchDefaultsFromJson(R"({"nes":{"Game.nes":"Label"}})", error));
+    const std::string* label {devices.launchDefaultLabel("nes", "Game.nes")};
     EXPECT(label != nullptr && *label == "Label");
 
-    const auto rejectsDefaults = [&reader, &error](const std::string& json,
-                                                   const std::string& expectedFragment) {
+    const auto rejectsDefaults = [&devices, &error](const std::string& json,
+                                                    const std::string& expectedFragment) {
         error.clear();
-        EXPECT(!reader.loadLaunchDefaultsFromJson(json, error));
+        EXPECT(!devices.loadLaunchDefaultsFromJson(json, error));
         EXPECT(!error.empty());
         EXPECT(error.find(expectedFragment) != std::string::npos);
-        const std::string* preserved {reader.launchDefaultLabel("nes", "Game.nes")};
+        const std::string* preserved {devices.launchDefaultLabel("nes", "Game.nes")};
         EXPECT(preserved != nullptr && *preserved == "Label");
     };
     rejectsDefaults(R"({"nes":{"Game.nes":"Other","Game.nes":"Duplicate"}})", "duplicate JSON key");
@@ -265,9 +163,9 @@ TEST_CASE(devicePresetReaderPreservesStateOnFileAndLaunchDefaultErrors)
     rejectsDefaults(R"({"nes":[]})", "is not an object");
     rejectsDefaults(R"([])", "not an object");
     error.clear();
-    EXPECT(!reader.loadLaunchDefaultsFile(fixturePath("does-not-exist.json"), error));
+    EXPECT(!devices.loadLaunchDefaultsFile(fixturePath("does-not-exist.json"), error));
     EXPECT(!error.empty());
-    label = reader.launchDefaultLabel("nes", "Game.nes");
+    label = devices.launchDefaultLabel("nes", "Game.nes");
     EXPECT(label != nullptr && *label == "Label");
 }
 
@@ -287,7 +185,7 @@ TEST_CASE(presetResolutionFollowsQ3Precedence)
     EXPECT(createUserPreset(userStore, "user-system-uuid", "User System", "user-system",
                             "compatible", error));
 
-    LaunchPresets::DevicePresetReader devices;
+    LaunchPresets::DevicePresets devices;
     EXPECT(loadDevices(devices, error));
     Configurator::Client client {std::chrono::milliseconds {3000}};
     LaunchPresets::Resolver resolver {client, devices, &userStore};
@@ -315,7 +213,7 @@ TEST_CASE(presetResolutionFollowsQ3Precedence)
     EXPECT(resolved.source == LaunchPresets::PresetSource::DeviceGameDefault);
     EXPECT(resolved.presetUuid == "dev-game");
     EXPECT(resolved.name == "fceumm-gamegenie");
-    EXPECT(resolved.launcherLabel == "RetroArch");
+    EXPECT(resolved.launcherLabel.empty());
     EXPECT(resolved.classification == Configurator::Classification::Compatible);
     EXPECT(resolved.optionSetJson.find("device-game") != std::string::npos);
 
@@ -351,10 +249,8 @@ TEST_CASE(presetResolutionSkipsIncompatibleDefaultsAtEveryLevel)
                             "compatible", error));
     EXPECT(createUserPreset(userStore, "user-system-bad", "Bad System", "user-system-bad",
                             "incompatible", error));
-    EXPECT(createUserPreset(userStore, "user-upgradable", "Upgradable Game", "user-upgradable",
-                            "upgradable", error));
 
-    LaunchPresets::DevicePresetReader devices;
+    LaunchPresets::DevicePresets devices;
     EXPECT(loadDevices(devices, error));
     Configurator::Client client {std::chrono::milliseconds {3000}};
     LaunchPresets::Resolver resolver {client, devices, &userStore};
@@ -389,21 +285,10 @@ TEST_CASE(presetResolutionSkipsIncompatibleDefaultsAtEveryLevel)
     EXPECT(resolved.presetUuid == "snes-fallback");
     EXPECT(resolved.classification == Configurator::Classification::Compatible);
 
-    // Upgradable is usable and preserves its classification.
-    EXPECT(userStore.setUserGameDefault(
-        "nes", "Precedence Game.nes",
-        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::preset,
-                                         "user-upgradable"},
-        error));
-    EXPECT(resolver.resolve(scriptPrefix(), "nes", "Precedence Game.nes", resolved, error));
-    EXPECT(resolved.source == LaunchPresets::PresetSource::UserGameDefault);
-    EXPECT(resolved.presetUuid == "user-upgradable");
-    EXPECT(resolved.classification == Configurator::Classification::Upgradable);
-
     // An ad-hoc game default resolves with its copied-from preset UUID.
-    EXPECT(userStore.clearUserGameDefault("nes", "Precedence Game.nes", error));
+    EXPECT(userStore.clearUserSystemDefault("nes", error));
     EXPECT(userStore.setAdHocConfiguration(
-        {"nes", "Ad Hoc Game.nes", optionSet("nes", "ad-hoc", "compatible"), "user-system-ok"},
+        {"nes", "Ad Hoc Game.nes", presetJson("nes", "ad-hoc", "compatible"), "user-system-ok"},
         error));
     EXPECT(userStore.setUserGameDefault(
         "nes", "Ad Hoc Game.nes",
@@ -413,6 +298,48 @@ TEST_CASE(presetResolutionSkipsIncompatibleDefaultsAtEveryLevel)
     EXPECT(resolved.isAdHoc);
     EXPECT(resolved.presetUuid == "user-system-ok");
     EXPECT(resolved.optionSetJson.find("ad-hoc") != std::string::npos);
+}
+
+TEST_CASE(storedV1OptionSetRowsResolveIncompatibleAndAreSkipped)
+{
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-launch-preset"};
+    const fs::path directory {tempDirectory.path()};
+    ProfileDatabase database {(directory / "profile.db").string()};
+    EXPECT(database.isResolved());
+    if (!database.isResolved())
+        return;
+    ProfilePresets::Store userStore {database};
+    std::string error;
+    const std::string v1Row {
+        R"({"schema":"nitropie.option-set","version":1,"system":"nes","components":{"retroarch":{"version":1,"values":{"fake_id":"legacy","fake_status":"compatible"}}}})"};
+    EXPECT(userStore.createUserPreset(
+        {"legacy-user-game", "Legacy Game", "nes", "RetroArch", v1Row}, error));
+    EXPECT(userStore.createUserPreset(
+        {"legacy-user-system", "Legacy System", "nes", "RetroArch", v1Row}, error));
+
+    LaunchPresets::DevicePresets devices;
+    EXPECT(loadDevices(devices, error));
+    Configurator::Client client {std::chrono::milliseconds {3000}};
+    LaunchPresets::Resolver resolver {client, devices, &userStore};
+    LaunchPresets::ResolvedPreset resolved;
+
+    // A stored 6ho v1 option-set row is incompatible and skipped at both levels (R2).
+    EXPECT(userStore.setUserGameDefault(
+        "nes", "Device Game (USA).nes",
+        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::preset,
+                                         "legacy-user-game"},
+        error));
+    EXPECT(userStore.setUserSystemDefault("nes", "legacy-user-system", error));
+    EXPECT(resolver.resolve(scriptPrefix(), "nes", "Device Game (USA).nes", resolved, error));
+    EXPECT(resolved.source == LaunchPresets::PresetSource::DeviceGameDefault);
+    EXPECT(resolved.presetUuid == "dev-game");
+    EXPECT(resolved.optionSetJson.find("nitropod.preset") != std::string::npos);
+    EXPECT(resolved.optionSetJson.find("nitropie.option-set") == std::string::npos);
+
+    EXPECT(userStore.clearUserGameDefault("nes", "Device Game (USA).nes", error));
+    EXPECT(resolver.resolve(scriptPrefix(), "nes", "Precedence Game.nes", resolved, error));
+    EXPECT(resolved.source == LaunchPresets::PresetSource::DeviceSystemDefault);
+    EXPECT(resolved.presetUuid == "dev-default");
 }
 
 TEST_CASE(resolverResolvesDevicePresetUuidsAndSkipsDanglingDefaults)
@@ -425,7 +352,7 @@ TEST_CASE(resolverResolvesDevicePresetUuidsAndSkipsDanglingDefaults)
         return;
     ProfilePresets::Store userStore {database};
     std::string error;
-    LaunchPresets::DevicePresetReader devices;
+    LaunchPresets::DevicePresets devices;
     EXPECT(loadDevices(devices, error));
     Configurator::Client client {std::chrono::milliseconds {3000}};
     LaunchPresets::Resolver resolver {client, devices, &userStore};
@@ -441,7 +368,7 @@ TEST_CASE(resolverResolvesDevicePresetUuidsAndSkipsDanglingDefaults)
     EXPECT(!resolved.isAdHoc);
     EXPECT(resolved.presetUuid == "dev-other");
     EXPECT(resolved.name == "nestopia");
-    EXPECT(resolved.launcherLabel == "RetroArch");
+    EXPECT(resolved.launcherLabel.empty());
     EXPECT(resolved.classification == Configurator::Classification::Compatible);
     EXPECT(resolved.optionSetJson.find("device-other") != std::string::npos);
 
@@ -476,9 +403,9 @@ TEST_CASE(resolverResolvesDevicePresetUuidsAndSkipsDanglingDefaults)
     EXPECT(userStore.clearUserSystemDefault("nes", error));
 
     // An ad-hoc configuration copied from a device preset persists and resolves with the device
-    // preset's name and launcher label.
+    // preset's name.
     EXPECT(userStore.setAdHocConfiguration(
-        {"nes", "Ad Hoc Device.nes", optionSet("nes", "ad-hoc-device", "compatible"), "dev-other"},
+        {"nes", "Ad Hoc Device.nes", presetJson("nes", "ad-hoc-device", "compatible"), "dev-other"},
         error));
     EXPECT(error.empty());
     ProfilePresets::AdHocConfiguration storedAdHoc;
@@ -495,13 +422,12 @@ TEST_CASE(resolverResolvesDevicePresetUuidsAndSkipsDanglingDefaults)
     EXPECT(resolved.isAdHoc);
     EXPECT(resolved.presetUuid == "dev-other");
     EXPECT(resolved.name == "nestopia");
-    EXPECT(resolved.launcherLabel == "RetroArch");
     EXPECT(resolved.classification == Configurator::Classification::Compatible);
     EXPECT(resolved.optionSetJson.find("ad-hoc-device") != std::string::npos);
 
     // An ad-hoc configuration whose source preset is gone stays usable if it validates.
     EXPECT(userStore.setAdHocConfiguration({"nes", "Ad Hoc Gone.nes",
-                                            optionSet("nes", "ad-hoc-gone", "compatible"),
+                                            presetJson("nes", "ad-hoc-gone", "compatible"),
                                             "removed-device-uuid"},
                                            error));
     EXPECT(userStore.setUserGameDefault(
@@ -516,7 +442,7 @@ TEST_CASE(resolverResolvesDevicePresetUuidsAndSkipsDanglingDefaults)
 
     // The same gone-source ad-hoc configuration is skipped if it no longer validates.
     EXPECT(userStore.setAdHocConfiguration({"nes", "Ad Hoc Gone Bad.nes",
-                                            optionSet("nes", "ad-hoc-gone-bad", "incompatible"),
+                                            presetJson("nes", "ad-hoc-gone-bad", "incompatible"),
                                             "removed-device-uuid"},
                                            error));
     EXPECT(userStore.setUserGameDefault(
@@ -538,7 +464,7 @@ TEST_CASE(resolverClassifyAndResolveReportErrorsAndSkipExit78)
     if (!database.isResolved())
         return;
     ProfilePresets::Store userStore {database};
-    LaunchPresets::DevicePresetReader devices;
+    LaunchPresets::DevicePresets devices;
     std::string error;
     EXPECT(loadDevices(devices, error));
     Configurator::Client client {std::chrono::milliseconds {3000}};
@@ -546,7 +472,7 @@ TEST_CASE(resolverClassifyAndResolveReportErrorsAndSkipExit78)
     LaunchPresets::ResolvedPreset resolved;
 
     Configurator::Classification classification {Configurator::Classification::Compatible};
-    EXPECT(!resolver.classify("", "nes", optionSet("nes", "bad", "compatible"), classification,
+    EXPECT(!resolver.classify("", "nes", presetJson("nes", "bad", "compatible"), classification,
                               error));
     EXPECT(!error.empty());
     EXPECT(error.find("configurator validate failed") != std::string::npos);
@@ -572,7 +498,8 @@ TEST_CASE(resolverClassifyAndResolveReportErrorsAndSkipExit78)
     // A candidate whose configurator exits 78 is skipped in favour of the next precedence level,
     // using the launcher prefix resolved from its label among the system's integrated commands.
     EXPECT(userStore.createUserPreset(
-        {"user-broken", "Broken", "nes", "Broken", optionSet("nes", "user-broken", "compatible")},
+        {"user-broken", "Broken", "nes", "Broken",
+         presetJson("nes", "user-broken", "compatible", "user-broken", "Broken")},
         error));
     EXPECT(userStore.setUserGameDefault(
         "nes", "Device Game (USA).nes",
@@ -603,10 +530,11 @@ TEST_CASE(resolverIsolatesCrossSystemPresetUuids)
         return;
     ProfilePresets::Store userStore {database};
     std::string error;
-    EXPECT(userStore.createUserPreset({"snes-user", "Snes User", "snes", "RetroArch",
-                                       optionSet("snes", "snes-user", "compatible")},
-                                      error));
-    LaunchPresets::DevicePresetReader devices;
+    EXPECT(userStore.createUserPreset(
+        {"snes-user", "Snes User", "snes", "RetroArch",
+         presetJson("snes", "snes-user", "compatible", "snes-user", "Snes User")},
+        error));
+    LaunchPresets::DevicePresets devices;
     EXPECT(loadDevices(devices, error));
     Configurator::Client client {std::chrono::milliseconds {3000}};
     LaunchPresets::Resolver resolver {client, devices, &userStore};

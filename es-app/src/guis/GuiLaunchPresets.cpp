@@ -11,6 +11,7 @@
 
 #include "FileData.h"
 #include "Log.h"
+#include "SystemCommand.h"
 #include "SystemData.h"
 #include "UIModeController.h"
 #include "Window.h"
@@ -153,14 +154,19 @@ GuiLaunchPresets::GuiLaunchPresets(FileData* game)
     mLaunchOnly = LaunchPresets::pickerLaunchOnly(UIModeController::getInstance()->isUIModeKid(),
                                                   ProfileRbac::current());
 
-    Configurator::Client::clearDescriptorCache();
-    std::string deviceError;
-    if (!mDevices.loadFile(LaunchPresets::DevicePresetReader::defaultPresetsPath(), deviceError)) {
-        LOG(LogWarning) << "Cannot load device launch presets: " << deviceError;
+    const LaunchCommand* integrated {
+        gameSystem != nullptr && envData != nullptr ?
+            SystemCommands::findIntegratedCommand(envData->mLaunchCommands, mSystem) :
+            nullptr};
+    if (integrated != nullptr) {
+        std::string deviceError;
+        if (!mDevices.loadSystem(mClient, integrated->command, mSystem, deviceError)) {
+            LOG(LogWarning) << "Cannot load device presets: " << deviceError;
+        }
     }
     std::string defaultsError;
-    if (!mDevices.loadLaunchDefaultsFile(
-            LaunchPresets::DevicePresetReader::defaultLaunchDefaultsPath(), defaultsError)) {
+    if (!mDevices.loadLaunchDefaultsFile(LaunchPresets::DevicePresets::defaultLaunchDefaultsPath(),
+                                         defaultsError)) {
         LOG(LogWarning) << "Cannot load launch defaults: " << defaultsError;
     }
     ViewController::getInstance()->refreshAdHocMarkers();

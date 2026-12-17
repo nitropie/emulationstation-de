@@ -10,7 +10,7 @@
 
 #include "Log.h"
 #include "profiles/ConfiguratorClient.h"
-#include "profiles/DeviceLaunchPresets.h"
+#include "profiles/DevicePresets.h"
 #include "profiles/LaunchPresetMarker.h"
 #include "profiles/LaunchPresetResolver.h"
 #include "profiles/ProfilePresetStore.h"
@@ -156,17 +156,17 @@ namespace LaunchPresets
     {
         if (launcherPrefix.empty() || !hasStoredAdHocDefault(store, system, gameKey))
             return false;
-        DevicePresetReader devices;
+        Configurator::Client client;
+        DevicePresets devices;
         std::string deviceError;
-        if (!devices.loadFile(DevicePresetReader::defaultPresetsPath(), deviceError)) {
-            LOG(LogWarning) << "Cannot load device launch presets: " << deviceError;
+        if (!devices.loadSystem(client, launcherPrefix, system, deviceError)) {
+            LOG(LogWarning) << "Cannot load device presets: " << deviceError;
         }
         std::string defaultsError;
-        if (!devices.loadLaunchDefaultsFile(DevicePresetReader::defaultLaunchDefaultsPath(),
+        if (!devices.loadLaunchDefaultsFile(DevicePresets::defaultLaunchDefaultsPath(),
                                             defaultsError)) {
             LOG(LogWarning) << "Cannot load launch defaults: " << defaultsError;
         }
-        Configurator::Client client;
         Resolver resolver {client, devices, store};
         ResolvedPreset resolved;
         std::string resolveError;

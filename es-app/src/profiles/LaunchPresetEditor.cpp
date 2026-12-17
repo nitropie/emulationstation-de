@@ -6,83 +6,15 @@
 
 #include "profiles/LaunchPresetEditor.h"
 
-#include "profiles/ProfileJson.h"
 #include "utils/StringUtil.h"
-
-#include "rapidjson/document.h"
-#include "rapidjson/stringbuffer.h"
-#include "rapidjson/writer.h"
 
 #include <algorithm>
 #include <cstdio>
-#include <functional>
-#include <map>
 #include <random>
 #include <utility>
 
-namespace
-{
-    template <typename Writer> void writeValue(Writer& writer, const Configurator::Value& value)
-    {
-        switch (value.kind) {
-            case Configurator::ValueKind::Bool:
-                writer.Bool(value.boolean);
-                break;
-            case Configurator::ValueKind::String:
-                writer.String(value.text.c_str(),
-                              static_cast<rapidjson::SizeType>(value.text.size()));
-                break;
-            case Configurator::ValueKind::Integer:
-                writer.Int64(value.integer);
-                break;
-            case Configurator::ValueKind::Number:
-                writer.Double(value.number);
-                break;
-        }
-    }
-
-} // namespace
-
 namespace LaunchPresets
 {
-    namespace
-    {
-        bool readOptionSet(const std::string& text,
-                           const std::string& expectedSystem,
-                           std::map<std::string, EditorComponent>& components,
-                           std::string& error)
-        {
-            rapidjson::Document document;
-            if (!ProfileJson::parseOptionSet(text, expectedSystem, document, error,
-                                             "the option set"))
-                return false;
-
-            const rapidjson::Value& componentMember {document.FindMember("components")->value};
-            components.clear();
-            for (rapidjson::Value::ConstMemberIterator component {componentMember.MemberBegin()};
-                 component != componentMember.MemberEnd(); ++component) {
-                EditorComponent data;
-                const rapidjson::Value& componentValue {component->value};
-                data.version = componentValue.FindMember("version")->value.GetInt();
-                const rapidjson::Value& values {componentValue.FindMember("values")->value};
-                for (rapidjson::Value::ConstMemberIterator value {values.MemberBegin()};
-                     value != values.MemberEnd(); ++value) {
-                    Configurator::Value parsedValue;
-                    if (!ProfileJson::parseValue(value->value, parsedValue)) {
-                        error = "an option-set value is not a supported scalar";
-                        return false;
-                    }
-                    data.values[std::string {value->name.GetString(),
-                                             value->name.GetStringLength()}] =
-                        std::move(parsedValue);
-                }
-                components[std::string {component->name.GetString(),
-                                        component->name.GetStringLength()}] = std::move(data);
-            }
-            return true;
-        }
-    } // namespace
-
     std::string generatePresetUuidV4()
     {
         std::random_device device;
@@ -101,76 +33,64 @@ namespace LaunchPresets
         return text;
     }
 
-    bool PresetEditor::load(const Configurator::OptionDescriptor& descriptor,
+    bool PresetEditor::load(const Configurator::OptionsDocument& options,
                             const std::string& system,
                             const std::string& sourcePresetUuid,
                             const std::string& sourcePresetName,
                             const std::string& launcherLabel,
-                            const std::string& sourceOptionSetJson,
+                            const std::string& sourcePresetJson,
                             std::string& error)
     {
         error.clear();
-        if (!descriptor.system.empty() && descriptor.system != system) {
-            error = "the option descriptor names system \"" + descriptor.system +
-                    "\", expected \"" + system + "\"";
+        if (!options.system.empty() && options.system != system) {
+            error = "the options document names system \"" + options.system + "\", expected \"" +
+                    system + "\"";
             return false;
         }
-        std::map<std::string, EditorComponent> components;
-        if (!readOptionSet(sourceOptionSetJson, system, components, error))
+        Configurator::Preset parsed;
+        Configurator::Error parseError;
+        if (!Configurator::parsePresetText(sourcePresetJson, parsed, parseError)) {
+            error = "cannot parse the preset: " + parseError.describe();
             return false;
-
-        // Keep descriptor components available even when the source omitted one (the option
-        // defaults fill its values).
-        for (const Configurator::DescriptorComponent& component : descriptor.components) {
-            if (components.find(component.id) == components.end()) {
-                EditorComponent data;
-                data.version = component.version;
-                components.emplace(component.id, std::move(data));
-            }
         }
+        if (options.templateId != parsed.templateId) {
+            error = "the options document names template \"" + options.templateId +
+                    "\", expected \"" + parsed.templateId + "\"";
+            return false;
+        }
+        if (!sourcePresetUuid.empty())
+            parsed.uuid = sourcePresetUuid;
+        if (!sourcePresetName.empty())
+            parsed.name = sourcePresetName;
 
-        std::vector<EditorOption> options;
-        options.reserve(descriptor.options.size());
-        for (const Configurator::DescriptorOption& descriptorOption : descriptor.options) {
-            EditorComponent& component {components[descriptorOption.component]};
+        std::vector<EditorOption> editorOptions;
+        editorOptions.reserve(options.rows.size());
+        for (const Configurator::OptionsRow& row : options.rows) {
             EditorOption option;
-            option.id = descriptorOption.id;
-            option.component = descriptorOption.component;
-            option.type = descriptorOption.type;
-            option.label = descriptorOption.label;
-            option.values = descriptorOption.values;
-            option.visibleWhen = descriptorOption.visibleWhen;
-            option.available = descriptorOption.availability.available;
-            option.unavailableReason = descriptorOption.availability.reason;
-
-            const auto stored {component.values.find(descriptorOption.id)};
-            if (stored != component.values.end())
-                option.value = stored->second;
-            else {
-                option.value = descriptorOption.defaultValue;
-                component.values[descriptorOption.id] = option.value;
-            }
-            if (option.type == Configurator::OptionType::Bool &&
-                option.value.kind != Configurator::ValueKind::Bool) {
-                error = "option \"" + option.id + "\" has a non-boolean value";
-                return false;
-            }
-            if (option.type == Configurator::OptionType::Enum &&
-                option.value.kind != Configurator::ValueKind::String) {
-                error = "option \"" + option.id + "\" has a non-string value";
-                return false;
-            }
-            options.push_back(std::move(option));
+            option.id = row.path;
+            option.widget = row.widget;
+            option.label = row.label;
+            option.group = row.group;
+            option.onLabel = row.on;
+            option.offLabel = row.off;
+            for (const Configurator::RowChoice& choice : row.choices)
+                option.choices.push_back(EditorChoice {choice.value, choice.label});
+            option.value = row.value;
+            option.explicitValue = row.explicitValue;
+            option.defaultValue = row.defaultValue;
+            option.available = row.availability.available;
+            option.unavailableReason = row.availability.reason;
+            option.problems = row.problems;
+            editorOptions.push_back(std::move(option));
         }
 
         mSystem = system;
-        mSourcePresetUuid = sourcePresetUuid;
-        mSourcePresetName = sourcePresetName;
+        mSourcePresetUuid = sourcePresetUuid.empty() ? parsed.uuid : sourcePresetUuid;
+        mSourcePresetName = sourcePresetName.empty() ? parsed.name : sourcePresetName;
         mLauncherLabel = launcherLabel;
-        mSourceOptionSetJson = sourceOptionSetJson;
-        mComponents = std::move(components);
-        mOptions = std::move(options);
-        refreshVisibility();
+        mSourceOptionSetJson = sourcePresetJson;
+        mPreset = std::move(parsed);
+        mOptions = std::move(editorOptions);
         return true;
     }
 
@@ -182,41 +102,8 @@ namespace LaunchPresets
         return found == mOptions.cend() ? nullptr : &*found;
     }
 
-    void PresetEditor::refreshVisibility()
-    {
-        enum class VisitState {
-            Unvisited,
-            Visiting,
-            Done
-        };
-        std::map<std::string, VisitState> states;
-        std::map<std::string, bool> visibility;
-        std::function<bool(const EditorOption&)> evaluate;
-        evaluate = [this, &states, &visibility, &evaluate](const EditorOption& option) -> bool {
-            const auto visited {states.find(option.id)};
-            if (visited != states.end()) {
-                if (visited->second == VisitState::Done)
-                    return visibility[option.id];
-                // A visibleWhen cycle cannot be satisfied.
-                return false;
-            }
-            states[option.id] = VisitState::Visiting;
-            bool visible {true};
-            if (option.visibleWhen.has_value()) {
-                const EditorOption* controlling {findOption(option.visibleWhen->option)};
-                visible = controlling != nullptr && evaluate(*controlling) &&
-                          controlling->value == option.visibleWhen->value;
-            }
-            states[option.id] = VisitState::Done;
-            visibility[option.id] = visible;
-            return visible;
-        };
-        for (EditorOption& option : mOptions)
-            option.visible = evaluate(option);
-    }
-
     bool PresetEditor::setValue(const std::string& optionId,
-                                const Configurator::Value& value,
+                                const std::optional<std::string>& value,
                                 std::string& error)
     {
         error.clear();
@@ -228,83 +115,55 @@ namespace LaunchPresets
                         (option.unavailableReason.empty() ? "" : ": " + option.unavailableReason);
                 return false;
             }
-            if (!option.visible) {
-                error = "option \"" + optionId + "\" is not visible";
-                return false;
-            }
-            if (option.type == Configurator::OptionType::Bool) {
-                if (value.kind != Configurator::ValueKind::Bool) {
-                    error = "option \"" + optionId + "\" needs a boolean value";
+            if (option.widget == Configurator::RowWidget::Switch) {
+                if (!value.has_value() || (*value != option.onLabel && *value != option.offLabel)) {
+                    error = "option \"" + optionId + "\" does not allow that value";
                     return false;
                 }
             }
             else {
-                if (value.kind != Configurator::ValueKind::String ||
-                    std::find(option.values.cbegin(), option.values.cend(), value.text) ==
-                        option.values.cend()) {
+                const auto foundChoice {std::find_if(
+                    option.choices.cbegin(), option.choices.cend(),
+                    [&value](const EditorChoice& choice) { return choice.value == value; })};
+                if (foundChoice == option.choices.cend()) {
                     error = "option \"" + optionId + "\" does not allow that value";
                     return false;
                 }
             }
             option.value = value;
-            mComponents[option.component].values[option.id] = value;
-            refreshVisibility();
+            option.explicitValue = true;
+            mPreset.selection[option.id] = value;
             return true;
         }
         error = "unknown option \"" + optionId + "\"";
         return false;
     }
 
-    bool PresetEditor::setBool(const std::string& optionId, const bool value, std::string& error)
+    bool PresetEditor::setSwitch(const std::string& optionId, const bool on, std::string& error)
     {
-        Configurator::Value raw;
-        raw.kind = Configurator::ValueKind::Bool;
-        raw.boolean = value;
-        return setValue(optionId, raw, error);
+        const EditorOption* option {findOption(optionId)};
+        if (option == nullptr || option->widget != Configurator::RowWidget::Switch) {
+            error = "unknown option \"" + optionId + "\"";
+            return false;
+        }
+        return setValue(optionId, on ? option->onLabel : option->offLabel, error);
     }
 
-    bool PresetEditor::setEnum(const std::string& optionId,
-                               const std::string& value,
-                               std::string& error)
+    bool PresetEditor::setChoice(const std::string& optionId,
+                                 const std::optional<std::string>& value,
+                                 std::string& error)
     {
-        Configurator::Value raw;
-        raw.kind = Configurator::ValueKind::String;
-        raw.text = value;
-        return setValue(optionId, raw, error);
+        const EditorOption* option {findOption(optionId)};
+        if (option == nullptr || option->widget != Configurator::RowWidget::Choice) {
+            error = "unknown option \"" + optionId + "\"";
+            return false;
+        }
+        return setValue(optionId, value, error);
     }
 
     std::string PresetEditor::optionSetJson() const
     {
-        rapidjson::StringBuffer buffer;
-        rapidjson::Writer<rapidjson::StringBuffer, rapidjson::UTF8<>, rapidjson::UTF8<>,
-                          rapidjson::CrtAllocator, rapidjson::kWriteValidateEncodingFlag>
-            writer {buffer};
-        writer.StartObject();
-        writer.Key("schema");
-        writer.String("nitropie.option-set");
-        writer.Key("version");
-        writer.Int(1);
-        writer.Key("system");
-        writer.String(mSystem.c_str(), static_cast<rapidjson::SizeType>(mSystem.size()));
-        writer.Key("components");
-        writer.StartObject();
-        for (const auto& [name, component] : mComponents) {
-            writer.Key(name.c_str(), static_cast<rapidjson::SizeType>(name.size()));
-            writer.StartObject();
-            writer.Key("version");
-            writer.Int(component.version);
-            writer.Key("values");
-            writer.StartObject();
-            for (const auto& [key, value] : component.values) {
-                writer.Key(key.c_str(), static_cast<rapidjson::SizeType>(key.size()));
-                writeValue(writer, value);
-            }
-            writer.EndObject();
-            writer.EndObject();
-        }
-        writer.EndObject();
-        writer.EndObject();
-        return std::string {buffer.GetString(), buffer.GetSize()};
+        return Configurator::serializePreset(mPreset);
     }
 
     bool PresetEditor::saveAsPreset(ProfilePresets::Store& store,
@@ -318,7 +177,13 @@ namespace LaunchPresets
             return false;
         }
         const std::string uuid {generatePresetUuidV4()};
-        ProfilePresets::UserPreset preset {uuid, name, mSystem, mLauncherLabel, optionSetJson()};
+        Configurator::Preset saved {mPreset};
+        saved.uuid = uuid;
+        saved.name = name;
+        saved.origin = Configurator::PresetOrigin::User;
+        saved.aliases.clear();
+        ProfilePresets::UserPreset preset {uuid, name, mSystem, mLauncherLabel,
+                                           Configurator::serializePreset(saved)};
         if (!store.createUserPreset(preset, error))
             return false;
         newUuid = uuid;

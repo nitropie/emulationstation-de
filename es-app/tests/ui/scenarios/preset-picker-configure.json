@@ -9,12 +9,6 @@
   "launch": [
     "preset-picker-configure.txt"
   ],
-  "files": [
-    {
-      "path": "appdata/custom_systems/launch_presets.json",
-      "golden": "custom_systems/launch_presets.json"
-    }
-  ],
   "database": [
     {
       "path": "profile/profile.db",

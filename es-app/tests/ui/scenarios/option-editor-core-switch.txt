@@ -1,5 +1,5 @@
-# The option editor renders the descriptor and follows visibleWhen when the core selector
-# changes.
+# The option editor renders the protocol v2 options rows and updates the sparse selection when
+# the core choice changes.
 wait-text "Nintendo Entertainment System" 600
 key return down
 key return up
@@ -31,15 +31,14 @@ capture editor-initial
 # The core selector is the first row; Right switches fceumm -> nestopia.
 key right down
 key right up
-wait-text "fceumm.game_genie[visible=0,available=0,value=false]" 120
-assert-absent "Lock-on Game Genie"
-assert-absent "gamegenie.nes not installed"
+wait-text "core[visible=1,available=1,value=nestopia]" 120
+assert-text "fceumm.game_genie[visible=1,available=0,value=false]"
 capture editor-core-nestopia
 
-# Left switches back to fceumm and the dependent option reappears.
+# Left switches back to fceumm.
 key left down
 key left up
-wait-text "fceumm.game_genie[visible=1,available=0,value=false]" 120
+wait-text "core[visible=1,available=1,value=fceumm]" 120
 assert-text "Lock-on Game Genie"
 capture editor-core-fceumm
 quit

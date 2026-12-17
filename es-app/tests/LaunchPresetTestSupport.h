@@ -4,14 +4,16 @@
 //  LaunchPresetTestSupport.h
 //
 //  Shared helpers for the launch-preset tests: fixture paths, shell quoting, the fake
-//  configurator command prefix, and option-set JSON documents.
+//  configurator command prefix, and nitropod.preset document fixtures.
 //
 
 #ifndef ES_APP_TESTS_LAUNCH_PRESET_TEST_SUPPORT_H
 #define ES_APP_TESTS_LAUNCH_PRESET_TEST_SUPPORT_H
 
-#include "profiles/DeviceLaunchPresets.h"
+#include "profiles/ConfiguratorClient.h"
+#include "profiles/DevicePresets.h"
 
+#include <chrono>
 #include <filesystem>
 #include <string>
 
@@ -62,29 +64,35 @@ namespace LaunchPresetTestSupport
     inline std::string configErrorPrefix(const std::string& message)
     {
         const std::string document {
-            R"({"schema":"nitropie.configurator.error","version":1,"code":"config_error","message":")" +
+            R"({"schema":"nitropod.error","version":1,"code":"config_error","message":")" +
             message + R"("})"};
         return "printf '%s' " + shellQuote(document) + " >&2; exit 78 #";
     }
 
-    inline std::string optionSet(const std::string& system,
-                                 const std::string& fakeId,
-                                 const std::string& status)
+    // A sparse nitropod.preset document carrying the fake configurator's test controls.
+    inline std::string presetJson(const std::string& system,
+                                  const std::string& fakeId,
+                                  const std::string& status,
+                                  const std::string& uuid = "test-preset",
+                                  const std::string& name = "Test Preset")
     {
-        return R"({"schema":"nitropie.option-set","version":1,"system":")" + system +
-               R"(","components":{"retroarch":{"version":1,"values":{"fake_id":")" + fakeId +
-               R"(","fake_status":")" + status + R"("}}}})";
+        return R"({"schema":"nitropod.preset","version":1,"uuid":")" + uuid + R"(","name":")" +
+               name + R"(","origin":"user","template":")" + system +
+               R"(-retroarch","selection":{"fake_id":")" + fakeId + R"(","fake_status":")" +
+               status + R"("}})";
     }
 
-    inline std::string optionSet(const std::string& system, const std::string& status)
+    inline std::string presetJson(const std::string& system, const std::string& status)
     {
-        return optionSet(system, "test", status);
+        return presetJson(system, "test", status);
     }
 
-    inline bool loadDevices(LaunchPresets::DevicePresetReader& reader, std::string& error)
+    inline bool loadDevices(LaunchPresets::DevicePresets& devices, std::string& error)
     {
-        return reader.loadFile(fixturePath("device-presets.json"), error) &&
-               reader.loadLaunchDefaultsFile(fixturePath("launch-defaults.json"), error);
+        Configurator::Client client {std::chrono::milliseconds {3000}};
+        return devices.loadSystem(client, scriptPrefix(), "nes", error) &&
+               devices.loadSystem(client, scriptPrefix(), "snes", error) &&
+               devices.loadLaunchDefaultsFile(fixturePath("launch-defaults.json"), error);
     }
 } // namespace LaunchPresetTestSupport
 

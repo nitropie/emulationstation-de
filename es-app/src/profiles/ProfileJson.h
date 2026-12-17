@@ -4,8 +4,8 @@
 //  ProfileJson.h
 //
 //  Shared JSON helpers for the profile files: validated parsing, duplicate-key detection,
-//  compact fragments, UTF-8 validated output and the restricted option-set schema. Both the
-//  personal-state store and the profile metadata file use these so the rules live in one place.
+//  compact fragments and UTF-8 validated output. Both the personal-state store and the profile
+//  metadata file use these so the rules live in one place.
 //
 
 #ifndef ES_APP_PROFILES_PROFILE_JSON_H
@@ -17,11 +17,6 @@
 
 #include <initializer_list>
 #include <string>
-
-namespace Configurator
-{
-    struct Value;
-}
 
 namespace ProfileJson
 {
@@ -70,27 +65,6 @@ namespace ProfileJson
     bool readBoolMember(const rapidjson::Value& object,
                         const char* key,
                         bool& value,
-                        std::string& error,
-                        const std::string& context);
-
-    // Parses one option-set scalar value: bool, string, signed 64-bit integer or number. Null
-    // and integers larger than INT64_MAX are rejected; all option-set readers share this rule.
-    bool parseValue(const rapidjson::Value& input, Configurator::Value& value);
-    bool isScalarValue(const rapidjson::Value& input);
-
-    // Validates a nitropie.option-set document: only the four root members, schema
-    // nitropie.option-set, version 1, the expected system, and at least one component whose
-    // version is >= 1 and whose values are scalars with non-empty keys.
-    bool validateOptionSet(const rapidjson::Value& optionSet,
-                           const std::string& expectedSystem,
-                           std::string& error,
-                           const std::string& context);
-
-    // Parses `text` as an option-set document and applies validateOptionSet. Duplicate JSON keys
-    // at any nesting level are rejected.
-    bool parseOptionSet(const std::string& text,
-                        const std::string& expectedSystem,
-                        rapidjson::Document& document,
                         std::string& error,
                         const std::string& context);
 

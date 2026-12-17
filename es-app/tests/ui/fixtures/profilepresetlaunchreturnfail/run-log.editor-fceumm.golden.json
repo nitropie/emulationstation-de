@@ -1,7 +1,7 @@
 {
   "command": "run",
   "config_in_runtime": true,
-  "option_set": "{\"schema\":\"nitropie.option-set\",\"version\":1,\"system\":\"nes\",\"components\":{\"fceumm\":{\"version\":1,\"values\":{\"fceumm.game_genie\":false}},\"retroarch\":{\"version\":1,\"values\":{\"core\":\"fceumm\",\"fake_status\":\"compatible\",\"retroarch.video_threaded\":true}}}}",
+  "option_set": "{\"schema\":\"nitropod.preset\",\"version\":1,\"uuid\":\"aaaaaaaa-1111-4111-8111-111111111111\",\"name\":\"fceumm\",\"origin\":\"device\",\"aliases\":[\"lr-fceumm\"],\"template\":\"nes-retroarch\",\"selection\":{\"core\":\"fceumm\",\"fake_status\":\"compatible\",\"fceumm.game_genie\":\"false\",\"retroarch.video_threaded\":\"true\"}}",
   "run_arguments": [
     "--system",
     "nes",

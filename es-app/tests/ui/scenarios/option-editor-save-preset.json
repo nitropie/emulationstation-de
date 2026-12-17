@@ -9,12 +9,6 @@
   "launch": [
     "option-editor-save-preset.txt"
   ],
-  "files": [
-    {
-      "path": "appdata/custom_systems/launch_presets.json",
-      "golden": "custom_systems/launch_presets.json"
-    }
-  ],
   "database": [
     {
       "path": "profile/profile.db",
@@ -23,6 +17,10 @@
         {
           "pattern": "\"uuid\": \"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\"",
           "replace": "\"uuid\": \"<UUID>\""
+        },
+        {
+          "pattern": "\\\\\"uuid\\\\\":\\\\\"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\\\\"",
+          "replace": "\\\\\"uuid\\\\\":\\\\\"<UUID>\\\\\""
         }
       ]
     }

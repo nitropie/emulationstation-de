@@ -36,7 +36,7 @@ namespace
     // presets for this system. A user preset of another system is rejected, and a UUID found in
     // neither store is a dangling default that the calling level skips.
     bool lookupUuid(const ProfilePresets::Store* store,
-                    const LaunchPresets::DevicePresetReader& devices,
+                    const LaunchPresets::DevicePresets& devices,
                     const std::string& system,
                     const std::string& uuid,
                     PresetLookup& lookup,
@@ -58,17 +58,17 @@ namespace
                 return true;
             }
         }
-        if (const LaunchPresets::DevicePreset* devicePreset {devices.findPreset(system, uuid)}) {
+        if (const Configurator::Preset* devicePreset {devices.findPreset(system, uuid)}) {
             lookup.found = true;
             lookup.name = devicePreset->name;
-            lookup.launcherLabel = devicePreset->label;
-            lookup.optionSetJson = devicePreset->optionSetJson;
+            lookup.launcherLabel.clear();
+            lookup.optionSetJson = Configurator::serializePreset(*devicePreset);
         }
         return true;
     }
 
     bool appendUserGameDefaultCandidates(const ProfilePresets::Store* store,
-                                         const LaunchPresets::DevicePresetReader& devices,
+                                         const LaunchPresets::DevicePresets& devices,
                                          const std::string& system,
                                          const std::string& gameKey,
                                          std::vector<Candidate>& candidates,
@@ -121,25 +121,25 @@ namespace
         return true;
     }
 
-    void appendDeviceGameDefaultCandidate(const LaunchPresets::DevicePresetReader& devices,
+    void appendDeviceGameDefaultCandidate(const LaunchPresets::DevicePresets& devices,
                                           const std::string& system,
                                           const std::string& gameKey,
                                           std::vector<Candidate>& candidates)
     {
-        if (const LaunchPresets::DevicePreset* deviceGame {
+        if (const Configurator::Preset* deviceGame {
                 devices.resolveLaunchDefault(system, gameKey)}) {
             Candidate candidate;
             candidate.source = LaunchPresets::PresetSource::DeviceGameDefault;
             candidate.uuid = deviceGame->uuid;
             candidate.name = deviceGame->name;
-            candidate.launcherLabel = deviceGame->label;
-            candidate.optionSetJson = deviceGame->optionSetJson;
+            candidate.launcherLabel.clear();
+            candidate.optionSetJson = Configurator::serializePreset(*deviceGame);
             candidates.push_back(std::move(candidate));
         }
     }
 
     bool appendUserSystemDefaultCandidate(const ProfilePresets::Store* store,
-                                          const LaunchPresets::DevicePresetReader& devices,
+                                          const LaunchPresets::DevicePresets& devices,
                                           const std::string& system,
                                           std::vector<Candidate>& candidates,
                                           std::string& error)
@@ -169,26 +169,26 @@ namespace
         return true;
     }
 
-    void appendDeviceSystemCandidates(const LaunchPresets::DevicePresetReader& devices,
+    void appendDeviceSystemCandidates(const LaunchPresets::DevicePresets& devices,
                                       const std::string& system,
                                       std::vector<Candidate>& candidates)
     {
-        const LaunchPresets::DeviceSystem* deviceSystem {devices.findSystem(system)};
+        const Configurator::PresetsDocument* deviceSystem {devices.findSystem(system)};
         if (deviceSystem == nullptr)
             return;
-        const LaunchPresets::DevicePreset* defaultPreset {devices.findSystemDefault(system)};
-        const auto appendDevice = [&candidates](const LaunchPresets::DevicePreset& preset) {
+        const Configurator::Preset* defaultPreset {devices.findSystemDefault(system)};
+        const auto appendDevice = [&candidates](const Configurator::Preset& preset) {
             Candidate candidate;
             candidate.source = LaunchPresets::PresetSource::DeviceSystemDefault;
             candidate.uuid = preset.uuid;
             candidate.name = preset.name;
-            candidate.launcherLabel = preset.label;
-            candidate.optionSetJson = preset.optionSetJson;
+            candidate.launcherLabel.clear();
+            candidate.optionSetJson = Configurator::serializePreset(preset);
             candidates.push_back(std::move(candidate));
         };
         if (defaultPreset != nullptr)
             appendDevice(*defaultPreset);
-        for (const LaunchPresets::DevicePreset& preset : deviceSystem->presets) {
+        for (const Configurator::Preset& preset : deviceSystem->presets) {
             if (defaultPreset != nullptr && preset.uuid == defaultPreset->uuid)
                 continue;
             appendDevice(preset);
@@ -214,7 +214,7 @@ namespace LaunchPresets
     }
 
     Resolver::Resolver(const Configurator::Client& client,
-                       const DevicePresetReader& devices,
+                       const DevicePresets& devices,
                        const ProfilePresets::Store* userStore)
         : mClient {client}
         , mDevices {devices}
@@ -269,7 +269,7 @@ namespace LaunchPresets
 
         const auto launcherPrefixFor = [&system, launcherPrefix,
                                         commands](const std::string& launcherLabel) {
-            if (commands != nullptr && !commands->empty()) {
+            if (!launcherLabel.empty() && commands != nullptr && !commands->empty()) {
                 if (const LaunchCommand* command {
                         SystemCommands::findIntegratedCommand(*commands, system, launcherLabel)})
                     return command->command;

@@ -1192,6 +1192,16 @@ TEST_CASE(schemaPlanGenerationRejectsMalformedInput)
         EXPECT(!fs::exists(caseDir / "out/profiles/ProfileSchemaGenerated.cpp"));
     }
 
+    const fs::path directoryCase {root / "unlisted-directory"};
+    writeFile(directoryCase, "schema/001_first.sql", "CREATE TABLE first (id INTEGER);\n");
+    writeFile(directoryCase, "plan.txt", "001_first.sql\n");
+    fs::create_directories(directoryCase / "schema/002_directory.sql");
+    std::string directoryOutput;
+    EXPECT(runSchemaGenerator(directoryCase / "plan.txt", directoryCase / "schema",
+                              directoryCase / "out", directoryOutput));
+    EXPECT(fs::exists(directoryCase / "out/profiles/ProfileSchemaGenerated.h"));
+    EXPECT(fs::exists(directoryCase / "out/profiles/ProfileSchemaGenerated.cpp"));
+
     const fs::path treeOut {root / "tree-out"};
     std::string treeOutput;
     EXPECT(runSchemaGenerator(fs::path {ES_APP_PROFILE_SCHEMA_DIR} / "plan.txt",

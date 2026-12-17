@@ -86,7 +86,9 @@ REQUEST_ID_RE = re.compile(r'"requestId":"[0-9a-f]{32}"')
 # transcodes them into the profile's SQLite database at staging time. Profile mode must never
 # see profile.json or profile-state/*.json, so neither is copied into the run directory.
 #
-# The seeder is also reachable from the command line, so the C++ drift test in
+# The seeder executes the numbered SQL batches from the shared plan in
+# es-app/src/profiles/schema/plan.txt (resolved relative to this runner, or from an explicit
+# --schema-root directory). It is also reachable from the command line, so the C++ drift test in
 # ProfileSeededFixtureTests.cpp can generate a database through exactly this code:
 #
 #   run_ui_tests.py --seed-profile-db <out.db> --seed-spec <spec.json-or-fixture-dir>
@@ -95,142 +97,79 @@ REQUEST_ID_RE = re.compile(r'"requestId":"[0-9a-f]{32}"')
 # members sorted by key, no spaces, empty strings written as null, and strings escaped exactly
 # like rapidjson's Writer (uppercase \u00XX for control characters).
 
-PROFILE_DB_SCHEMA_VERSION = 2
 PROFILE_DB_SEED_CREATED_AT = "2026-01-01T00:00:00Z"
 PROFILE_DB_SEED_SUMMARY = "Seeded UI test fixture"
+PROFILE_SCHEMA_MAX_USER_VERSION = 2147483647
 
-PROFILE_DB_SCHEMA_V1 = (
-    """CREATE TABLE play_status (
-         system        TEXT NOT NULL,
-         record_type   TEXT NOT NULL CHECK (record_type IN ('game', 'folder')),
-         record_path   TEXT NOT NULL,
-         favorite      INTEGER NOT NULL DEFAULT 0 CHECK (favorite IN (0, 1)),
-         completed     INTEGER NOT NULL DEFAULT 0 CHECK (completed IN (0, 1)),
-         playcount     INTEGER NOT NULL DEFAULT 0 CHECK (playcount >= 0),
-         playtime_sec  INTEGER NOT NULL DEFAULT 0 CHECK (playtime_sec >= 0),
-         lastplayed    TEXT,
-         PRIMARY KEY (system, record_type, record_path)
-       )""",
-    """CREATE TABLE revisions (
-         rev_id          INTEGER PRIMARY KEY AUTOINCREMENT,
-         scope_type      TEXT NOT NULL CHECK (scope_type IN (
-                           'profile_meta',
-                           'ui_settings',
-                           'system_prefs',
-                           'game_prefs',
-                           'collection',
-                           'game_launch'
-                         )),
-         scope_key       TEXT NOT NULL,
-         parent_rev_id   INTEGER REFERENCES revisions(rev_id) ON DELETE SET NULL,
-         restored_from   INTEGER REFERENCES revisions(rev_id) ON DELETE SET NULL,
-         created_at      TEXT NOT NULL,
-         source          TEXT NOT NULL CHECK (source IN ('seed', 'migration', 'ui',
-                                                         'emulator_exit', 'rollback')),
-         label           TEXT,
-         pinned          INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1)),
-         summary         TEXT NOT NULL,
-         payload_json    TEXT NOT NULL,
-         payload_sha256  TEXT NOT NULL
-       )""",
-    """CREATE INDEX idx_revisions_scope ON revisions(scope_type, scope_key, rev_id DESC)""",
-    """CREATE TABLE scope_heads (
-         scope_type     TEXT NOT NULL,
-         scope_key      TEXT NOT NULL,
-         active_rev_id  INTEGER NOT NULL REFERENCES revisions(rev_id),
-         PRIMARY KEY (scope_type, scope_key)
-       )""",
-    """CREATE TABLE profile_meta (
-         profile_id    TEXT PRIMARY KEY,
-         display_name  TEXT NOT NULL,
-         avatar_id     TEXT NOT NULL
-       )""",
-    """CREATE TABLE ui_settings (
-         key         TEXT PRIMARY KEY,
-         value_type  TEXT NOT NULL CHECK (value_type IN ('bool', 'int', 'float', 'string')),
-         value_text  TEXT NOT NULL
-       )""",
-    """CREATE TABLE system_prefs (
-         system                 TEXT PRIMARY KEY,
-         alternative_emulator   TEXT,
-         launch_on_other_screen INTEGER NOT NULL DEFAULT 1
-                                CHECK (launch_on_other_screen IN (0, 1))
-       )""",
-    """CREATE TABLE game_prefs (
-         system             TEXT NOT NULL,
-         record_type        TEXT NOT NULL CHECK (record_type IN ('game', 'folder')),
-         record_path        TEXT NOT NULL,
-         hidden             INTEGER NOT NULL DEFAULT 0 CHECK (hidden IN (0, 1)),
-         hidemetadata       INTEGER NOT NULL DEFAULT 0 CHECK (hidemetadata IN (0, 1)),
-         collectionsortname TEXT,
-         screen             TEXT,
-         controller         TEXT,
-         altemulator        TEXT,
-         PRIMARY KEY (system, record_type, record_path)
-       )""",
-    """CREATE TABLE custom_collections (
-         name TEXT PRIMARY KEY
-       )""",
-    """CREATE TABLE custom_collection_items (
-         collection_name TEXT NOT NULL REFERENCES custom_collections(name)
-                         ON DELETE CASCADE,
-         system          TEXT NOT NULL,
-         record_path     TEXT NOT NULL,
-         PRIMARY KEY (collection_name, system, record_path)
-       )""",
-    """CREATE TABLE override_blobs (
-         sha256   TEXT PRIMARY KEY,
-         content  BLOB NOT NULL
-       )""",
-    """CREATE TABLE game_launch_configs (
-         system             TEXT NOT NULL,
-         record_path        TEXT NOT NULL,
-         alt_emulator       TEXT,
-         launch_args_json   TEXT,
-         env_overrides_json TEXT,
-         shader_preset      TEXT,
-         controller_profile TEXT,
-         PRIMARY KEY (system, record_path)
-       )""",
-    """CREATE TABLE game_launch_files (
-         rev_id    INTEGER NOT NULL REFERENCES revisions(rev_id) ON DELETE CASCADE,
-         emulator  TEXT NOT NULL,
-         rel_path  TEXT NOT NULL,
-         sha256    TEXT NOT NULL REFERENCES override_blobs(sha256),
-         PRIMARY KEY (rev_id, emulator, rel_path)
-       )""",
-)
+# The profile schema source lives beside the C++ profile code. The runner resolves it relative to
+# this file so command-line seeding works from any working directory; callers may pass an explicit
+# schema root directory containing plan.txt and the numbered SQL batches.
+PROFILE_SCHEMA_DEFAULT_ROOT = os.path.normpath(
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "profiles",
+                 "schema"))
+PROFILE_SCHEMA_PLAN_ENTRY_RE = re.compile(r"^([0-9]{3})_([A-Za-z0-9][A-Za-z0-9_.-]*)[.]sql$")
 
-PROFILE_DB_SCHEMA_V2 = (
-    """CREATE TABLE user_presets (
-         uuid             TEXT PRIMARY KEY,
-         name             TEXT NOT NULL,
-         system           TEXT NOT NULL,
-         launcher_label   TEXT NOT NULL,
-         option_set_json  TEXT NOT NULL
-       )""",
-    """CREATE INDEX idx_user_presets_system ON user_presets(system, name)""",
-    """CREATE TABLE user_game_defaults (
-         system       TEXT NOT NULL,
-         game_key     TEXT NOT NULL,
-         preset_uuid  TEXT,
-         ad_hoc       INTEGER NOT NULL DEFAULT 0 CHECK (ad_hoc IN (0, 1)),
-         PRIMARY KEY (system, game_key),
-         CHECK ((ad_hoc = 0 AND preset_uuid IS NOT NULL) OR
-                (ad_hoc = 1 AND preset_uuid IS NULL))
-       )""",
-    """CREATE TABLE user_system_defaults (
-         system       TEXT PRIMARY KEY,
-         preset_uuid  TEXT NOT NULL
-       )""",
-    """CREATE TABLE ad_hoc_configs (
-         system             TEXT NOT NULL,
-         game_key           TEXT NOT NULL,
-         option_set_json    TEXT NOT NULL,
-         source_preset_uuid TEXT NOT NULL,
-         PRIMARY KEY (system, game_key)
-       )""",
-)
+
+def load_profile_schema_plan(schema_root=None):
+    """Loads and validates the ordered schema batches from plan.txt.
+
+    Mirrors GenerateProfileSchema.cmake: blank lines and comments are allowed; entries must be
+    contiguous NNN_name.sql files starting at 001, with no duplicates, missing or empty batches,
+    or unlisted SQL files. Returns (latest_version, [(target_version, sql), ...]).
+    """
+    root = os.path.abspath(schema_root) if schema_root else PROFILE_SCHEMA_DEFAULT_ROOT
+    manifest_path = os.path.join(root, "plan.txt")
+    if not os.path.isfile(manifest_path):
+        fail(f"profile schema plan is missing: {manifest_path}")
+    try:
+        with open(manifest_path, encoding="utf-8") as handle:
+            manifest_text = handle.read()
+    except (OSError, UnicodeDecodeError) as error:
+        fail(f"cannot read profile schema plan {manifest_path}: {error}")
+
+    entries = []
+    for raw_line in manifest_text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        entries.append(line)
+    if not entries:
+        fail(f"profile schema plan has no batches: {manifest_path}")
+
+    batches = []
+    seen_numbers = set()
+    seen_files = set()
+    for index, entry in enumerate(entries, start=1):
+        match = PROFILE_SCHEMA_PLAN_ENTRY_RE.match(entry)
+        if match is None:
+            fail(f"profile schema plan entry {entry!r} is not a numbered NNN_name.sql batch")
+        number = int(match.group(1), 10)
+        if number in seen_numbers or entry in seen_files:
+            fail(f"profile schema plan has duplicate batch {entry!r}")
+        if number != index:
+            fail(f"profile schema plan is misordered or missing a batch at position {index}: "
+                 f"expected {index}, found {match.group(1)} ({entry!r})")
+        seen_numbers.add(number)
+        seen_files.add(entry)
+        batch_path = os.path.join(root, entry)
+        if not os.path.isfile(batch_path):
+            fail(f"profile schema batch {entry!r} is missing ({batch_path})")
+        try:
+            with open(batch_path, encoding="utf-8") as handle:
+                batch_text = handle.read()
+        except (OSError, UnicodeDecodeError) as error:
+            fail(f"cannot read profile schema batch {entry!r}: {error}")
+        if not batch_text.strip():
+            fail(f"profile schema batch {entry!r} is empty")
+        batches.append((number, batch_text))
+
+    for name in sorted(os.listdir(root)):
+        candidate = os.path.join(root, name)
+        if (name.endswith(".sql") and os.path.isfile(candidate) and
+                name not in seen_files):
+            fail(f"profile schema directory contains unlisted batch {name!r}")
+    return len(batches), batches
+
 
 _RAPIDJSON_ESCAPES = {
     '"': '\\"',
@@ -367,12 +306,17 @@ def profile_seed_options(fixture_root):
 
 def load_seed_spec(path):
     """Loads a seeding spec file, or a fixture directory's JSON metadata and state."""
+    if not os.path.exists(path):
+        fail(f"the seed spec {path} does not exist")
     if os.path.isdir(path):
         spec = profile_spec_from_fixture(path, "profile.json")
         spec.update(profile_seed_options(path))
         return spec
-    with open(path, encoding="utf-8") as handle:
-        return json.load(handle)
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        fail(f"{path}: cannot load seed spec: {error}")
 
 
 def _record_type(value, where):
@@ -472,15 +416,40 @@ def _insert_history_revision(connection, heads, entry, where):
     heads[(scope_type, key)] = rev_id
 
 
-def seed_profile_database(path, spec):
-    """Creates a cleanly checkpointed profile.db at schema_version (current schema by default).
+def seed_profile_database(path, spec, schema_root=None):
+    """Creates a cleanly checkpointed profile.db from the shared schema plan.
 
-    Every seeded profile_meta, system_prefs and game_prefs row gets exactly one seed revision and
-    one scope head, in a deterministic order: profile_meta first, then the system preferences by
-    system, then the game preferences by (system, record_type, record_path). play_status is
-    unversioned. The database is left in WAL mode with the WAL checked in and truncated, so a
-    read-write open of the same bytes does not rewrite the header and no side file remains.
+    The default version is the latest batch in the plan. A schema_version within the plan seeds
+    the matching batch prefix; a future schema_version stamps that version on the complete current
+    schema (profileunresolved). Every seeded profile_meta, system_prefs and game_prefs row gets
+    exactly one seed revision and one scope head, in a deterministic order: profile_meta first,
+    then the system preferences by system, then the game preferences by (system, record_type,
+    record_path). play_status is unversioned. The database is left in WAL mode with the WAL
+    checked in and truncated, so a read-write open of the same bytes does not rewrite the header
+    and no side file remains.
     """
+    if not isinstance(spec, dict):
+        fail(f"{path}: the seeding spec must be a JSON object")
+    profile_meta = spec.get("profile_meta")
+    if not isinstance(profile_meta, dict):
+        fail(f"{path}: the seeding spec needs a profile_meta object")
+
+    latest_schema_version, schema_batches = load_profile_schema_plan(schema_root)
+    schema_version = spec.get("schema_version", latest_schema_version)
+    if (isinstance(schema_version, bool) or not isinstance(schema_version, int) or
+            schema_version < 1 or schema_version > PROFILE_SCHEMA_MAX_USER_VERSION):
+        fail(f"{path}: schema_version must be a positive integer in the SQLite user_version "
+             f"range 1..{PROFILE_SCHEMA_MAX_USER_VERSION}")
+    schema_prefix = [(version, sql) for version, sql in schema_batches
+                     if version <= schema_version]
+    setup_sql = spec.get("setup_sql", [])
+    if not isinstance(setup_sql, list) or not all(isinstance(item, str) for item in setup_sql):
+        fail(f"{path}: setup_sql must be a list of SQL statements")
+    post_setup_sql = spec.get("post_setup_sql", [])
+    if (not isinstance(post_setup_sql, list) or
+            not all(isinstance(item, str) for item in post_setup_sql)):
+        fail(f"{path}: post_setup_sql must be a list of SQL statements")
+
     for suffix in ("", "-wal", "-shm", "-journal"):
         candidate = path + suffix
         if os.path.exists(candidate):
@@ -489,29 +458,23 @@ def seed_profile_database(path, spec):
     if directory:
         os.makedirs(directory, exist_ok=True)
 
-    profile_meta = spec.get("profile_meta")
-    if not isinstance(profile_meta, dict):
-        fail(f"{path}: the seeding spec needs a profile_meta object")
-
     connection = sqlite3.connect(path, isolation_level=None)
+    seeded = False
     try:
         mode = connection.execute("PRAGMA journal_mode = WAL").fetchone()
         if mode is None or mode[0] != "wal":
             fail(f"{path}: could not switch the seeded database to WAL")
         connection.execute("PRAGMA foreign_keys = ON")
-        schema_version = spec.get("schema_version", PROFILE_DB_SCHEMA_VERSION)
-        if (isinstance(schema_version, bool) or not isinstance(schema_version, int) or
-                schema_version < 1):
-            fail(f"{path}: schema_version must be a positive integer")
-        for statement in PROFILE_DB_SCHEMA_V1:
-            connection.execute(statement)
-        if schema_version >= 2:
-            for statement in PROFILE_DB_SCHEMA_V2:
-                connection.execute(statement)
-        setup_sql = spec.get("setup_sql", [])
-        if not isinstance(setup_sql, list) or not all(isinstance(item, str) for item in setup_sql):
-            fail(f"{path}: setup_sql must be a list of SQL statements")
+        try:
+            for _, batch_sql in schema_prefix:
+                connection.executescript(batch_sql)
+        except sqlite3.Error as error:
+            fail(f"{path}: cannot apply the profile schema batches: {error}")
         connection.execute(f"PRAGMA user_version = {schema_version}")
+        stamp = connection.execute("PRAGMA user_version").fetchone()
+        if stamp is None or stamp[0] != schema_version:
+            fail(f"{path}: could not record schema_version {schema_version}; SQLite reported "
+                 f"{None if stamp is None else stamp[0]}")
 
         connection.execute(
             "INSERT INTO profile_meta (profile_id, display_name, avatar_id) VALUES (?, ?, ?)",
@@ -632,7 +595,7 @@ def seed_profile_database(path, spec):
             connection.execute(statement)
 
         # A trigger that must not fire while the seed rows are written is installed afterwards.
-        for statement in spec.get("post_setup_sql", []):
+        for statement in post_setup_sql:
             connection.execute(statement)
 
         # The WAL must be checked in before the last connection closes, so the file on disk is
@@ -642,8 +605,14 @@ def seed_profile_database(path, spec):
         checkpoint = connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
         if checkpoint is None or checkpoint[0] != 0 or checkpoint[1] != 0:
             fail(f"{path}: the seeding WAL was not fully checked in: {checkpoint}")
+        seeded = True
     finally:
         connection.close()
+        if not seeded:
+            for suffix in ("", "-wal", "-shm", "-journal"):
+                candidate = path + suffix
+                if os.path.exists(candidate):
+                    os.remove(candidate)
 
     wal = path + "-wal"
     if os.path.exists(wal) and os.path.getsize(wal) != 0:
@@ -658,8 +627,12 @@ def seed_cli(argv):
     parser = argparse.ArgumentParser(description="Seed a profile.db from a UI fixture")
     parser.add_argument("--seed-profile-db", required=True)
     parser.add_argument("--seed-spec", required=True)
+    parser.add_argument("--schema-root",
+                        help="directory containing plan.txt and the numbered SQL batches; defaults "
+                             "to es-app/src/profiles/schema relative to this script")
     args = parser.parse_args(argv)
-    seed_profile_database(args.seed_profile_db, load_seed_spec(args.seed_spec))
+    seed_profile_database(args.seed_profile_db, load_seed_spec(args.seed_spec),
+                          args.schema_root)
 
 
 def settings_cli(argv):
@@ -717,14 +690,15 @@ def open_database_snapshot(path):
 
 def database_dump_text(path):
     """The canonical dump document: sorted keys, indent 2, a trailing newline."""
+    latest_schema_version, _ = load_profile_schema_plan()
     connection = open_database_snapshot(path)
     try:
         quick_check = connection.execute("PRAGMA quick_check").fetchall()
         if [tuple(row) for row in quick_check] != [("ok",)]:
             fail(f"{path}: PRAGMA quick_check reported {[tuple(row) for row in quick_check]}")
         version = connection.execute("PRAGMA user_version").fetchone()[0]
-        if version != PROFILE_DB_SCHEMA_VERSION:
-            fail(f"{path}: user_version is {version}, expected {PROFILE_DB_SCHEMA_VERSION}")
+        if version != latest_schema_version:
+            fail(f"{path}: user_version is {version}, expected {latest_schema_version}")
         foreign_keys = connection.execute("PRAGMA foreign_key_check").fetchall()
         if foreign_keys:
             fail(f"{path}: PRAGMA foreign_key_check reported "

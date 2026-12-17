@@ -6,52 +6,19 @@
 
 #include "profiles/LaunchPresetEditor.h"
 
+#include "profiles/ProfileJson.h"
+
 #include "rapidjson/document.h"
-#include "rapidjson/error/en.h"
 #include "rapidjson/stringbuffer.h"
 #include "rapidjson/writer.h"
 
 #include <algorithm>
 #include <cstdio>
-#include <cstdint>
-#include <limits>
 #include <random>
 #include <utility>
 
 namespace
 {
-    bool parseValue(const rapidjson::Value& input, Configurator::Value& value)
-    {
-        if (input.IsBool()) {
-            value.kind = Configurator::ValueKind::Bool;
-            value.boolean = input.GetBool();
-            return true;
-        }
-        if (input.IsString()) {
-            value.kind = Configurator::ValueKind::String;
-            value.text = std::string {input.GetString(), input.GetStringLength()};
-            return true;
-        }
-        if (input.IsInt64()) {
-            value.kind = Configurator::ValueKind::Integer;
-            value.integer = input.GetInt64();
-            return true;
-        }
-        if (input.IsUint64() &&
-            input.GetUint64() <=
-                static_cast<std::uint64_t>(std::numeric_limits<long long>::max())) {
-            value.kind = Configurator::ValueKind::Integer;
-            value.integer = static_cast<long long>(input.GetUint64());
-            return true;
-        }
-        if (input.IsDouble()) {
-            value.kind = Configurator::ValueKind::Number;
-            value.number = input.GetDouble();
-            return true;
-        }
-        return false;
-    }
-
     template <typename Writer>
     void writeValue(Writer& writer, const Configurator::Value& value)
     {
@@ -84,67 +51,23 @@ namespace LaunchPresets
                            std::string& error)
         {
             rapidjson::Document document;
-            const rapidjson::ParseResult parsed {
-                document.Parse<rapidjson::kParseValidateEncodingFlag>(text.c_str(), text.size())};
-            if (parsed.IsError()) {
-                error = "invalid option set JSON at offset " +
-                        std::to_string(parsed.Offset()) + ": " +
-                        rapidjson::GetParseError_En(parsed.Code());
+            if (!ProfileJson::parseOptionSet(text, expectedSystem, document, error,
+                                             "the option set"))
                 return false;
-            }
-            if (!document.IsObject()) {
-                error = "the option set is not an object";
-                return false;
-            }
-            const auto schema {document.FindMember("schema")};
-            const auto version {document.FindMember("version")};
-            const auto system {document.FindMember("system")};
-            const auto componentMember {document.FindMember("components")};
-            if (schema == document.MemberEnd() || !schema->value.IsString() ||
-                std::string {schema->value.GetString(), schema->value.GetStringLength()} !=
-                    "nitropie.option-set") {
-                error = "the option set has an invalid schema";
-                return false;
-            }
-            if (version == document.MemberEnd() || !version->value.IsInt() ||
-                version->value.GetInt() != 1) {
-                error = "the option set has an invalid version";
-                return false;
-            }
-            if (system == document.MemberEnd() || !system->value.IsString() ||
-                std::string {system->value.GetString(), system->value.GetStringLength()} !=
-                    expectedSystem) {
-                error = "the option set names a different system";
-                return false;
-            }
-            if (componentMember == document.MemberEnd() || !componentMember->value.IsObject() ||
-                componentMember->value.MemberCount() == 0) {
-                error = "the option set has no components";
-                return false;
-            }
 
+            const rapidjson::Value& componentMember {document.FindMember("components")->value};
             components.clear();
             for (rapidjson::Value::ConstMemberIterator component {
-                     componentMember->value.MemberBegin()};
-                 component != componentMember->value.MemberEnd(); ++component) {
-                if (!component->value.IsObject()) {
-                    error = "an option-set component is not an object";
-                    return false;
-                }
-                const auto componentVersion {component->value.FindMember("version")};
-                const auto values {component->value.FindMember("values")};
-                if (componentVersion == component->value.MemberEnd() ||
-                    !componentVersion->value.IsInt() || componentVersion->value.GetInt() < 1 ||
-                    values == component->value.MemberEnd() || !values->value.IsObject()) {
-                    error = "an option-set component has an invalid version or values";
-                    return false;
-                }
+                     componentMember.MemberBegin()};
+                 component != componentMember.MemberEnd(); ++component) {
                 EditorComponent data;
-                data.version = componentVersion->value.GetInt();
-                for (rapidjson::Value::ConstMemberIterator value {values->value.MemberBegin()};
-                     value != values->value.MemberEnd(); ++value) {
+                const rapidjson::Value& componentValue {component->value};
+                data.version = componentValue.FindMember("version")->value.GetInt();
+                const rapidjson::Value& values {componentValue.FindMember("values")->value};
+                for (rapidjson::Value::ConstMemberIterator value {values.MemberBegin()};
+                     value != values.MemberEnd(); ++value) {
                     Configurator::Value parsedValue;
-                    if (!parseValue(value->value, parsedValue)) {
+                    if (!ProfileJson::parseValue(value->value, parsedValue)) {
                         error = "an option-set value is not a supported scalar";
                         return false;
                     }

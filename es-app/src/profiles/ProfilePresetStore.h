@@ -86,6 +86,9 @@ namespace ProfilePresets
         bool clearUserSystemDefault(const std::string& system, std::string& error);
 
         bool setAdHocConfiguration(const AdHocConfiguration& configuration, std::string& error);
+        // Atomically stores the ad-hoc configuration and makes it the game's default.
+        bool setAdHocConfigurationWithGameDefault(const AdHocConfiguration& configuration,
+                                                  std::string& error);
         bool getAdHocConfiguration(const std::string& system,
                                    const std::string& gameKey,
                                    AdHocConfiguration& configuration,

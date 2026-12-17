@@ -3,17 +3,18 @@
 //  ES-DE Frontend
 //  DeviceLaunchPresets.cpp
 //
+//
 
 #include "profiles/DeviceLaunchPresets.h"
 
 #include "profiles/ProfileJson.h"
 #include "utils/FileSystemUtil.h"
+#include "utils/StringUtil.h"
 
 #include "rapidjson/document.h"
 
 #include <algorithm>
 #include <fstream>
-#include <initializer_list>
 #include <iterator>
 #include <set>
 #include <utility>
@@ -22,7 +23,11 @@ namespace
 {
     bool readTextFile(const std::string& path, std::string& text, std::string& error)
     {
+#if defined(_WIN64)
+        std::ifstream input {Utils::String::stringToWideString(path).c_str(), std::ios::binary};
+#else
         std::ifstream input {path, std::ios::binary};
+#endif
         if (!input.is_open()) {
             error = "cannot read \"" + path + "\"";
             return false;
@@ -31,143 +36,6 @@ namespace
         if (!input.good() && !input.eof()) {
             error = "cannot read \"" + path + "\"";
             return false;
-        }
-        return true;
-    }
-
-    bool onlyAllowedKeys(const rapidjson::Value& object,
-                         const std::initializer_list<const char*>& allowed,
-                         std::string& error,
-                         const std::string& context)
-    {
-        for (rapidjson::Value::ConstMemberIterator member {object.MemberBegin()};
-             member != object.MemberEnd(); ++member) {
-            const std::string name {member->name.GetString(), member->name.GetStringLength()};
-            if (std::find_if(allowed.begin(), allowed.end(), [&name](const char* key) {
-                    return name == key;
-                }) == allowed.end()) {
-                error = context + " has an unexpected member \"" + name + "\"";
-                return false;
-            }
-        }
-        return true;
-    }
-
-    bool requireMember(const rapidjson::Value& object,
-                       const char* key,
-                       const rapidjson::Value*& value,
-                       std::string& error,
-                       const std::string& context)
-    {
-        const auto member {object.FindMember(key)};
-        if (member == object.MemberEnd()) {
-            error = context + " is missing \"" + key + "\"";
-            return false;
-        }
-        value = &member->value;
-        return true;
-    }
-
-    bool readStringMember(const rapidjson::Value& object,
-                          const char* key,
-                          std::string& value,
-                          std::string& error,
-                          const std::string& context)
-    {
-        const rapidjson::Value* field {nullptr};
-        if (!requireMember(object, key, field, error, context))
-            return false;
-        if (!field->IsString()) {
-            error = context + " has a non-string \"" + key + "\"";
-            return false;
-        }
-        value = std::string {field->GetString(), field->GetStringLength()};
-        if (value.empty()) {
-            error = context + " has an empty \"" + key + "\"";
-            return false;
-        }
-        return true;
-    }
-
-    bool readBoolMember(const rapidjson::Value& object,
-                        const char* key,
-                        bool& value,
-                        std::string& error,
-                        const std::string& context)
-    {
-        const rapidjson::Value* field {nullptr};
-        if (!requireMember(object, key, field, error, context))
-            return false;
-        if (!field->IsBool()) {
-            error = context + " has a non-boolean \"" + key + "\"";
-            return false;
-        }
-        value = field->GetBool();
-        return true;
-    }
-
-    bool validateOptionSet(const rapidjson::Value& optionSet,
-                           const std::string& system,
-                           std::string& error)
-    {
-        if (!optionSet.IsObject()) {
-            error = "a device preset optionSet is not an object";
-            return false;
-        }
-        if (!onlyAllowedKeys(optionSet, {"schema", "version", "system", "components"}, error,
-                             "device optionSet"))
-            return false;
-        std::string schema;
-        std::string optionSystem;
-        if (!readStringMember(optionSet, "schema", schema, error, "device optionSet") ||
-            schema != "nitropie.option-set" ||
-            !readStringMember(optionSet, "system", optionSystem, error, "device optionSet") ||
-            optionSystem != system) {
-            error = "a device preset optionSet has an invalid schema or system";
-            return false;
-        }
-        const rapidjson::Value* versionField {nullptr};
-        if (!requireMember(optionSet, "version", versionField, error, "device optionSet") ||
-            !versionField->IsInt() || versionField->GetInt() != 1) {
-            error = "a device preset optionSet has an invalid version";
-            return false;
-        }
-        const rapidjson::Value* components {nullptr};
-        if (!requireMember(optionSet, "components", components, error, "device optionSet") ||
-            !components->IsObject() || components->MemberCount() == 0) {
-            error = "a device preset optionSet has no components";
-            return false;
-        }
-        for (rapidjson::Value::ConstMemberIterator component {components->MemberBegin()};
-             component != components->MemberEnd(); ++component) {
-            if (!component->value.IsObject() ||
-                !onlyAllowedKeys(component->value, {"version", "values"}, error,
-                                 "device optionSet component"))
-                return false;
-            const rapidjson::Value* versionValue {nullptr};
-            if (!requireMember(component->value, "version", versionValue, error,
-                               "device optionSet component") ||
-                !versionValue->IsInt() || versionValue->GetInt() < 1) {
-                error = "a device optionSet component has an invalid version";
-                return false;
-            }
-            const rapidjson::Value* values {nullptr};
-            if (!requireMember(component->value, "values", values, error,
-                               "device optionSet component") ||
-                !values->IsObject()) {
-                error = "a device optionSet component has invalid values";
-                return false;
-            }
-            for (rapidjson::Value::ConstMemberIterator value {values->MemberBegin()};
-                 value != values->MemberEnd(); ++value) {
-                if (!(value->value.IsBool() || value->value.IsString() ||
-                      value->value.IsInt() || value->value.IsUint() ||
-                      value->value.IsInt64() || value->value.IsUint64() ||
-                      value->value.IsDouble() || value->value.IsNull())) {
-                    error = "a device optionSet value is not a scalar";
-                    return false;
-                }
-            }
         }
         return true;
     }
@@ -181,15 +49,15 @@ namespace
             error = "a device preset is not an object";
             return false;
         }
-        if (!onlyAllowedKeys(value,
-                             {"uuid", "name", "label", "aliases", "systemDefault", "optionSet"},
-                             error, "device preset"))
+        if (!ProfileJson::onlyAllowedKeys(
+                value, {"uuid", "name", "label", "aliases", "systemDefault", "optionSet"}, error,
+                "device preset"))
             return false;
-        if (!readStringMember(value, "uuid", preset.uuid, error, "device preset") ||
-            !readStringMember(value, "name", preset.name, error, "device preset") ||
-            !readStringMember(value, "label", preset.label, error, "device preset") ||
-            !readBoolMember(value, "systemDefault", preset.systemDefault, error,
-                            "device preset"))
+        if (!ProfileJson::readStringMember(value, "uuid", preset.uuid, error, "device preset") ||
+            !ProfileJson::readStringMember(value, "name", preset.name, error, "device preset") ||
+            !ProfileJson::readStringMember(value, "label", preset.label, error, "device preset") ||
+            !ProfileJson::readBoolMember(value, "systemDefault", preset.systemDefault, error,
+                                         "device preset"))
             return false;
 
         const auto aliases {value.FindMember("aliases")};
@@ -208,8 +76,9 @@ namespace
         }
 
         const rapidjson::Value* optionSet {nullptr};
-        if (!requireMember(value, "optionSet", optionSet, error, "device preset") ||
-            !validateOptionSet(*optionSet, system, error))
+        if (!ProfileJson::requireMember(value, "optionSet", optionSet, error, "device preset"))
+            return false;
+        if (!ProfileJson::validateOptionSet(*optionSet, system, error, "device optionSet"))
             return false;
         preset.optionSetJson = ProfileJson::fragment(*optionSet);
         return true;
@@ -252,25 +121,31 @@ namespace LaunchPresets
             error = "duplicate JSON key \"" + duplicate + "\"";
             return false;
         }
-        if (!onlyAllowedKeys(document, {"schema", "version", "systems"}, error,
-                             "launch presets document"))
+        if (!ProfileJson::onlyAllowedKeys(document, {"schema", "version", "systems"}, error,
+                                          "launch presets document"))
             return false;
 
         std::string schema;
-        if (!readStringMember(document, "schema", schema, error, "launch presets document") ||
-            schema != "nitropie.launch-presets") {
+        if (!ProfileJson::readStringMember(document, "schema", schema, error,
+                                           "launch presets document"))
+            return false;
+        if (schema != "nitropie.launch-presets") {
             error = "the launch presets document has an invalid schema";
             return false;
         }
         const rapidjson::Value* version {nullptr};
-        if (!requireMember(document, "version", version, error, "launch presets document") ||
-            !version->IsInt() || version->GetInt() != 1) {
+        if (!ProfileJson::requireMember(document, "version", version, error,
+                                        "launch presets document"))
+            return false;
+        if (!version->IsInt() || version->GetInt() != 1) {
             error = "the launch presets document has an invalid version";
             return false;
         }
         const rapidjson::Value* systems {nullptr};
-        if (!requireMember(document, "systems", systems, error, "launch presets document") ||
-            !systems->IsObject()) {
+        if (!ProfileJson::requireMember(document, "systems", systems, error,
+                                        "launch presets document"))
+            return false;
+        if (!systems->IsObject()) {
             error = "the launch presets document has no systems object";
             return false;
         }
@@ -280,14 +155,22 @@ namespace LaunchPresets
              system != systems->MemberEnd(); ++system) {
             const std::string systemName {system->name.GetString(),
                                           system->name.GetStringLength()};
-            if (systemName.empty() || !system->value.IsObject() ||
-                !onlyAllowedKeys(system->value, {"presets"}, error,
-                                 "device system \"" + systemName + "\""))
+            if (systemName.empty()) {
+                error = "the launch presets document has an empty system name";
+                return false;
+            }
+            if (!system->value.IsObject()) {
+                error = "device system \"" + systemName + "\" is not an object";
+                return false;
+            }
+            if (!ProfileJson::onlyAllowedKeys(system->value, {"presets"}, error,
+                                              "device system \"" + systemName + "\""))
                 return false;
             const rapidjson::Value* presets {nullptr};
-            if (!requireMember(system->value, "presets", presets, error,
-                               "device system \"" + systemName + "\"") ||
-                !presets->IsArray() || presets->Empty()) {
+            if (!ProfileJson::requireMember(system->value, "presets", presets, error,
+                                            "device system \"" + systemName + "\""))
+                return false;
+            if (!presets->IsArray() || presets->Empty()) {
                 error = "device system \"" + systemName + "\" has no presets";
                 return false;
             }
@@ -295,6 +178,8 @@ namespace LaunchPresets
             parsedSystem.name = systemName;
             std::set<std::string> uuids;
             std::set<std::string> names;
+            std::set<std::string> aliases;
+            bool foundSystemDefault {false};
             for (const rapidjson::Value& value : presets->GetArray()) {
                 DevicePreset preset;
                 if (!parsePreset(value, systemName, preset, error))
@@ -308,6 +193,21 @@ namespace LaunchPresets
                     error = "device system \"" + systemName + "\" has duplicate preset name \"" +
                             preset.name + "\"";
                     return false;
+                }
+                for (const std::string& alias : preset.aliases) {
+                    if (!aliases.insert(alias).second) {
+                        error = "device system \"" + systemName +
+                                "\" has duplicate preset alias \"" + alias + "\"";
+                        return false;
+                    }
+                }
+                if (preset.systemDefault) {
+                    if (foundSystemDefault) {
+                        error = "device system \"" + systemName +
+                                "\" has multiple systemDefault presets";
+                        return false;
+                    }
+                    foundSystemDefault = true;
                 }
                 parsedSystem.presets.push_back(std::move(preset));
             }
@@ -343,6 +243,10 @@ namespace LaunchPresets
              system != document.MemberEnd(); ++system) {
             const std::string systemName {system->name.GetString(),
                                           system->name.GetStringLength()};
+            if (systemName.empty()) {
+                error = "launch_defaults.json has an empty system name";
+                return false;
+            }
             if (!system->value.IsObject()) {
                 error = "launch_defaults.json system \"" + systemName + "\" is not an object";
                 return false;
@@ -350,11 +254,17 @@ namespace LaunchPresets
             std::map<std::string, std::string> games;
             for (rapidjson::Value::ConstMemberIterator game {system->value.MemberBegin()};
                  game != system->value.MemberEnd(); ++game) {
+                const std::string gameKey {game->name.GetString(), game->name.GetStringLength()};
+                if (gameKey.empty()) {
+                    error = "launch_defaults.json has an empty game key for system \"" +
+                            systemName + "\"";
+                    return false;
+                }
                 if (!game->value.IsString() || game->value.GetStringLength() == 0) {
                     error = "launch_defaults.json label for \"" + systemName + "\" is invalid";
                     return false;
                 }
-                games[std::string {game->name.GetString(), game->name.GetStringLength()}] =
+                games[gameKey] =
                     std::string {game->value.GetString(), game->value.GetStringLength()};
             }
             parsed[systemName] = std::move(games);

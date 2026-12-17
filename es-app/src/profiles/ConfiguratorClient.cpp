@@ -6,17 +6,26 @@
 
 #include "profiles/ConfiguratorClient.h"
 
+#include "profiles/ProfileJson.h"
+#include "profiles/TemporaryFile.h"
+#include "utils/StringUtil.h"
+
 #include "rapidjson/document.h"
 #include "rapidjson/error/en.h"
 
-#if !defined(_WIN64)
-#include <cerrno>
-#include <cstdio>
-#include <cstring>
-#include <fcntl.h>
+#include <algorithm>
 #include <filesystem>
 #include <map>
 #include <mutex>
+#include <set>
+#include <utility>
+
+#if !defined(_WIN64) && !defined(__IOS__) && !defined(__ANDROID__)
+#define ES_CONFIGURATOR_POSIX_PROCESS 1
+#include <cerrno>
+#include <cstdlib>
+#include <cstring>
+#include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
 #include <sys/stat.h>
@@ -24,24 +33,9 @@
 #include <unistd.h>
 #endif
 
-#include <algorithm>
-#include <cstdint>
-#include <initializer_list>
-#include <limits>
-#include <utility>
-
 namespace
 {
     constexpr std::size_t sMaxCapturedOutput {4U * 1024U * 1024U};
-
-    std::string trimEnd(const std::string& text)
-    {
-        std::size_t end {text.size()};
-        while (end > 0 && (text[end - 1] == '\n' || text[end - 1] == '\r' ||
-                           text[end - 1] == ' ' || text[end - 1] == '\t'))
-            --end;
-        return text.substr(0, end);
-    }
 
     bool failParse(Configurator::Error& error, const std::string& message)
     {
@@ -64,133 +58,10 @@ namespace
         }
         if (!document.IsObject())
             return failParse(error, label + " returned a non-object JSON document");
+        std::string duplicate;
+        if (ProfileJson::hasDuplicateKeys(document, duplicate))
+            return failParse(error, label + " returned a duplicate JSON key \"" + duplicate + "\"");
         return true;
-    }
-
-    bool onlyAllowedKeys(const rapidjson::Value& object,
-                         const std::initializer_list<const char*>& allowed,
-                         std::string& error,
-                         const std::string& context)
-    {
-        if (!object.IsObject()) {
-            error = context + " is not an object";
-            return false;
-        }
-        for (rapidjson::Value::ConstMemberIterator member {object.MemberBegin()};
-             member != object.MemberEnd(); ++member) {
-            const std::string name {member->name.GetString(), member->name.GetStringLength()};
-            if (std::find_if(allowed.begin(), allowed.end(), [&name](const char* key) {
-                    return name == key;
-                }) == allowed.end()) {
-                error = context + " has an unexpected member \"" + name + "\"";
-                return false;
-            }
-        }
-        return true;
-    }
-
-    bool requireMember(const rapidjson::Value& object,
-                       const char* key,
-                       const rapidjson::Value*& value,
-                       std::string& error,
-                       const std::string& context)
-    {
-        const auto member {object.FindMember(key)};
-        if (member == object.MemberEnd()) {
-            error = context + " is missing \"" + key + "\"";
-            return false;
-        }
-        value = &member->value;
-        return true;
-    }
-
-    bool readStringMember(const rapidjson::Value& object,
-                          const char* key,
-                          std::string& value,
-                          std::string& error,
-                          const std::string& context,
-                          const bool nonEmpty = true)
-    {
-        const rapidjson::Value* field {nullptr};
-        if (!requireMember(object, key, field, error, context))
-            return false;
-        if (!field->IsString()) {
-            error = context + " has a non-string \"" + key + "\"";
-            return false;
-        }
-        value = std::string {field->GetString(), field->GetStringLength()};
-        if (nonEmpty && value.empty()) {
-            error = context + " has an empty \"" + key + "\"";
-            return false;
-        }
-        return true;
-    }
-
-    bool readIntMember(const rapidjson::Value& object,
-                       const char* key,
-                       int& value,
-                       std::string& error,
-                       const std::string& context,
-                       const int minimum)
-    {
-        const rapidjson::Value* field {nullptr};
-        if (!requireMember(object, key, field, error, context))
-            return false;
-        if (!field->IsInt() || field->GetInt() < minimum) {
-            error = context + " has an invalid \"" + key + "\"";
-            return false;
-        }
-        value = field->GetInt();
-        return true;
-    }
-
-    bool readBoolMember(const rapidjson::Value& object,
-                        const char* key,
-                        bool& value,
-                        std::string& error,
-                        const std::string& context)
-    {
-        const rapidjson::Value* field {nullptr};
-        if (!requireMember(object, key, field, error, context))
-            return false;
-        if (!field->IsBool()) {
-            error = context + " has a non-boolean \"" + key + "\"";
-            return false;
-        }
-        value = field->GetBool();
-        return true;
-    }
-
-    bool parseValue(const rapidjson::Value& input, Configurator::Value& value)
-    {
-        if (input.IsBool()) {
-            value.kind = Configurator::ValueKind::Bool;
-            value.boolean = input.GetBool();
-            return true;
-        }
-        if (input.IsString()) {
-            value.kind = Configurator::ValueKind::String;
-            value.text = std::string {input.GetString(), input.GetStringLength()};
-            return true;
-        }
-        if (input.IsInt64()) {
-            value.kind = Configurator::ValueKind::Integer;
-            value.integer = input.GetInt64();
-            return true;
-        }
-        if (input.IsUint64() &&
-            input.GetUint64() <= static_cast<std::uint64_t>(
-                                     std::numeric_limits<long long>::max())) {
-            value.kind = Configurator::ValueKind::Integer;
-            value.integer = static_cast<long long>(input.GetUint64());
-            return true;
-        }
-        if (input.IsDouble()) {
-            value.kind = Configurator::ValueKind::Number;
-            value.number = input.GetDouble();
-            return true;
-        }
-        return false;
     }
 
     bool parseClassification(const std::string& text,
@@ -216,38 +87,44 @@ namespace
             return false;
 
         std::string parseError;
-        if (!onlyAllowedKeys(document, {"schema", "version", "system", "components", "options"},
-                             parseError, "options descriptor"))
+        if (!ProfileJson::onlyAllowedKeys(document,
+                                          {"schema", "version", "system", "components", "options"},
+                                          parseError, "options descriptor"))
             return failParse(error, parseError);
 
         Configurator::OptionDescriptor parsed;
-        if (!readStringMember(document, "schema", parsed.schema, parseError,
-                              "options descriptor") ||
-            parsed.schema != "nitropie.configurator.options" ||
-            !readIntMember(document, "version", parsed.version, parseError, "options descriptor",
-                           1) ||
-            parsed.version != 1 ||
-            !readStringMember(document, "system", parsed.system, parseError,
-                              "options descriptor")) {
-            return failParse(error, parseError.empty() ? "options descriptor has an unsupported "
-                                                        "schema or version"
-                                                       : parseError);
+        if (!ProfileJson::readStringMember(document, "schema", parsed.schema, parseError,
+                                           "options descriptor"))
+            return failParse(error, parseError);
+        if (parsed.schema != "nitropie.configurator.options") {
+            return failParse(error, "options descriptor has an unsupported schema");
         }
+        if (!ProfileJson::readIntMember(document, "version", parsed.version, parseError,
+                                        "options descriptor", 1))
+            return failParse(error, parseError);
+        if (parsed.version != 1)
+            return failParse(error, "options descriptor has an unsupported version");
+        if (!ProfileJson::readStringMember(document, "system", parsed.system, parseError,
+                                           "options descriptor"))
+            return failParse(error, parseError);
 
         const rapidjson::Value* components {nullptr};
-        if (!requireMember(document, "components", components, parseError, "options descriptor") ||
-            !components->IsArray() || components->Empty()) {
-            return failParse(error, parseError.empty() ? "options descriptor has no components"
-                                                        : parseError);
-        }
+        if (!ProfileJson::requireMember(document, "components", components, parseError,
+                                        "options descriptor"))
+            return failParse(error, parseError);
+        if (!components->IsArray() || components->Empty())
+            return failParse(error, "options descriptor has no components");
         for (const rapidjson::Value& component : components->GetArray()) {
-            if (!onlyAllowedKeys(component, {"id", "version"}, parseError,
-                                 "descriptor component"))
+            if (!component.IsObject())
+                return failParse(error, "descriptor component is not an object");
+            if (!ProfileJson::onlyAllowedKeys(component, {"id", "version"}, parseError,
+                                              "descriptor component"))
                 return failParse(error, parseError);
             Configurator::DescriptorComponent entry;
-            if (!readStringMember(component, "id", entry.id, parseError, "descriptor component") ||
-                !readIntMember(component, "version", entry.version, parseError,
-                               "descriptor component", 1))
+            if (!ProfileJson::readStringMember(component, "id", entry.id, parseError,
+                                               "descriptor component") ||
+                !ProfileJson::readIntMember(component, "version", entry.version, parseError,
+                                            "descriptor component", 1))
                 return failParse(error, parseError);
             if (parsed.findComponent(entry.id) != nullptr)
                 return failParse(error, "options descriptor has duplicate component \"" +
@@ -256,22 +133,26 @@ namespace
         }
 
         const rapidjson::Value* options {nullptr};
-        if (!requireMember(document, "options", options, parseError, "options descriptor") ||
-            !options->IsArray()) {
-            return failParse(error, parseError.empty() ? "options descriptor has no options array"
-                                                        : parseError);
-        }
+        if (!ProfileJson::requireMember(document, "options", options, parseError,
+                                        "options descriptor"))
+            return failParse(error, parseError);
+        if (!options->IsArray())
+            return failParse(error, "options descriptor has no options array");
         for (const rapidjson::Value& option : options->GetArray()) {
-            if (!onlyAllowedKeys(option,
-                                 {"id", "component", "type", "label", "default", "values",
-                                  "visibleWhen", "availability"},
-                                 parseError, "descriptor option"))
+            if (!option.IsObject())
+                return failParse(error, "descriptor option is not an object");
+            if (!ProfileJson::onlyAllowedKeys(option,
+                                              {"id", "component", "type", "label", "default",
+                                               "values", "visibleWhen", "availability"},
+                                              parseError, "descriptor option"))
                 return failParse(error, parseError);
             Configurator::DescriptorOption entry;
-            if (!readStringMember(option, "id", entry.id, parseError, "descriptor option") ||
-                !readStringMember(option, "component", entry.component, parseError,
-                                  "descriptor option") ||
-                !readStringMember(option, "label", entry.label, parseError, "descriptor option"))
+            if (!ProfileJson::readStringMember(option, "id", entry.id, parseError,
+                                               "descriptor option") ||
+                !ProfileJson::readStringMember(option, "component", entry.component, parseError,
+                                               "descriptor option") ||
+                !ProfileJson::readStringMember(option, "label", entry.label, parseError,
+                                               "descriptor option"))
                 return failParse(error, parseError);
             if (parsed.findComponent(entry.component) == nullptr)
                 return failParse(error, "descriptor option \"" + entry.id +
@@ -281,7 +162,8 @@ namespace
                                             "\"");
 
             std::string typeText;
-            if (!readStringMember(option, "type", typeText, parseError, "descriptor option"))
+            if (!ProfileJson::readStringMember(option, "type", typeText, parseError,
+                                               "descriptor option"))
                 return failParse(error, parseError);
             if (typeText == "bool")
                 entry.type = Configurator::OptionType::Bool;
@@ -292,12 +174,12 @@ namespace
                                             "\" has an unknown type");
 
             const rapidjson::Value* defaultValue {nullptr};
-            if (!requireMember(option, "default", defaultValue, parseError, "descriptor option") ||
-                !parseValue(*defaultValue, entry.defaultValue)) {
-                return failParse(error, parseError.empty() ? "descriptor option \"" + entry.id +
-                                                                 "\" has an invalid default"
-                                                           : parseError);
-            }
+            if (!ProfileJson::requireMember(option, "default", defaultValue, parseError,
+                                            "descriptor option"))
+                return failParse(error, parseError);
+            if (!ProfileJson::parseValue(*defaultValue, entry.defaultValue))
+                return failParse(error, "descriptor option \"" + entry.id +
+                                            "\" has an invalid default");
 
             const auto valuesMember {option.FindMember("values")};
             if (valuesMember != option.MemberEnd()) {
@@ -305,51 +187,73 @@ namespace
                 if (!values.IsArray())
                     return failParse(error, "descriptor option \"" + entry.id +
                                                 "\" has a non-array values field");
+                std::set<std::string> seenValues;
                 for (const rapidjson::Value& value : values.GetArray()) {
                     if (!value.IsString() || value.GetStringLength() == 0)
                         return failParse(error, "descriptor option \"" + entry.id +
                                                     "\" has an invalid enum value");
-                    entry.values.emplace_back(value.GetString(), value.GetStringLength());
+                    std::string valueText {value.GetString(), value.GetStringLength()};
+                    if (!seenValues.insert(valueText).second)
+                        return failParse(error, "descriptor option \"" + entry.id +
+                                                    "\" has a duplicate enum value");
+                    entry.values.push_back(std::move(valueText));
                 }
             }
-            if (entry.type == Configurator::OptionType::Enum && entry.values.empty())
-                return failParse(error, "enum descriptor option \"" + entry.id +
-                                            "\" has no values");
+            if (entry.type == Configurator::OptionType::Bool) {
+                if (!entry.values.empty())
+                    return failParse(error, "bool descriptor option \"" + entry.id +
+                                                "\" has enum values");
+                if (entry.defaultValue.kind != Configurator::ValueKind::Bool)
+                    return failParse(error, "descriptor option \"" + entry.id +
+                                                "\" has a non-boolean default");
+            }
+            else {
+                if (entry.values.empty())
+                    return failParse(error, "enum descriptor option \"" + entry.id +
+                                                "\" has no values");
+                if (entry.defaultValue.kind != Configurator::ValueKind::String ||
+                    std::find(entry.values.begin(), entry.values.end(),
+                              entry.defaultValue.text) == entry.values.end())
+                    return failParse(error, "descriptor option \"" + entry.id +
+                                                "\" has a default outside its values");
+            }
 
             const rapidjson::Value* visibleWhen {nullptr};
-            if (!requireMember(option, "visibleWhen", visibleWhen, parseError, "descriptor option"))
+            if (!ProfileJson::requireMember(option, "visibleWhen", visibleWhen, parseError,
+                                            "descriptor option"))
                 return failParse(error, parseError);
             if (!visibleWhen->IsNull()) {
-                if (!onlyAllowedKeys(*visibleWhen, {"option", "value"}, parseError,
-                                     "visibleWhen"))
+                if (!ProfileJson::onlyAllowedKeys(*visibleWhen, {"option", "value"}, parseError,
+                                                  "visibleWhen"))
                     return failParse(error, parseError);
                 Configurator::VisibleWhen condition;
-                if (!readStringMember(*visibleWhen, "option", condition.option, parseError,
-                                      "visibleWhen")) {
+                if (!ProfileJson::readStringMember(*visibleWhen, "option", condition.option,
+                                                   parseError, "visibleWhen")) {
                     return failParse(error, parseError);
                 }
                 const rapidjson::Value* conditionValue {nullptr};
-                if (!requireMember(*visibleWhen, "value", conditionValue, parseError,
-                                   "visibleWhen") ||
-                    !parseValue(*conditionValue, condition.value))
-                    return failParse(error, parseError.empty() ? "visibleWhen has an invalid "
-                                                                 "value"
-                                                               : parseError);
+                if (!ProfileJson::requireMember(*visibleWhen, "value", conditionValue, parseError,
+                                                "visibleWhen"))
+                    return failParse(error, parseError);
+                if (!ProfileJson::parseValue(*conditionValue, condition.value))
+                    return failParse(error, "visibleWhen has an invalid value");
                 entry.visibleWhen = std::move(condition);
             }
 
             const rapidjson::Value* availability {nullptr};
-            if (!requireMember(option, "availability", availability, parseError,
-                               "descriptor option"))
+            if (!ProfileJson::requireMember(option, "availability", availability, parseError,
+                                            "descriptor option"))
                 return failParse(error, parseError);
-            if (!onlyAllowedKeys(*availability, {"available", "reason"}, parseError,
-                                 "availability"))
+            if (!ProfileJson::onlyAllowedKeys(*availability, {"available", "reason"}, parseError,
+                                              "availability"))
                 return failParse(error, parseError);
-            if (!readBoolMember(*availability, "available", entry.availability.available,
-                                parseError, "availability"))
+            if (!ProfileJson::readBoolMember(*availability, "available",
+                                             entry.availability.available, parseError,
+                                             "availability"))
                 return failParse(error, parseError);
             const rapidjson::Value* reason {nullptr};
-            if (!requireMember(*availability, "reason", reason, parseError, "availability"))
+            if (!ProfileJson::requireMember(*availability, "reason", reason, parseError,
+                                            "availability"))
                 return failParse(error, parseError);
             if (!reason->IsNull()) {
                 if (!reason->IsString())
@@ -359,6 +263,31 @@ namespace
             }
 
             parsed.options.push_back(std::move(entry));
+        }
+
+        for (const Configurator::DescriptorOption& entry : parsed.options) {
+            if (!entry.visibleWhen.has_value())
+                continue;
+            const Configurator::DescriptorOption* controlling {
+                parsed.findOption(entry.visibleWhen->option)};
+            if (controlling == nullptr)
+                return failParse(error, "descriptor option \"" + entry.id +
+                                            "\" visibleWhen references an unknown option");
+            if (controlling->id == entry.id)
+                return failParse(error, "descriptor option \"" + entry.id +
+                                            "\" visibleWhen references itself");
+            if (controlling->type == Configurator::OptionType::Bool) {
+                if (entry.visibleWhen->value.kind != Configurator::ValueKind::Bool)
+                    return failParse(error, "descriptor option \"" + entry.id +
+                                                "\" visibleWhen has the wrong value type");
+            }
+            else {
+                if (entry.visibleWhen->value.kind != Configurator::ValueKind::String ||
+                    std::find(controlling->values.begin(), controlling->values.end(),
+                              entry.visibleWhen->value.text) == controlling->values.end())
+                    return failParse(error, "descriptor option \"" + entry.id +
+                                                "\" visibleWhen has the wrong value type");
+            }
         }
 
         descriptor = std::move(parsed);
@@ -375,61 +304,69 @@ namespace
             return false;
 
         std::string parseError;
-        if (!onlyAllowedKeys(document, {"schema", "version", "system", "status", "components"},
-                             parseError, "validate result"))
+        if (!ProfileJson::onlyAllowedKeys(document,
+                                          {"schema", "version", "system", "status", "components"},
+                                          parseError, "validate result"))
             return failParse(error, parseError);
 
         Configurator::ValidationResult parsed;
-        if (!readStringMember(document, "schema", parsed.schema, parseError, "validate result") ||
-            parsed.schema != "nitropie.configurator.validate-result" ||
-            !readIntMember(document, "version", parsed.version, parseError, "validate result",
-                           1) ||
-            parsed.version != 1 ||
-            !readStringMember(document, "system", parsed.system, parseError, "validate result")) {
-            return failParse(error, parseError.empty() ? "validate result has an unsupported "
-                                                        "schema or version"
-                                                       : parseError);
-        }
+        if (!ProfileJson::readStringMember(document, "schema", parsed.schema, parseError,
+                                           "validate result"))
+            return failParse(error, parseError);
+        if (parsed.schema != "nitropie.configurator.validate-result")
+            return failParse(error, "validate result has an unsupported schema");
+        if (!ProfileJson::readIntMember(document, "version", parsed.version, parseError,
+                                        "validate result", 1))
+            return failParse(error, parseError);
+        if (parsed.version != 1)
+            return failParse(error, "validate result has an unsupported version");
+        if (!ProfileJson::readStringMember(document, "system", parsed.system, parseError,
+                                           "validate result"))
+            return failParse(error, parseError);
         if (parsed.system != expectedSystem)
             return failParse(error, "validate result names system \"" + parsed.system +
                                         "\", expected \"" + expectedSystem + "\"");
 
         std::string statusText;
-        if (!readStringMember(document, "status", statusText, parseError, "validate result") ||
-            !parseClassification(statusText, parsed.status)) {
-            return failParse(error, parseError.empty() ? "validate result has an invalid status"
-                                                        : parseError);
-        }
+        if (!ProfileJson::readStringMember(document, "status", statusText, parseError,
+                                           "validate result"))
+            return failParse(error, parseError);
+        if (!parseClassification(statusText, parsed.status))
+            return failParse(error, "validate result has an invalid status");
 
         const rapidjson::Value* components {nullptr};
-        if (!requireMember(document, "components", components, parseError, "validate result") ||
-            !components->IsArray() || components->Empty()) {
-            return failParse(error, parseError.empty() ? "validate result has no components"
-                                                        : parseError);
-        }
+        if (!ProfileJson::requireMember(document, "components", components, parseError,
+                                        "validate result"))
+            return failParse(error, parseError);
+        if (!components->IsArray() || components->Empty())
+            return failParse(error, "validate result has no components");
+        std::set<std::string> componentIds;
         for (const rapidjson::Value& component : components->GetArray()) {
-            if (!onlyAllowedKeys(component,
-                                 {"id", "version", "status", "targetVersion", "reason"},
-                                 parseError, "validate component"))
+            if (!component.IsObject())
+                return failParse(error, "validate component is not an object");
+            if (!ProfileJson::onlyAllowedKeys(component,
+                                              {"id", "version", "status", "targetVersion",
+                                               "reason"},
+                                              parseError, "validate component"))
                 return failParse(error, parseError);
             Configurator::ComponentClassification entry;
-            if (!readStringMember(component, "id", entry.id, parseError,
-                                  "validate component") ||
-                !readIntMember(component, "version", entry.version, parseError,
-                               "validate component", 1)) {
+            if (!ProfileJson::readStringMember(component, "id", entry.id, parseError,
+                                               "validate component") ||
+                !ProfileJson::readIntMember(component, "version", entry.version, parseError,
+                                            "validate component", 1))
                 return failParse(error, parseError);
-            }
+            if (!componentIds.insert(entry.id).second)
+                return failParse(error, "validate result has duplicate component \"" + entry.id +
+                                            "\"");
             std::string componentStatus;
-            if (!readStringMember(component, "status", componentStatus, parseError,
-                                  "validate component") ||
-                !parseClassification(componentStatus, entry.status)) {
-                return failParse(error, parseError.empty() ? "validate component has an invalid "
-                                                             "status"
-                                                           : parseError);
-            }
+            if (!ProfileJson::readStringMember(component, "status", componentStatus, parseError,
+                                               "validate component"))
+                return failParse(error, parseError);
+            if (!parseClassification(componentStatus, entry.status))
+                return failParse(error, "validate component has an invalid status");
             const rapidjson::Value* targetVersion {nullptr};
-            if (!requireMember(component, "targetVersion", targetVersion, parseError,
-                               "validate component"))
+            if (!ProfileJson::requireMember(component, "targetVersion", targetVersion, parseError,
+                                            "validate component"))
                 return failParse(error, parseError);
             if (!targetVersion->IsNull()) {
                 if (!targetVersion->IsInt() || targetVersion->GetInt() < 1)
@@ -437,7 +374,8 @@ namespace
                 entry.targetVersion = targetVersion->GetInt();
             }
             const rapidjson::Value* reason {nullptr};
-            if (!requireMember(component, "reason", reason, parseError, "validate component"))
+            if (!ProfileJson::requireMember(component, "reason", reason, parseError,
+                                            "validate component"))
                 return failParse(error, parseError);
             if (!reason->IsNull()) {
                 if (!reason->IsString())
@@ -458,21 +396,28 @@ namespace
             document.Parse<rapidjson::kParseValidateEncodingFlag>(text.c_str(), text.size())};
         if (parsed.IsError() || !document.IsObject())
             return false;
+        std::string duplicate;
+        if (ProfileJson::hasDuplicateKeys(document, duplicate))
+            return false;
 
         std::string parseError;
-        if (!onlyAllowedKeys(document, {"schema", "version", "code", "message"}, parseError,
-                             "configurator error"))
+        if (!ProfileJson::onlyAllowedKeys(document, {"schema", "version", "code", "message"},
+                                          parseError, "configurator error"))
             return false;
         std::string schema;
         std::string code;
         std::string message;
         int version {0};
-        if (!readStringMember(document, "schema", schema, parseError, "configurator error") ||
+        if (!ProfileJson::readStringMember(document, "schema", schema, parseError,
+                                           "configurator error") ||
             schema != "nitropie.configurator.error" ||
-            !readIntMember(document, "version", version, parseError, "configurator error", 1) ||
+            !ProfileJson::readIntMember(document, "version", version, parseError,
+                                        "configurator error", 1) ||
             version != 1 ||
-            !readStringMember(document, "code", code, parseError, "configurator error") ||
-            !readStringMember(document, "message", message, parseError, "configurator error")) {
+            !ProfileJson::readStringMember(document, "code", code, parseError,
+                                           "configurator error") ||
+            !ProfileJson::readStringMember(document, "message", message, parseError,
+                                           "configurator error")) {
             return false;
         }
         error = Configurator::Error {Configurator::ErrorKind::ConfigError, code, message, 78};
@@ -488,93 +433,34 @@ namespace
             return false;
 
         std::string parseError;
-        const rapidjson::Value* schema {nullptr};
-        const rapidjson::Value* version {nullptr};
-        const rapidjson::Value* system {nullptr};
-        const rapidjson::Value* components {nullptr};
-        if (!requireMember(document, "schema", schema, parseError, "migrate output") ||
-            !schema->IsString() || std::string {schema->GetString(), schema->GetStringLength()} !=
-                                      "nitropie.option-set" ||
-            !requireMember(document, "version", version, parseError, "migrate output") ||
-            !version->IsInt() || version->GetInt() != 1 ||
-            !requireMember(document, "system", system, parseError, "migrate output") ||
-            !system->IsString() ||
-            std::string {system->GetString(), system->GetStringLength()} != expectedSystem ||
-            !requireMember(document, "components", components, parseError, "migrate output") ||
-            !components->IsObject() || components->MemberCount() == 0) {
-            return failParse(error, "migrate output is not a valid option set");
-        }
+        if (!ProfileJson::validateOptionSet(document, expectedSystem, parseError,
+                                            "migrate output"))
+            return failParse(error, parseError);
         return true;
     }
 
-    bool writeAll(const int fd, const std::string& bytes)
-    {
-#if !defined(_WIN64)
-        std::size_t written {0};
-        while (written < bytes.size()) {
-            const ssize_t result {
-                ::write(fd, bytes.data() + written, bytes.size() - written)};
-            if (result > 0) {
-                written += static_cast<std::size_t>(result);
-                continue;
-            }
-            if (result < 0 && errno == EINTR)
-                continue;
-            return false;
-        }
-        return true;
-#else
-        (void)fd;
-        (void)bytes;
-        return false;
-#endif
-    }
-
-#if !defined(_WIN64)
-    class TemporaryFile
-    {
-    public:
-        ~TemporaryFile()
-        {
-            if (!path.empty())
-                ::unlink(path.c_str());
-        }
-
-        std::string path;
-    };
-
-    bool writeTemporaryFile(const std::string& contents,
-                            TemporaryFile& file,
-                            Configurator::Error& error)
+#if defined(ES_CONFIGURATOR_POSIX_PROCESS)
+    std::string temporaryDirectory()
     {
         std::error_code ec;
-        std::filesystem::path directory {std::filesystem::temp_directory_path(ec)};
-        if (ec)
-            directory = "/tmp";
-        std::string pattern {(directory / "es-de-configurator-XXXXXX").string()};
-        std::vector<char> buffer {pattern.begin(), pattern.end()};
-        buffer.push_back('\0');
-        const int fd {::mkstemp(buffer.data())};
-        if (fd < 0) {
-            error = Configurator::Error {
-                Configurator::ErrorKind::LaunchFailed, "launch-failed",
-                "cannot create a temporary option-set file: " + std::string {std::strerror(errno)},
-                -1};
-            return false;
-        }
-        ::fchmod(fd, 0600);
-        file.path = buffer.data();
-        const bool written {writeAll(fd, contents)};
-        const int savedErrno {errno};
-        if (::close(fd) != 0 || !written) {
-            const int failure {written ? errno : savedErrno};
-            ::unlink(file.path.c_str());
-            file.path.clear();
-            error = Configurator::Error {
-                Configurator::ErrorKind::LaunchFailed, "launch-failed",
-                "cannot write the temporary option-set file: " +
-                    std::string {std::strerror(failure)},
-                -1};
+        const std::filesystem::path directory {std::filesystem::temp_directory_path(ec)};
+        if (!ec && !directory.empty())
+            return directory.string();
+        const char* runtime {std::getenv("XDG_RUNTIME_DIR")};
+        if (runtime != nullptr && *runtime != '\0')
+            return runtime;
+        return ".";
+    }
+
+    bool writeTemporaryFile(const std::string& contents,
+                            ProfileTempFile::TemporaryFile& file,
+                            Configurator::Error& error)
+    {
+        std::string message;
+        if (!file.write(temporaryDirectory(), "es-de-configurator-", contents,
+                        "a temporary option-set file", message)) {
+            error = Configurator::Error {Configurator::ErrorKind::LaunchFailed, "launch-failed",
+                                         message, -1};
             return false;
         }
         return true;
@@ -634,13 +520,12 @@ namespace
                                          "the launcher prefix is empty", -1};
             return false;
         }
-#if defined(_WIN64)
-        (void)arguments;
-        (void)timeout;
-        error = Configurator::Error {Configurator::ErrorKind::LaunchFailed, "launch-failed",
-                                     "the configurator client is not available on Windows", -1};
-        return false;
-#else
+#if defined(ES_CONFIGURATOR_POSIX_PROCESS)
+        if (timeout.count() <= 0) {
+            error = Configurator::Error {Configurator::ErrorKind::Timeout, "timeout",
+                                         "the configurator timeout must be positive", -1};
+            return false;
+        }
         const std::string script {launcherPrefix + " \"$@\""};
         std::vector<std::string> shellArguments;
         shellArguments.reserve(arguments.size() + 4);
@@ -658,14 +543,42 @@ namespace
 
         int outPipe[2] {-1, -1};
         int errPipe[2] {-1, -1};
-        if (::pipe(outPipe) != 0 || ::pipe(errPipe) != 0) {
-            if (outPipe[0] >= 0) {
-                ::close(outPipe[0]);
-                ::close(outPipe[1]);
-            }
+        const auto closePipe = [](int pipe[2]) {
+            if (pipe[0] >= 0)
+                ::close(pipe[0]);
+            if (pipe[1] >= 0)
+                ::close(pipe[1]);
+            pipe[0] = -1;
+            pipe[1] = -1;
+        };
+        const auto setCloseOnExec = [](const int fd) {
+            const int flags {::fcntl(fd, F_GETFD, 0)};
+            return flags >= 0 && ::fcntl(fd, F_SETFD, flags | FD_CLOEXEC) == 0;
+        };
+        int pipeErrno {0};
+        bool pipeFailed {false};
+        if (::pipe(outPipe) != 0) {
+            pipeErrno = errno;
+            pipeFailed = true;
+        }
+        else if (!setCloseOnExec(outPipe[0]) || !setCloseOnExec(outPipe[1])) {
+            pipeErrno = errno;
+            pipeFailed = true;
+        }
+        else if (::pipe(errPipe) != 0) {
+            pipeErrno = errno;
+            pipeFailed = true;
+        }
+        else if (!setCloseOnExec(errPipe[0]) || !setCloseOnExec(errPipe[1])) {
+            pipeErrno = errno;
+            pipeFailed = true;
+        }
+        if (pipeFailed) {
+            closePipe(outPipe);
+            closePipe(errPipe);
             error = Configurator::Error {
                 Configurator::ErrorKind::LaunchFailed, "launch-failed",
-                "cannot create configurator output pipes: " + std::string {std::strerror(errno)},
+                "cannot create configurator output pipes: " + std::string {std::strerror(pipeErrno)},
                 -1};
             return false;
         }
@@ -673,10 +586,8 @@ namespace
         const pid_t pid {::fork()};
         if (pid < 0) {
             const int savedErrno {errno};
-            ::close(outPipe[0]);
-            ::close(outPipe[1]);
-            ::close(errPipe[0]);
-            ::close(errPipe[1]);
+            closePipe(outPipe);
+            closePipe(errPipe);
             error = Configurator::Error {
                 Configurator::ErrorKind::LaunchFailed, "launch-failed",
                 "cannot start the configurator: " + std::string {std::strerror(savedErrno)}, -1};
@@ -686,40 +597,53 @@ namespace
             ::setpgid(0, 0);
             const int nullFd {::open("/dev/null", O_RDONLY)};
             if (nullFd >= 0) {
-                ::dup2(nullFd, STDIN_FILENO);
+                if (nullFd != STDIN_FILENO && ::dup2(nullFd, STDIN_FILENO) < 0)
+                    ::_exit(127);
                 if (nullFd > STDERR_FILENO)
                     ::close(nullFd);
             }
-            ::dup2(outPipe[1], STDOUT_FILENO);
-            ::dup2(errPipe[1], STDERR_FILENO);
-            ::close(outPipe[0]);
-            ::close(outPipe[1]);
-            ::close(errPipe[0]);
-            ::close(errPipe[1]);
+            if (::dup2(outPipe[1], STDOUT_FILENO) < 0)
+                ::_exit(127);
+            if (::dup2(errPipe[1], STDERR_FILENO) < 0)
+                ::_exit(127);
+            ::fcntl(STDIN_FILENO, F_SETFD, 0);
+            ::fcntl(STDOUT_FILENO, F_SETFD, 0);
+            ::fcntl(STDERR_FILENO, F_SETFD, 0);
+            const int pipeFds[] {outPipe[0], outPipe[1], errPipe[0], errPipe[1]};
+            for (const int fd : pipeFds) {
+                if (fd > STDERR_FILENO)
+                    ::close(fd);
+            }
             ::execv("/bin/sh", argv.data());
             ::_exit(127);
         }
 
         ::setpgid(pid, pid);
         ::close(outPipe[1]);
+        outPipe[1] = -1;
         ::close(errPipe[1]);
+        errPipe[1] = -1;
         for (const int fd : {outPipe[0], errPipe[0]}) {
-            ::fcntl(fd, F_SETFD, FD_CLOEXEC);
             const int flags {::fcntl(fd, F_GETFL, 0)};
             if (flags >= 0)
                 ::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
         }
 
-        const auto deadline {std::chrono::steady_clock::now() + timeout};
+        const auto start {std::chrono::steady_clock::now()};
         bool outClosed {false};
         bool errClosed {false};
         bool readFailed {false};
         bool exited {false};
         bool timedOut {false};
+        bool waitFailed {false};
+        bool pollFailed {false};
         int status {0};
+        int waitErrno {0};
+        int pollErrno {0};
 
         while (!(outClosed && errClosed && exited)) {
-            if (std::chrono::steady_clock::now() >= deadline) {
+            if (std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now() - start) >= timeout) {
                 timedOut = true;
                 break;
             }
@@ -729,14 +653,20 @@ namespace
                     exited = true;
                 }
                 else if (waited < 0 && errno != EINTR) {
-                    timedOut = false;
+                    waitFailed = true;
+                    waitErrno = errno;
                     break;
                 }
             }
 
-            const auto remaining {std::chrono::duration_cast<std::chrono::milliseconds>(
-                deadline - std::chrono::steady_clock::now())};
-            const int waitMs {std::max(0, std::min(50, static_cast<int>(remaining.count())))};
+            const auto elapsed {std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - start)};
+            const auto remaining {timeout - elapsed};
+            const long long remainingCount {remaining.count()};
+            const int waitMs {remainingCount <= 0 ?
+                                  0 :
+                                  (remainingCount > 50 ? 50 :
+                                                         static_cast<int>(remainingCount))};
             pollfd descriptors[2];
             nfds_t count {0};
             if (!outClosed)
@@ -749,7 +679,8 @@ namespace
                 if (ready < 0) {
                     if (errno == EINTR)
                         continue;
-                    readFailed = true;
+                    pollFailed = true;
+                    pollErrno = errno;
                     break;
                 }
                 if (ready > 0) {
@@ -766,30 +697,44 @@ namespace
             else {
                 ::poll(nullptr, 0, waitMs);
             }
+            if (readFailed)
+                break;
         }
 
+        if (timedOut || pollFailed || readFailed) {
+            if (!exited) {
+                ::kill(-pid, SIGKILL);
+                ::kill(pid, SIGKILL);
+                reapAfterFailure(pid);
+                exited = true;
+            }
+            else if (!outClosed || !errClosed) {
+                // The child was already reaped; stop surviving descendants that still hold the
+                // pipes without signalling or waiting for the reaped PID.
+                ::kill(-pid, SIGKILL);
+            }
+        }
+        ::close(outPipe[0]);
+        ::close(errPipe[0]);
         if (timedOut) {
-            ::kill(-pid, SIGKILL);
-            ::kill(pid, SIGKILL);
-            reapAfterFailure(pid);
-            ::close(outPipe[0]);
-            ::close(errPipe[0]);
             error = Configurator::Error {
                 Configurator::ErrorKind::Timeout, "timeout",
                 "the configurator did not answer within " + std::to_string(timeout.count()) + "ms",
                 -1};
             return false;
         }
-
-        ::close(outPipe[0]);
-        ::close(errPipe[0]);
-        if (!exited) {
-            int waitedStatus {0};
-            while (::waitpid(pid, &waitedStatus, 0) < 0) {
-                if (errno != EINTR)
-                    break;
-            }
-            status = waitedStatus;
+        if (waitFailed) {
+            error = Configurator::Error {
+                Configurator::ErrorKind::LaunchFailed, "launch-failed",
+                "cannot wait for the configurator: " + std::string {std::strerror(waitErrno)}, -1};
+            return false;
+        }
+        if (pollFailed) {
+            error = Configurator::Error {
+                Configurator::ErrorKind::InvalidOutput, "invalid-output",
+                "cannot poll the configurator output: " + std::string {std::strerror(pollErrno)},
+                -1};
+            return false;
         }
         if (readFailed) {
             error = Configurator::Error {Configurator::ErrorKind::InvalidOutput, "invalid-output",
@@ -803,10 +748,16 @@ namespace
         else
             exitCode = 1;
         return true;
+#else
+        (void)arguments;
+        (void)timeout;
+        error = Configurator::Error {Configurator::ErrorKind::LaunchFailed, "launch-failed",
+                                     "the configurator client is not available on this platform",
+                                     -1};
+        return false;
 #endif
     }
 
-#if !defined(_WIN64)
     std::mutex& cacheMutex()
     {
         static std::mutex mutex;
@@ -818,7 +769,6 @@ namespace
         static std::map<std::pair<std::string, std::string>, Configurator::OptionDescriptor> cache;
         return cache;
     }
-#endif
 } // namespace
 
 namespace Configurator
@@ -909,10 +859,8 @@ namespace Configurator
 
     void Client::clearDescriptorCache()
     {
-#if !defined(_WIN64)
         std::lock_guard<std::mutex> lock {cacheMutex()};
         descriptorCache().clear();
-#endif
     }
 
     bool parseErrorText(const std::string& text, Error& error)
@@ -944,7 +892,6 @@ namespace Configurator
                            "options needs a launcher prefix and a system", -1};
             return false;
         }
-#if !defined(_WIN64)
         {
             std::lock_guard<std::mutex> lock {cacheMutex()};
             const auto cached {descriptorCache().find({launcherPrefix, system})};
@@ -953,7 +900,6 @@ namespace Configurator
                 return true;
             }
         }
-#endif
 
         int exitCode {-1};
         std::string stdoutText;
@@ -962,7 +908,7 @@ namespace Configurator
                     stderrText, error))
             return false;
         if (exitCode != 0) {
-            const std::string diagnostics {trimEnd(stderrText)};
+            const std::string diagnostics {Utils::String::trim(stderrText)};
             if (exitCode == 78 && parseConfiguratorError(stderrText, error))
                 return false;
             error = Error {ErrorKind::ProcessFailed, "process-failed",
@@ -982,12 +928,10 @@ namespace Configurator
                            0};
             return false;
         }
-#if !defined(_WIN64)
         {
             std::lock_guard<std::mutex> lock {cacheMutex()};
             descriptorCache().emplace(std::make_pair(launcherPrefix, system), parsed);
         }
-#endif
         descriptor = std::move(parsed);
         return true;
     }
@@ -1012,7 +956,7 @@ namespace Configurator
                     stdoutText, stderrText, error))
             return false;
         if (exitCode != 0) {
-            const std::string diagnostics {trimEnd(stderrText)};
+            const std::string diagnostics {Utils::String::trim(stderrText)};
             if (exitCode == 78 && parseConfiguratorError(stderrText, error))
                 return false;
             error = Error {ErrorKind::ProcessFailed, "process-failed",
@@ -1031,18 +975,22 @@ namespace Configurator
                           ValidationResult& result,
                           Error& error) const
     {
-#if !defined(_WIN64)
-        TemporaryFile file;
+        error = Error {};
+        if (launcherPrefix.empty() || system.empty()) {
+            error = Error {ErrorKind::InvalidRequest, "invalid-request",
+                           "validate needs a launcher prefix and a system", -1};
+            return false;
+        }
+#if defined(ES_CONFIGURATOR_POSIX_PROCESS)
+        ProfileTempFile::TemporaryFile file;
         if (!writeTemporaryFile(optionSetJson, file, error))
             return false;
-        return validateFile(launcherPrefix, system, file.path, result, error);
+        return validateFile(launcherPrefix, system, file.path(), result, error);
 #else
-        (void)launcherPrefix;
-        (void)system;
         (void)optionSetJson;
         (void)result;
         error = Error {ErrorKind::LaunchFailed, "launch-failed",
-                       "the configurator client is not available on Windows", -1};
+                       "the configurator client is not available on this platform", -1};
         return false;
 #endif
     }
@@ -1067,7 +1015,7 @@ namespace Configurator
                     stdoutText, stderrText, error))
             return false;
         if (exitCode != 0) {
-            const std::string diagnostics {trimEnd(stderrText)};
+            const std::string diagnostics {Utils::String::trim(stderrText)};
             if (exitCode == 78 && parseConfiguratorError(stderrText, error))
                 return false;
             error = Error {ErrorKind::ProcessFailed, "process-failed",
@@ -1089,18 +1037,22 @@ namespace Configurator
                          std::string& migratedOptionSetJson,
                          Error& error) const
     {
-#if !defined(_WIN64)
-        TemporaryFile file;
+        error = Error {};
+        if (launcherPrefix.empty() || system.empty()) {
+            error = Error {ErrorKind::InvalidRequest, "invalid-request",
+                           "migrate needs a launcher prefix and a system", -1};
+            return false;
+        }
+#if defined(ES_CONFIGURATOR_POSIX_PROCESS)
+        ProfileTempFile::TemporaryFile file;
         if (!writeTemporaryFile(optionSetJson, file, error))
             return false;
-        return migrateFile(launcherPrefix, system, file.path, migratedOptionSetJson, error);
+        return migrateFile(launcherPrefix, system, file.path(), migratedOptionSetJson, error);
 #else
-        (void)launcherPrefix;
-        (void)system;
         (void)optionSetJson;
         (void)migratedOptionSetJson;
         error = Error {ErrorKind::LaunchFailed, "launch-failed",
-                       "the configurator client is not available on Windows", -1};
+                       "the configurator client is not available on this platform", -1};
         return false;
 #endif
     }

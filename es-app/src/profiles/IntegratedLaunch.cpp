@@ -10,16 +10,13 @@
 #include "profiles/DeviceLaunchPresets.h"
 #include "profiles/LaunchPresetResolver.h"
 #include "profiles/ProfilePresetStore.h"
+#include "profiles/TemporaryFile.h"
 #include "utils/FileSystemUtil.h"
 
-#include <cerrno>
 #include <cstdlib>
-#include <cstring>
 #include <filesystem>
-#include <vector>
 
 #if !defined(_WIN64)
-#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -32,33 +29,6 @@ namespace
         if (ec) {
             error = "cannot create the runtime directory \"" + directory + "\": " + ec.message();
             return false;
-        }
-        return true;
-    }
-
-    bool writeAll(const int fd, const std::string& contents, std::string& error)
-    {
-        std::size_t written {0};
-        while (written < contents.size()) {
-#if defined(_WIN64)
-            const int result {::write(fd, contents.data() + written,
-                                      static_cast<unsigned int>(contents.size() - written))};
-#else
-            const ssize_t result {::write(fd, contents.data() + written,
-                                          contents.size() - written)};
-#endif
-            if (result < 0) {
-                if (errno == EINTR)
-                    continue;
-                error = "cannot write the per-launch option set: " +
-                        std::string {std::strerror(errno)};
-                return false;
-            }
-            if (result == 0) {
-                error = "cannot write the per-launch option set: short write";
-                return false;
-            }
-            written += static_cast<std::size_t>(result);
         }
         return true;
     }
@@ -93,35 +63,14 @@ namespace LaunchPresets
         const std::string directory {runtimeDirectory()};
         if (!createRuntimeDirectory(directory, error))
             return false;
-        const std::string pattern {(std::filesystem::path {directory} / "es-de-option-set-XXXXXX")
-                                       .string()};
-        std::vector<char> buffer {pattern.begin(), pattern.end()};
-        buffer.push_back('\0');
-        const int fd {::mkstemp(buffer.data())};
-        if (fd < 0) {
-            error = "cannot create the per-launch option set in \"" + directory + "\": " +
-                    std::string {std::strerror(errno)};
-            return false;
-        }
-        const std::string path {buffer.data()};
-        ::fchmod(fd, 0600);
+        ProfileTempFile::TemporaryFile file;
         std::string writeError;
-        const bool written {writeAll(fd, optionSetJson, writeError)};
-        const int savedErrno {errno};
-        if (::close(fd) != 0 && written) {
-            writeError = "cannot close the per-launch option set: " +
-                         std::string {std::strerror(errno)};
-            ::unlink(path.c_str());
-            error = writeError;
-            return false;
-        }
-        if (!written) {
-            ::unlink(path.c_str());
+        if (!file.write(directory, "es-de-option-set-", optionSetJson,
+                        "the per-launch option set in \"" + directory + "\"", writeError)) {
             error = writeError.empty() ? "cannot write the per-launch option set" : writeError;
-            (void)savedErrno;
             return false;
         }
-        mPath = path;
+        mPath = file.release();
         return true;
 #endif
     }
@@ -156,14 +105,8 @@ namespace LaunchPresets
             error = "the profile preset store is not available";
             return false;
         }
-        if (!store->setAdHocConfiguration(
-                {system, gameKey, optionSetJson, sourcePresetUuid}, error))
-            return false;
-        if (!store->setUserGameDefault(
-                system, gameKey,
-                {ProfilePresets::UserGameDefaultKind::AdHoc, ""}, error))
-            return false;
-        return true;
+        return store->setAdHocConfigurationWithGameDefault(
+            {system, gameKey, optionSetJson, sourcePresetUuid}, error);
     }
 
     bool discardAdHocDefault(ProfilePresets::Store* store,

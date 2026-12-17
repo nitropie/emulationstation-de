@@ -106,6 +106,8 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileJson.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileMetadata.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfilePresetStore.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSqlite.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/TemporaryFile.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileChooserModel.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileChooserController.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileMode.h

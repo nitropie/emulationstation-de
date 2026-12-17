@@ -25,13 +25,18 @@
 #include <SDL2/SDL_events.h>
 
 #if !defined(_WIN64)
+#include <algorithm>
 #include <cerrno>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
-#include <iterator>
+#include <poll.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <vector>
 #endif
 
 #if defined(__HAIKU__)
@@ -44,6 +49,99 @@
 #define MAX_RUNNING_COMMANDS 8
 inline static std::atomic<int> sRunningCommands {0};
 inline static std::function<int(const std::string&)> sShutdownCommandRunner;
+
+#if defined(__unix__) || defined(__APPLE__) || defined(__HAIKU__)
+namespace
+{
+    void pumpControllerEvents()
+    {
+        SDL_Event event {};
+        while (SDL_PollEvent(&event)) {
+            if (event.type == SDL_CONTROLLERDEVICEADDED ||
+                event.type == SDL_CONTROLLERDEVICEREMOVED)
+                InputManager::getInstance().parseEvent(event);
+        }
+    }
+
+    void readCommandPipe(FILE* commandPipe, std::string& commandOutput)
+    {
+        const int fd {::fileno(commandPipe)};
+        if (fd < 0)
+            return;
+        std::array<char, 4096> buffer {};
+        while (true) {
+            pollfd descriptor {fd, POLLIN, 0};
+            const int ready {::poll(&descriptor, 1, 10)};
+            bool endOfPipe {false};
+            if (ready > 0) {
+                if ((descriptor.revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL)) != 0) {
+                    ssize_t count {-1};
+                    do {
+                        count = ::read(fd, buffer.data(), buffer.size());
+                    } while (count < 0 && errno == EINTR);
+                    if (count > 0) {
+                        if (commandOutput.size() < MAX_GAME_LOG_OUTPUT) {
+                            const std::size_t remaining {
+                                MAX_GAME_LOG_OUTPUT - commandOutput.size()};
+                            commandOutput.append(
+                                buffer.data(),
+                                std::min(static_cast<std::size_t>(count), remaining));
+                        }
+                    }
+                    else if (count == 0) {
+                        endOfPipe = true;
+                    }
+                    else if (errno != EAGAIN && errno != EWOULDBLOCK) {
+                        endOfPipe = true;
+                    }
+                }
+            }
+            else if (ready < 0 && errno != EINTR) {
+                endOfPipe = true;
+            }
+            if (endOfPipe)
+                break;
+            pumpControllerEvents();
+        }
+    }
+
+    int exitCodeFromWaitStatus(const int status)
+    {
+        if (WIFEXITED(status))
+            return WEXITSTATUS(status);
+        if (WIFSIGNALED(status))
+            return 128 + WTERMSIG(status);
+        return 1;
+    }
+
+    std::string shellQuoteSingle(const std::string& value)
+    {
+        std::string quoted {"'"};
+        for (const char character : value) {
+            if (character == '\'')
+                quoted += "'\\''";
+            else
+                quoted.push_back(character);
+        }
+        quoted.push_back('\'');
+        return quoted;
+    }
+
+    std::string capturedStderrDirectory()
+    {
+        for (const char* variable : {"TMPDIR", "XDG_RUNTIME_DIR"}) {
+            const char* value {std::getenv(variable)};
+            if (value != nullptr && *value != '\0')
+                return value;
+        }
+        std::error_code ec;
+        const std::filesystem::path directory {std::filesystem::temp_directory_path(ec)};
+        if (!ec && !directory.empty())
+            return directory.string();
+        return ".";
+    }
+} // namespace
+#endif
 
 namespace Utils
 {
@@ -264,57 +362,28 @@ namespace Utils
 #endif
             }
 
-            FILE* commandPipe;
-            std::array<char, 128> buffer {};
             std::string commandOutput;
-            int returnValue;
-
             if (startDirectory != "")
                 command = "cd " + startDirectory + " && " + command;
 
-            if (!(commandPipe = reinterpret_cast<FILE*>(popen(command.c_str(), "r")))) {
+            FILE* commandPipe {popen(command.c_str(), "r")};
+            if (commandPipe == nullptr) {
                 LOG(LogError) << "Couldn't open pipe to command";
                 return -1;
             }
 
-            int fd {fileno(commandPipe)};
-            fd_set readfds;
-            struct timeval timeout;
-
-            FD_ZERO(&readfds);
-            FD_SET(fd, &readfds);
-            timeout.tv_sec = 0;
-            timeout.tv_usec = 10000;
-
-            SDL_Event event {};
-
             // We're not completely suspended when launching a game, instead we'll continue to
             // poll events. As part of this we'll handle adding and removal of controllers, all
             // other events are discarded.
-            while (true) {
-                // Check if pipe is available for reading.
-                if (select(fd + 1, &readfds, nullptr, nullptr, &timeout) != 0) {
-                    if (fgets(buffer.data(), buffer.size(), commandPipe) != nullptr)
-                        commandOutput.append(
-                            commandOutput.length() < MAX_GAME_LOG_OUTPUT ? buffer.data() : "");
-                    else
-                        break;
-                }
-                FD_SET(fd, &readfds);
-                timeout.tv_sec = 0;
-                timeout.tv_usec = 10000;
-                // Drop all events except those for adding and removing controllers.
-                while (SDL_PollEvent(&event)) {
-                    if (event.type == SDL_CONTROLLERDEVICEADDED ||
-                        event.type == SDL_CONTROLLERDEVICEREMOVED)
-                        InputManager::getInstance().parseEvent(event);
-                }
+            readCommandPipe(commandPipe, commandOutput);
+
+            const int status {pclose(commandPipe)};
+            if (status == -1) {
+                LOG(LogError) << "launchGameUnix - cannot close the command pipe: "
+                              << std::strerror(errno);
+                return -1;
             }
-
-            returnValue = pclose(commandPipe);
-
-            // We need to shift the return value as it contains some flags (which we don't need).
-            returnValue >>= 8;
+            const int returnValue {exitCodeFromWaitStatus(status)};
 
             const size_t commandOutputSize {commandOutput.size()};
 
@@ -353,18 +422,37 @@ namespace Utils
         {
             stderrOutput.clear();
 #if defined(__unix__) || defined(__APPLE__) || defined(__HAIKU__)
-            char stderrTemplate[] {"/tmp/es-de-launch-stderr-XXXXXX"};
-            const int stderrFd {mkstemp(stderrTemplate)};
+            const std::string directory {capturedStderrDirectory()};
+            const std::string pattern {
+                (std::filesystem::path {directory} / "es-de-launch-stderr-XXXXXX").string()};
+            std::vector<char> stderrTemplate {pattern.begin(), pattern.end()};
+            stderrTemplate.push_back('\0');
+            const int stderrFd {::mkstemp(stderrTemplate.data())};
             if (stderrFd < 0) {
                 LOG(LogError) << "launchGameUnixCaptured - cannot create stderr file: "
                               << std::strerror(errno);
                 return -1;
             }
-            ::fchmod(stderrFd, 0600);
-            ::close(stderrFd);
-            const std::string stderrPath {stderrTemplate};
+            const std::string stderrPath {stderrTemplate.data()};
+            if (::fchmod(stderrFd, 0600) != 0) {
+                const int savedErrno {errno};
+                ::close(stderrFd);
+                ::unlink(stderrPath.c_str());
+                LOG(LogError) << "launchGameUnixCaptured - cannot secure stderr file: "
+                              << std::strerror(savedErrno);
+                return -1;
+            }
+            if (::close(stderrFd) != 0) {
+                const int savedErrno {errno};
+                ::unlink(stderrPath.c_str());
+                LOG(LogError) << "launchGameUnixCaptured - cannot close stderr file: "
+                              << std::strerror(savedErrno);
+                return -1;
+            }
 
-            std::string command {cmdUtf8 + " 2> " + stderrPath};
+            // Group the command so compound shell commands keep their stderr capture and the
+            // redirect only applies to the launched command.
+            std::string command {"( " + cmdUtf8 + " ) 2> " + shellQuoteSingle(stderrPath)};
             if (startDirectory != "")
                 command = "cd " + startDirectory + " && " + command;
 
@@ -375,45 +463,32 @@ namespace Utils
                 return -1;
             }
 
-            std::array<char, 128> buffer {};
             std::string commandOutput;
-            const int fd {fileno(commandPipe)};
-            fd_set readfds;
-            struct timeval timeout;
-            SDL_Event event {};
-
-            while (true) {
-                FD_ZERO(&readfds);
-                FD_SET(fd, &readfds);
-                timeout.tv_sec = 0;
-                timeout.tv_usec = 10000;
-                if (select(fd + 1, &readfds, nullptr, nullptr, &timeout) != 0) {
-                    if (fgets(buffer.data(), buffer.size(), commandPipe) != nullptr)
-                        commandOutput.append(
-                            commandOutput.length() < MAX_GAME_LOG_OUTPUT ? buffer.data() : "");
-                    else
-                        break;
-                }
-                while (SDL_PollEvent(&event)) {
-                    if (event.type == SDL_CONTROLLERDEVICEADDED ||
-                        event.type == SDL_CONTROLLERDEVICEREMOVED)
-                        InputManager::getInstance().parseEvent(event);
-                }
-            }
+            readCommandPipe(commandPipe, commandOutput);
 
             const int status {pclose(commandPipe)};
-            const int exitCode {
-                WIFEXITED(status) ? WEXITSTATUS(status) :
-                WIFSIGNALED(status) ? 128 + WTERMSIG(status) :
-                                      1};
+            if (status == -1) {
+                LOG(LogError) << "launchGameUnixCaptured - cannot close the command pipe: "
+                              << std::strerror(errno);
+                ::unlink(stderrPath.c_str());
+                return -1;
+            }
+            const int exitCode {exitCodeFromWaitStatus(status)};
 
             {
                 std::ifstream input {stderrPath, std::ios::binary};
                 if (input.is_open()) {
-                    stderrOutput.assign(std::istreambuf_iterator<char> {input},
-                                        std::istreambuf_iterator<char> {});
-                    if (stderrOutput.size() > MAX_GAME_LOG_OUTPUT)
-                        stderrOutput.resize(MAX_GAME_LOG_OUTPUT);
+                    std::array<char, 4096> chunk {};
+                    while (stderrOutput.size() < MAX_GAME_LOG_OUTPUT) {
+                        const std::size_t remaining {MAX_GAME_LOG_OUTPUT - stderrOutput.size()};
+                        input.read(chunk.data(),
+                                   static_cast<std::streamsize>(
+                                       std::min(chunk.size(), remaining)));
+                        const std::streamsize got {input.gcount()};
+                        if (got <= 0)
+                            break;
+                        stderrOutput.append(chunk.data(), static_cast<std::size_t>(got));
+                    }
                 }
             }
             ::unlink(stderrPath.c_str());
@@ -429,7 +504,7 @@ namespace Utils
 #else
             (void)cmdUtf8;
             (void)startDirectory;
-            return 0;
+            return -1;
 #endif
         }
 

@@ -10,6 +10,8 @@
 
 #include "profiles/ProfileDatabase.h"
 
+#include "profiles/ProfileSqlite.h"
+
 #include <sys/stat.h>
 
 #include <cstddef>
@@ -176,39 +178,24 @@ namespace
 
     const char* const kSchemaV2Indexes[] {"idx_user_presets_system"};
 
-    bool execSql(sqlite3* db, const char* sql, std::string& error)
-    {
-        char* message {nullptr};
-        const int status {sqlite3_exec(db, sql, nullptr, nullptr, &message)};
-        if (status == SQLITE_OK)
-            return true;
-
-        error = message != nullptr ? message : sqlite3_errmsg(db);
-        if (message != nullptr)
-            sqlite3_free(message);
-        return false;
-    }
-
     // True when an object of `type` ("table" or "index") with that exact name exists.
-    bool objectExists(sqlite3* db, const char* type, const char* name, bool& exists)
+    bool objectExists(sqlite3* db,
+                      const char* type,
+                      const char* name,
+                      bool& exists,
+                      std::string& error)
     {
         exists = false;
-        sqlite3_stmt* statement {nullptr};
-        const char* sql {"SELECT 1 FROM sqlite_master WHERE type = ? AND name = ?"};
-        if (sqlite3_prepare_v2(db, sql, -1, &statement, nullptr) != SQLITE_OK)
+        ProfileSqlite::Statement statement;
+        if (!statement.prepare(db, "SELECT 1 FROM sqlite_master WHERE type = ? AND name = ?",
+                               error))
             return false;
-
-        bool ok {true};
-        sqlite3_bind_text(statement, 1, type, -1, SQLITE_STATIC);
-        sqlite3_bind_text(statement, 2, name, -1, SQLITE_STATIC);
-        const int status {sqlite3_step(statement)};
+        if (!statement.bindText(1, type, error) || !statement.bindText(2, name, error))
+            return false;
+        const int status {statement.step(error)};
         if (status == SQLITE_ROW)
             exists = true;
-        else if (status != SQLITE_DONE)
-            ok = false;
-
-        sqlite3_finalize(statement);
-        return ok;
+        return status == SQLITE_ROW || status == SQLITE_DONE;
     }
 
     bool fileExists(const std::string& path)
@@ -330,13 +317,13 @@ void ProfileDatabase::open()
             reject("the profile database is not initialized");
             return;
         }
-        if (!configureJournal())
-            return;
         if (!createSchemaV1())
             return;
         if (!migrateSchema())
             return;
         if (!verifySchema())
+            return;
+        if (!configureJournal())
             return;
         mResolved = true;
         return;
@@ -345,7 +332,9 @@ void ProfileDatabase::open()
     if (mSchemaVersion == kSchemaVersion) {
         if (!verifySchema())
             return;
-        if (!configureJournal())
+        // A read-only connection never changes the journal mode (which rewrites the database
+        // header); only a read-write open activates and verifies WAL.
+        if (mMode == OpenMode::readWrite && !configureJournal())
             return;
         mResolved = true;
         return;
@@ -354,8 +343,6 @@ void ProfileDatabase::open()
     if (mMode == OpenMode::readOnly) {
         if (mSchemaVersion == 1) {
             if (!verifySchemaV1())
-                return;
-            if (!configureJournal())
                 return;
             mResolved = true;
             return;
@@ -375,11 +362,11 @@ void ProfileDatabase::open()
         return;
     }
 
-    if (!configureJournal())
-        return;
     if (!migrateSchema())
         return;
     if (!verifySchema())
+        return;
+    if (!configureJournal())
         return;
 
     mResolved = true;
@@ -389,11 +376,11 @@ bool ProfileDatabase::configureConnection()
 {
     std::string error;
     // The per-connection settings do not touch the file.
-    if (!execSql(mDb, "PRAGMA foreign_keys = ON", error)) {
+    if (!ProfileSqlite::exec(mDb, "PRAGMA foreign_keys = ON", error)) {
         reject("cannot enable foreign keys: " + error);
         return false;
     }
-    if (!execSql(mDb, "PRAGMA busy_timeout = 5000", error)) {
+    if (!ProfileSqlite::exec(mDb, "PRAGMA busy_timeout = 5000", error)) {
         reject("cannot set the busy timeout: " + error);
         return false;
     }
@@ -403,12 +390,45 @@ bool ProfileDatabase::configureConnection()
 bool ProfileDatabase::configureJournal()
 {
     std::string error;
-    // Only a resolved file is switched to WAL, which rewrites the database header.
-    if (!execSql(mDb, "PRAGMA journal_mode = WAL", error)) {
-        reject("cannot switch the WAL journal mode: " + error);
+    // Only a resolved read-write file is switched to WAL, which rewrites the database header.
+    std::string journalMode;
+    bool readMode {false};
+    {
+        ProfileSqlite::Statement mode;
+        if (!mode.prepare(mDb, "PRAGMA journal_mode = WAL", error)) {
+            reject("cannot switch the WAL journal mode: " + error);
+            return false;
+        }
+        const int modeStatus {mode.step(error)};
+        if (modeStatus == SQLITE_ROW) {
+            journalMode = mode.columnText(0);
+            readMode = true;
+        }
+    }
+    if (!readMode) {
+        reject("cannot switch the WAL journal mode: " +
+               (error.empty() ? std::string {"no journal mode returned"} : error));
         return false;
     }
-    if (!execSql(mDb, "PRAGMA synchronous = FULL", error)) {
+    const auto equalsIgnoreCase = [](const std::string& left, const char* right) {
+        const std::size_t length {std::strlen(right)};
+        if (left.size() != length)
+            return false;
+        for (std::size_t index {0}; index < length; ++index) {
+            const char leftChar {left[index] >= 'A' && left[index] <= 'Z' ?
+                                     static_cast<char>(left[index] - 'A' + 'a') :
+                                     left[index]};
+            if (leftChar != right[index])
+                return false;
+        }
+        return true;
+    };
+    if (!equalsIgnoreCase(journalMode, "wal")) {
+        reject("cannot switch the WAL journal mode: the database reported \"" + journalMode +
+               "\"");
+        return false;
+    }
+    if (!ProfileSqlite::exec(mDb, "PRAGMA synchronous = FULL", error)) {
         reject("cannot set the synchronous mode: " + error);
         return false;
     }
@@ -417,24 +437,28 @@ bool ProfileDatabase::configureJournal()
 
 bool ProfileDatabase::readSchemaVersion()
 {
-    sqlite3_stmt* statement {nullptr};
-    if (sqlite3_prepare_v2(mDb, "PRAGMA user_version", -1, &statement, nullptr) != SQLITE_OK) {
-        // A file that is not a SQLite database fails here, before anything is written.
+    std::string error;
+    int version {-1};
+    bool read {false};
+    {
+        ProfileSqlite::Statement statement;
+        if (!statement.prepare(mDb, "PRAGMA user_version", error)) {
+            // A file that is not a SQLite database fails here, before anything is written.
+            reject("cannot read the profile database schema version: " + error);
+            return false;
+        }
+        const int status {statement.step(error)};
+        if (status == SQLITE_ROW) {
+            version = statement.columnInt(0);
+            read = true;
+        }
+    }
+    if (!read) {
         reject("cannot read the profile database schema version: " +
-               std::string {sqlite3_errmsg(mDb)});
+               (error.empty() ? std::string {sqlite3_errmsg(mDb)} : error));
         return false;
     }
-
-    const int status {sqlite3_step(statement)};
-    if (status == SQLITE_ROW)
-        mSchemaVersion = sqlite3_column_int(statement, 0);
-    sqlite3_finalize(statement);
-
-    if (status != SQLITE_ROW) {
-        reject("cannot read the profile database schema version: " +
-               std::string {sqlite3_errmsg(mDb)});
-        return false;
-    }
+    mSchemaVersion = version;
     return true;
 }
 
@@ -449,9 +473,9 @@ namespace
     {
         for (std::size_t index {0}; index < count; ++index) {
             bool exists {false};
-            if (!objectExists(db, type, names[index], exists)) {
-                error = "cannot inspect the profile database schema: " +
-                        std::string {sqlite3_errmsg(db)};
+            std::string inspectError;
+            if (!objectExists(db, type, names[index], exists, inspectError)) {
+                error = "cannot inspect the profile database schema: " + inspectError;
                 return false;
             }
             if (!exists) {
@@ -497,21 +521,25 @@ bool ProfileDatabase::verifySchema()
 bool ProfileDatabase::createSchemaV1()
 {
     std::string error;
-    if (!execSql(mDb, "BEGIN IMMEDIATE", error)) {
+    ProfileSqlite::Transaction transaction {mDb};
+    if (!transaction.begin(error)) {
         reject("cannot start the schema transaction: " + error);
         return false;
     }
 
     for (const char* statement : kSchemaV1) {
-        if (!execSql(mDb, statement, error)) {
-            execSql(mDb, "ROLLBACK", error);
+        if (!ProfileSqlite::exec(mDb, statement, error)) {
+            std::string rollbackError;
+            transaction.rollback(rollbackError);
             reject("cannot create the v1 profile database schema: " + error);
             return false;
         }
     }
 
-    if (!execSql(mDb, "PRAGMA user_version = 1", error) || !execSql(mDb, "COMMIT", error)) {
-        execSql(mDb, "ROLLBACK", error);
+    if (!ProfileSqlite::exec(mDb, "PRAGMA user_version = 1", error) ||
+        !transaction.commit(error)) {
+        std::string rollbackError;
+        transaction.rollback(rollbackError);
         reject("cannot record the v1 profile database schema version: " + error);
         return false;
     }
@@ -540,21 +568,25 @@ bool ProfileDatabase::migrateSchema()
 bool ProfileDatabase::applySchemaV2()
 {
     std::string error;
-    if (!execSql(mDb, "BEGIN IMMEDIATE", error)) {
+    ProfileSqlite::Transaction transaction {mDb};
+    if (!transaction.begin(error)) {
         reject("cannot start the schema migration transaction: " + error);
         return false;
     }
 
     for (const char* statement : kSchemaV2) {
-        if (!execSql(mDb, statement, error)) {
-            execSql(mDb, "ROLLBACK", error);
+        if (!ProfileSqlite::exec(mDb, statement, error)) {
+            std::string rollbackError;
+            transaction.rollback(rollbackError);
             reject("cannot migrate the profile database to schema 2: " + error);
             return false;
         }
     }
 
-    if (!execSql(mDb, "PRAGMA user_version = 2", error) || !execSql(mDb, "COMMIT", error)) {
-        execSql(mDb, "ROLLBACK", error);
+    if (!ProfileSqlite::exec(mDb, "PRAGMA user_version = 2", error) ||
+        !transaction.commit(error)) {
+        std::string rollbackError;
+        transaction.rollback(rollbackError);
         reject("cannot record the profile database schema version 2: " + error);
         return false;
     }

@@ -3,10 +3,10 @@
 //  ES-DE Frontend
 //  GuiOptionEditor.h
 //
-//  Option editor driven by the protocol v2 options document. It loads the document and its
-//  preset lookup asynchronously through Configurator::Runner, edits an ad-hoc copy of a chosen
-//  preset, disables unavailable options with their reason, and offers Launch and Save as preset.
-//  Kid, kiosk and Guest sessions cannot open it.
+//  Server-driven option editor for the protocol v2 options document. Every edit refreshes the
+//  rows through Configurator::Runner with the current sparse selection; labels, widgets, value
+//  names, availability and row problems come from the returned rows. It offers per-row Reset,
+//  template switching, Launch and Save as preset. Kid, kiosk and Guest sessions cannot open it.
 //
 
 #ifndef ES_APP_GUIS_GUI_OPTION_EDITOR_H
@@ -65,8 +65,13 @@ private:
     void startLoad();
     void startOptionsRequest();
     void handlePresetsResult(const Configurator::CallResult& result);
-    void handleOptionsResult(const Configurator::CallResult& result);
+    bool submitOptions(bool initial);
+    void handleOptionsResult(const Configurator::CallResult& result, bool initial);
+    void applyEdit(const std::function<bool(std::string&)>& mutate);
+    void resetOption(const std::string& optionId);
+    void changeTemplate(const std::string& templateId);
     void finishLoadError(const std::string& title, const std::string& detail);
+    void deferMessage(const std::string& title, const std::string& detail);
     void cancelPending();
     void rebuildRows(const std::string& focusKey);
     void queueAction(std::function<void()> action);
@@ -83,6 +88,8 @@ private:
     std::shared_ptr<bool> mAlive;
     bool mActionQueued {false};
     bool mLoading {true};
+    bool mRefreshing {false};
+    bool mTemplateSwitching {false};
     FileData* mGame {nullptr};
     std::string mSystem;
     std::string mLauncherPrefix;

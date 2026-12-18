@@ -1,0 +1,50 @@
+# A slow per-edit options response keeps the editor responsive and shows the updating state. A
+# second edit while the first call is pending creates a newer epoch; the late first response is
+# dropped instead of overwriting the newer rows.
+wait-text "Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+key return down
+key return up
+wait-frames 5
+key return down
+key return up
+wait-text "launch-presets screen=presets" 3000
+key return down
+key return up
+wait-text "PRESET ACTIONS: fceumm" 300
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "LAUNCH OPTIONS" 3000
+wait-text "Threaded video" 3000
+assert-text "config.video_threaded[explicit=0,available=1,value=true,default=true,problems=]"
+
+# Row 2 is Threaded video. Toggling it to false submits a slow options call.
+key down down
+key down up
+key return down
+key return up
+wait-text "UPDATING OPTIONS..." 3000
+wait-text "template=nes-retroarch updating=1" 3000
+wait-text "Threaded video [EXPLICIT]" 3000
+capture option-editor-latency-pending
+
+# Toggle it back while the first response is still pending; the newer epoch answers first.
+key return down
+key return up
+wait-text "template=nes-retroarch core[" 3000
+wait-text "config.video_threaded[explicit=1,available=1,value=true,default=true,problems=]" 3000
+assert-absent "UPDATING OPTIONS..."
+
+# Wait past the slow first response; it must be dropped and must not overwrite the newer rows.
+wait-frames 2400
+assert-text "config.video_threaded[explicit=1,available=1,value=true,default=true,problems=]"
+assert-absent "config.video_threaded[explicit=1,available=1,value=false"
+assert-absent "UPDATING OPTIONS..."
+capture option-editor-latency-final
+quit

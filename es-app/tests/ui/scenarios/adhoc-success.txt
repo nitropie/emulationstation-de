@@ -33,7 +33,7 @@ key return down
 key return up
 wait-text "LAUNCH OPTIONS" 3000
 assert-text "option-editor system=nes source=22222222-2222-4222-8222-222222222222"
-assert-text "retroarch.video_threaded[visible=1,available=1,value=true]"
+assert-text "retroarch.video_threaded[explicit=1,available=1,value=true,default=true,problems=]"
 
 # Threaded video is row 2; toggle it true -> false.
 key down down
@@ -41,7 +41,7 @@ key down up
 wait-frames 3
 key return down
 key return up
-wait-text "retroarch.video_threaded[visible=1,available=1,value=false]" 120
+wait-text "retroarch.video_threaded[explicit=1,available=1,value=false,default=true,problems=]" 3000
 wait-frames 5
 capture adhoc-success-edited
 

@@ -3,9 +3,10 @@
 //  ES-DE Frontend
 //  LaunchPresetEditor.h
 //
-//  Editable copy of one launch preset. The model binds a sparse nitropod.preset selection to
-//  the protocol v2 options rows, owns row values, availability, problems and Save as preset
-//  semantics (a fresh UUID is always assigned; the source preset is never modified).
+//  Editable copy of one launch preset. The model keeps the sparse nitropod.preset selection and
+//  binds it to the protocol v2 options rows returned by the configurator. It owns row values,
+//  availability, problems, template selection, per-row reset and Save as preset semantics (a
+//  fresh UUID is always assigned; the source preset is never modified).
 //
 
 #ifndef ES_APP_PROFILES_LAUNCH_PRESET_EDITOR_H
@@ -39,7 +40,6 @@ namespace LaunchPresets
         bool available {true};
         std::string unavailableReason;
         std::vector<Configurator::RowProblem> problems;
-        bool visible {true};
     };
 
     std::string generatePresetUuidV4();
@@ -47,8 +47,8 @@ namespace LaunchPresets
     class PresetEditor
     {
     public:
-        // Copies the source preset selection and binds it to the options rows. The source JSON
-        // string is retained verbatim for comparison and is never mutated.
+        // Copies the source preset selection and binds it to the initial options rows. The source
+        // JSON string is retained verbatim for comparison and is never mutated.
         bool load(const Configurator::OptionsDocument& options,
                   const std::string& system,
                   const std::string& sourcePresetUuid,
@@ -57,9 +57,15 @@ namespace LaunchPresets
                   const std::string& sourcePresetJson,
                   std::string& error);
 
+        // Replaces the rendered rows and template list from a fresh options response without
+        // changing the sparse selection maintained by the editor.
+        bool applyOptions(const Configurator::OptionsDocument& options, std::string& error);
+
         const std::vector<EditorOption>& options() const { return mOptions; }
+        const std::vector<Configurator::TemplateInfo>& templates() const { return mTemplates; }
         const EditorOption* findOption(const std::string& id) const;
         const std::string& system() const { return mSystem; }
+        const std::string& templateId() const { return mPreset.templateId; }
         const std::string& sourcePresetUuid() const { return mSourcePresetUuid; }
         const std::string& sourcePresetName() const { return mSourcePresetName; }
         const std::string& launcherLabel() const { return mLauncherLabel; }
@@ -73,6 +79,10 @@ namespace LaunchPresets
         bool setChoice(const std::string& optionId,
                        const std::optional<std::string>& value,
                        std::string& error);
+        // Removes an explicit value from the sparse selection so the default applies again.
+        bool resetValue(const std::string& optionId, std::string& error);
+        // Selects another template and drops every value from the sparse selection.
+        bool setTemplate(const std::string& templateId, std::string& error);
 
         // Compact, deterministic nitropod.preset JSON of the edited copy.
         std::string optionSetJson() const;
@@ -85,6 +95,8 @@ namespace LaunchPresets
                           std::string& error) const;
 
     private:
+        bool copyRows(const Configurator::OptionsDocument& options);
+
         std::string mSystem;
         std::string mSourcePresetUuid;
         std::string mSourcePresetName;
@@ -92,6 +104,7 @@ namespace LaunchPresets
         std::string mSourceOptionSetJson;
         Configurator::Preset mPreset;
         std::vector<EditorOption> mOptions;
+        std::vector<Configurator::TemplateInfo> mTemplates;
     };
 } // namespace LaunchPresets
 

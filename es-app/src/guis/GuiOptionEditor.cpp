@@ -53,6 +53,22 @@ namespace
         return std::nullopt;
     }
 
+    std::string optionDisplayLabel(const LaunchPresets::EditorOption& option)
+    {
+        std::string label {option.label};
+        if (option.explicitValue)
+            label += " [" + std::string {_("EXPLICIT")} + "]";
+        if (!option.available) {
+            label += " [" + std::string {_("UNAVAILABLE")};
+            if (!option.unavailableReason.empty())
+                label += ": " + option.unavailableReason;
+            label += "]";
+        }
+        for (const Configurator::RowProblem& problem : option.problems)
+            label += " [" + problem.message + "]";
+        return label;
+    }
+
     void showMessage(const std::string& title, const std::string& detail = std::string {})
     {
         if (Window::getInstance() == nullptr)
@@ -279,58 +295,182 @@ void GuiOptionEditor::startOptionsRequest()
                         "the game system is not available for the option editor");
         return;
     }
+    submitOptions(true);
+}
+
+bool GuiOptionEditor::submitOptions(const bool initial)
+{
+    if (mLauncherPrefix.empty() || mSystem.empty()) {
+        const std::string detail {"the game system is not available for the option editor"};
+        if (initial) {
+            finishLoadError(_("OPTION EDITOR"), detail);
+        }
+        else {
+            LOG(LogWarning) << "Could not refresh the option editor: " << detail;
+            deferMessage(_("OPTION EDITOR"),
+                         withDetail(_("THE OPTION DESCRIPTOR COULD NOT BE LOADED"), detail));
+        }
+        return false;
+    }
+    mTicket = mRunner->begin(mConsumer);
+    if (!mTicket) {
+        const std::string detail {"the configurator runner is not available"};
+        if (initial) {
+            finishLoadError(_("OPTION EDITOR"), detail);
+        }
+        else {
+            LOG(LogWarning) << "Could not refresh the option editor: " << detail;
+            deferMessage(_("OPTION EDITOR"),
+                         withDetail(_("THE OPTION DESCRIPTOR COULD NOT BE LOADED"), detail));
+        }
+        return false;
+    }
     Configurator::CallRequest request;
     request.kind = Configurator::CallKind::Options;
     request.launcherPrefix = mLauncherPrefix;
     request.system = mSystem;
-    request.configJson = mOptionSetJson;
+    request.configJson = initial ? mOptionSetJson : mEditor.optionSetJson();
     const auto alive {mAlive};
     const Configurator::Runner::Ticket ticket {mTicket};
-    const bool submitted {mRunner->submit(
-        ticket, std::move(request), [this, alive, ticket](const Configurator::CallResult& result) {
-            if (alive == nullptr || !*alive || mTicket.epoch != ticket.epoch)
-                return;
-            handleOptionsResult(result);
-        })};
-    if (!submitted)
-        finishLoadError(_("OPTION EDITOR"),
-                        "the configurator runner could not start the options call");
+    const bool submitted {
+        mRunner->submit(ticket, std::move(request),
+                        [this, alive, ticket, initial](const Configurator::CallResult& result) {
+                            if (alive == nullptr || !*alive || mTicket.epoch != ticket.epoch)
+                                return;
+                            handleOptionsResult(result, initial);
+                        })};
+    if (!submitted) {
+        const std::string detail {"the configurator runner could not start the options call"};
+        if (initial) {
+            finishLoadError(_("OPTION EDITOR"), detail);
+        }
+        else {
+            LOG(LogWarning) << "Could not refresh the option editor: " << detail;
+            deferMessage(_("OPTION EDITOR"),
+                         withDetail(_("THE OPTION DESCRIPTOR COULD NOT BE LOADED"), detail));
+        }
+    }
+    return submitted;
 }
 
-void GuiOptionEditor::handleOptionsResult(const Configurator::CallResult& result)
+void GuiOptionEditor::handleOptionsResult(const Configurator::CallResult& result,
+                                          const bool initial)
 {
     if (result.kind != Configurator::CallKind::Options || !result.ok ||
         !result.options.has_value()) {
-        finishLoadError(
-            _("OPTION EDITOR"),
-            withDetail(_("THE OPTION DESCRIPTOR COULD NOT BE LOADED"), result.error.describe()));
+        if (initial) {
+            finishLoadError(_("OPTION EDITOR"),
+                            withDetail(_("THE OPTION DESCRIPTOR COULD NOT BE LOADED"),
+                                       result.error.describe()));
+            return;
+        }
+        LOG(LogWarning) << "Could not refresh the option editor: " << result.error.describe();
+        mRefreshing = false;
+        mTemplateSwitching = false;
+        deferMessage(_("OPTION EDITOR"), withDetail(_("THE OPTION DESCRIPTOR COULD NOT BE LOADED"),
+                                                    result.error.describe()));
+        rebuildRows("");
         return;
     }
-    LaunchPresets::PresetEditor editor;
-    std::string loadError;
-    if (!editor.load(*result.options, mSystem, mSourceUuid, mSourceName, mResolvedLauncherLabel,
-                     mOptionSetJson, loadError)) {
-        finishLoadError(_("OPTION EDITOR"),
-                        withDetail(_("THE OPTION SET COULD NOT BE OPENED"), loadError));
+
+    if (initial) {
+        LaunchPresets::PresetEditor editor;
+        std::string loadError;
+        if (!editor.load(*result.options, mSystem, mSourceUuid, mSourceName, mResolvedLauncherLabel,
+                         mOptionSetJson, loadError)) {
+            finishLoadError(_("OPTION EDITOR"),
+                            withDetail(_("THE OPTION SET COULD NOT BE OPENED"), loadError));
+            return;
+        }
+        mEditor = std::move(editor);
+        if (!mOnLaunch) {
+            FileData* game {mGame};
+            const std::string sourceUuid {mEditor.sourcePresetUuid()};
+            const std::string launcherLabel {mEditor.launcherLabel()};
+            mOnLaunch = [game, sourceUuid, launcherLabel](const std::string& editedJson) {
+                FileData::LaunchSelection selection;
+                selection.adHoc = true;
+                selection.editedAdHoc = true;
+                selection.launcherLabel = launcherLabel;
+                selection.presetUuid = sourceUuid;
+                selection.optionSetJson = editedJson;
+                ViewController::getInstance()->launchGameWithSelection(game, selection);
+            };
+        }
+        mLoading = false;
+        mRefreshing = false;
+        mTemplateSwitching = false;
+        rebuildRows("");
         return;
     }
-    mEditor = std::move(editor);
-    if (!mOnLaunch) {
-        FileData* game {mGame};
-        const std::string sourceUuid {mEditor.sourcePresetUuid()};
-        const std::string launcherLabel {mEditor.launcherLabel()};
-        mOnLaunch = [game, sourceUuid, launcherLabel](const std::string& editedJson) {
-            FileData::LaunchSelection selection;
-            selection.adHoc = true;
-            selection.editedAdHoc = true;
-            selection.launcherLabel = launcherLabel;
-            selection.presetUuid = sourceUuid;
-            selection.optionSetJson = editedJson;
-            ViewController::getInstance()->launchGameWithSelection(game, selection);
-        };
+
+    std::string applyError;
+    if (!mEditor.applyOptions(*result.options, applyError)) {
+        LOG(LogWarning) << "Could not apply the option rows: " << applyError;
+        mRefreshing = false;
+        mTemplateSwitching = false;
+        deferMessage(_("OPTION EDITOR"),
+                     withDetail(_("THE OPTION DESCRIPTOR COULD NOT BE LOADED"), applyError));
+        rebuildRows("");
+        return;
     }
-    mLoading = false;
+    mRefreshing = false;
+    mTemplateSwitching = false;
     rebuildRows("");
+}
+
+void GuiOptionEditor::applyEdit(const std::function<bool(std::string&)>& mutate)
+{
+    if (mLoading)
+        return;
+    std::string error;
+    if (!mutate(error)) {
+        LOG(LogWarning) << "Could not change the option: " << error;
+        deferMessage(_("OPTION EDITOR"), withDetail(_("THE OPTION COULD NOT BE CHANGED"), error));
+        return;
+    }
+    mRefreshing = true;
+    if (!submitOptions(false)) {
+        mRefreshing = false;
+        mTemplateSwitching = false;
+        rebuildRows("");
+        return;
+    }
+    const auto alive {mAlive};
+    mWindow->defer([this, alive] {
+        if (alive == nullptr || !*alive)
+            return;
+        rebuildRows("");
+    });
+}
+
+void GuiOptionEditor::resetOption(const std::string& optionId)
+{
+    const LaunchPresets::EditorOption* option {mEditor.findOption(optionId)};
+    if (option == nullptr || !option->explicitValue)
+        return;
+    applyEdit([this, optionId](std::string& error) { return mEditor.resetValue(optionId, error); });
+}
+
+void GuiOptionEditor::changeTemplate(const std::string& templateId)
+{
+    if (templateId == mEditor.templateId())
+        return;
+    mTemplateSwitching = true;
+    applyEdit(
+        [this, templateId](std::string& error) { return mEditor.setTemplate(templateId, error); });
+    if (!mRefreshing)
+        mTemplateSwitching = false;
+}
+
+void GuiOptionEditor::deferMessage(const std::string& title, const std::string& detail)
+{
+    const auto alive {mAlive};
+    mWindow->defer([this, alive, title, detail] {
+        if (alive == nullptr || !*alive)
+            return;
+        showMessage(title, detail);
+    });
 }
 
 void GuiOptionEditor::finishLoadError(const std::string& title, const std::string& detail)
@@ -378,33 +518,59 @@ void GuiOptionEditor::rebuildRows(const std::string& focusKey)
 {
     const std::shared_ptr<Font> titleFont {
         Font::get(FONT_SIZE_LARGE * Utils::Localization::sMenuTitleScaleFactor)};
-    mMenu.setTitle(mLoading ? _("OPENING OPTION EDITOR") : _("LAUNCH OPTIONS"), titleFont);
+    mMenu.setTitle(mLoading ? _("OPENING OPTION EDITOR") :
+                              (mRefreshing ? _("UPDATING OPTIONS...") : _("LAUNCH OPTIONS")),
+                   titleFont);
     mRows.beginRebuild(focusKey);
 
-    if (mLoading) {
+    const auto addStatusRow = [this](const std::string& text, const std::string& key) {
         ComponentListRow row;
-        auto labelText {std::make_shared<TextComponent>(
-            _("LOADING..."), Font::get(FONT_SIZE_MEDIUM), mMenuColorPrimary, ALIGN_LEFT)};
+        auto labelText {std::make_shared<TextComponent>(text, Font::get(FONT_SIZE_MEDIUM),
+                                                        mMenuColorPrimary, ALIGN_LEFT)};
         labelText->setOpacity(DISABLED_OPACITY);
         labelText->setEnabled(false);
         row.addElement(labelText, true);
-        mRows.addRow(row, "loading");
+        mRows.addRow(row, key);
+    };
+
+    if (mLoading) {
+        addStatusRow(_("LOADING..."), "loading");
+        mRows.finishRebuild(*this);
+        return;
+    }
+
+    if (mEditor.templates().size() > 1) {
+        ComponentListRow row;
+        auto labelText {std::make_shared<TextComponent>(_("TEMPLATE"), Font::get(FONT_SIZE_MEDIUM),
+                                                        mMenuColorPrimary, ALIGN_LEFT)};
+        labelText->setSelectable(true);
+        row.addElement(labelText, true);
+        auto list {std::make_shared<OptionListComponent<std::string>>(_("TEMPLATE"), false)};
+        bool selected {false};
+        for (const Configurator::TemplateInfo& templateInfo : mEditor.templates()) {
+            const bool current {templateInfo.id == mEditor.templateId()};
+            list->add(templateInfo.label, templateInfo.id, current);
+            selected = selected || current;
+        }
+        if (!selected && !mEditor.templateId().empty())
+            list->add(mEditor.templateId(), mEditor.templateId(), true);
+        list->setCallback([this, alive = mAlive](const std::string& templateId) {
+            if (alive == nullptr || !*alive)
+                return;
+            changeTemplate(templateId);
+        });
+        row.addElement(list, false);
+        mRows.addRow(row, "template");
+    }
+
+    if (mTemplateSwitching) {
         mRows.finishRebuild(*this);
         return;
     }
 
     for (const LaunchPresets::EditorOption& option : mEditor.options()) {
-        if (!option.visible)
-            continue;
-
         ComponentListRow row;
-        std::string label {option.label};
-        if (!option.available) {
-            label += " [" + std::string {_("UNAVAILABLE")};
-            if (!option.unavailableReason.empty())
-                label += ": " + option.unavailableReason;
-            label += "]";
-        }
+        const std::string label {optionDisplayLabel(option)};
         auto labelText {std::make_shared<TextComponent>(label, Font::get(FONT_SIZE_MEDIUM),
                                                         mMenuColorPrimary, ALIGN_LEFT)};
         if (option.available) {
@@ -415,6 +581,7 @@ void GuiOptionEditor::rebuildRows(const std::string& focusKey)
         }
         row.addElement(labelText, true);
 
+        std::shared_ptr<GuiComponent> control;
         if (option.widget == Configurator::RowWidget::Switch) {
             const bool initialState {
                 option.value.has_value() ?
@@ -426,22 +593,16 @@ void GuiOptionEditor::rebuildRows(const std::string& focusKey)
             const std::string optionId {option.id};
             const std::weak_ptr<SwitchComponent> weakToggle {toggle};
             toggle->setCallback([this, alive = mAlive, optionId, weakToggle] {
-                if (alive == nullptr || !*alive || mActionQueued)
+                if (alive == nullptr || !*alive)
                     return;
-                if (const auto control = weakToggle.lock()) {
-                    std::string error;
-                    if (!mEditor.setSwitch(optionId, control->getState(), error)) {
-                        LOG(LogWarning)
-                            << "Could not change option \"" << optionId << "\": " << error;
-                    }
-                    queueAction([this, optionId] { rebuildRows("option:" + optionId); });
+                if (const auto switchControl = weakToggle.lock()) {
+                    const bool on {switchControl->getState()};
+                    applyEdit([this, optionId, on](std::string& error) {
+                        return mEditor.setSwitch(optionId, on, error);
+                    });
                 }
             });
-            if (!option.available) {
-                toggle->setEnabled(false);
-                toggle->setOpacity(DISABLED_OPACITY);
-            }
-            row.addElement(toggle, false);
+            control = toggle;
         }
         else {
             auto list {std::make_shared<OptionListComponent<std::string>>(option.label, false)};
@@ -454,24 +615,36 @@ void GuiOptionEditor::rebuildRows(const std::string& focusKey)
             if (!selected && option.value.has_value())
                 list->add(optionValueText(option.value), choiceKey(option.value), true);
             const std::string optionId {option.id};
-            const std::weak_ptr<OptionListComponent<std::string>> weakList {list};
-            list->setCallback([this, alive = mAlive, optionId, weakList](const std::string& key) {
-                if (alive == nullptr || !*alive || mActionQueued)
+            list->setCallback([this, alive = mAlive, optionId](const std::string& key) {
+                if (alive == nullptr || !*alive)
                     return;
-                if (weakList.expired())
-                    return;
-                std::string error;
-                if (!mEditor.setChoice(optionId, choiceValue(key), error)) {
-                    LOG(LogWarning) << "Could not change option \"" << optionId << "\": " << error;
-                }
-                queueAction([this, optionId] { rebuildRows("option:" + optionId); });
+                const std::optional<std::string> value {choiceValue(key)};
+                applyEdit([this, optionId, value](std::string& error) {
+                    return mEditor.setChoice(optionId, value, error);
+                });
             });
-            if (!option.available) {
-                list->setEnabled(false);
-                list->setOpacity(DISABLED_OPACITY);
-            }
-            row.addElement(list, false);
+            control = list;
         }
+
+        if (!option.available) {
+            control->setEnabled(false);
+            control->setOpacity(DISABLED_OPACITY);
+        }
+        const std::string optionId {option.id};
+        const std::weak_ptr<GuiComponent> weakControl {control};
+        row.inputHandler = [this, alive = mAlive, optionId, weakControl](InputConfig* config,
+                                                                         Input input) {
+            if (alive == nullptr || !*alive)
+                return false;
+            if (input.value != 0 && config->isMappedTo("y", input)) {
+                resetOption(optionId);
+                return true;
+            }
+            if (const auto locked = weakControl.lock())
+                return locked->input(config, input);
+            return false;
+        };
+        row.addElement(control, false);
         mRows.addRow(row, "option:" + option.id);
     }
 
@@ -543,6 +716,7 @@ bool GuiOptionEditor::input(InputConfig* config, Input input)
 std::vector<HelpPrompt> GuiOptionEditor::getHelpPrompts()
 {
     std::vector<HelpPrompt> prompts {mMenu.getHelpPrompts()};
+    prompts.push_back(HelpPrompt("y", _("reset to default")));
     prompts.push_back(HelpPrompt("b", _("back")));
     return prompts;
 }
@@ -551,12 +725,33 @@ std::string GuiOptionEditor::sceneState() const
 {
     if (mLoading)
         return "option-editor loading=1 system=" + mSystem + " source=" + mSourceUuid;
-    std::string state {"option-editor system=" + mEditor.system() +
-                       " source=" + mEditor.sourcePresetUuid()};
-    for (const LaunchPresets::EditorOption& option : mEditor.options()) {
-        state += " " + option.id + "[visible=" + (option.visible ? "1" : "0") +
-                 ",available=" + (option.available ? "1" : "0") +
-                 ",value=" + optionValueText(option.value) + "]";
+    std::string state {"option-editor system=" + mSystem + " source=" + mSourceUuid +
+                       " template=" + mEditor.templateId()};
+    if (mEditor.templates().size() > 1) {
+        state += " templates=";
+        bool first {true};
+        for (const Configurator::TemplateInfo& templateInfo : mEditor.templates()) {
+            if (!first)
+                state += "|";
+            first = false;
+            state += templateInfo.id + ":" + templateInfo.label;
+        }
+    }
+    if (mRefreshing)
+        state += " updating=1";
+    if (!mTemplateSwitching) {
+        for (const LaunchPresets::EditorOption& option : mEditor.options()) {
+            state += " " + option.id + "[explicit=" + (option.explicitValue ? "1" : "0") +
+                     ",available=" + (option.available ? "1" : "0") +
+                     ",value=" + optionValueText(option.value) +
+                     ",default=" + optionValueText(option.defaultValue) + ",problems=";
+            for (std::size_t index {0}; index < option.problems.size(); ++index) {
+                if (index > 0)
+                    state += " | ";
+                state += option.problems[index].message;
+            }
+            state += "]";
+        }
     }
     return state;
 }

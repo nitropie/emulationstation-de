@@ -1,0 +1,76 @@
+{
+  "schema": "nitropod.options",
+  "version": 1,
+  "system": "nes",
+  "template": "nes-retroarch",
+  "rows": [
+    {
+      "path": "core",
+      "widget": "choice",
+      "label": "Emulator core",
+      "choices": [
+        { "value": "fceumm", "label": "FCEUmm" },
+        { "value": "nestopia", "label": "Nestopia UE" }
+      ],
+      "value": "fceumm",
+      "explicit": false,
+      "default": "fceumm",
+      "availability": { "available": true },
+      "problems": []
+    },
+    {
+      "path": "config.video_threaded",
+      "widget": "switch",
+      "label": "Threaded video",
+      "group": "Video",
+      "on": "true",
+      "off": "false",
+      "value": "true",
+      "explicit": false,
+      "default": "true",
+      "availability": { "available": true },
+      "problems": []
+    },
+    {
+      "path": "coreOptions.fceumm.fceumm_game_genie",
+      "widget": "switch",
+      "label": "Lock-on Game Genie",
+      "group": "Cheats",
+      "on": "enabled",
+      "off": "disabled",
+      "value": "disabled",
+      "explicit": false,
+      "default": "disabled",
+      "availability": { "available": true },
+      "problems": []
+    },
+    {
+      "path": "systemFiles.gamegenie",
+      "widget": "choice",
+      "label": "Game Genie ROM",
+      "choices": [
+        { "value": "gamegenie-rom", "label": "Game Genie (1990)" },
+        { "value": null, "label": "None" }
+      ],
+      "value": null,
+      "explicit": false,
+      "default": null,
+      "availability": { "available": true },
+      "problems": []
+    }
+  ],
+  "fakeRules": [
+    {
+      "if": { "path": "coreOptions.fceumm.fceumm_game_genie", "equals": "enabled" },
+      "requires": { "path": "systemFiles.gamegenie" },
+      "target": "systemFiles.gamegenie",
+      "kind": "rule-violated",
+      "rule": "game_genie_rom_required",
+      "message": "Lock-on Game Genie needs the Game Genie ROM.",
+      "paths": [
+        "coreOptions.fceumm.fceumm_game_genie",
+        "systemFiles.gamegenie"
+      ]
+    }
+  ]
+}

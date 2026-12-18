@@ -37,20 +37,6 @@ def option_value(arguments, name):
     return arguments[index + 1]
 
 
-def command_delay_ms(command):
-    path = Path(__file__).with_name("delay.json")
-    if not path.is_file():
-        return 0
-    try:
-        delays = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
-        emit_error("config_error", f"cannot read the delay fixture: {error}")
-    value = delays.get(command, 0) if isinstance(delays, dict) else 0
-    if not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0:
-        emit_error("config_error", f"invalid delay for {command}")
-    return value / 1000.0
-
-
 def log_invocation(command, system):
     path = os.environ.get("FAKE_CONFIGURATOR_LOG")
     if path:
@@ -67,6 +53,56 @@ def read_fixture(name):
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         emit_error("config_error", f"cannot read fixture {name}: {error}")
+
+
+def safe_template_name(template):
+    if not isinstance(template, str) or not template:
+        return None
+    if any(character not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_." for character in template):
+        return None
+    return template
+
+
+def options_fixture(template):
+    template_name = safe_template_name(template)
+    if template_name is not None:
+        candidate = Path(__file__).with_name(f"configurator-options-{template_name}.json")
+        if candidate.is_file():
+            return read_fixture(candidate.name)
+    return read_fixture("configurator-options.json")
+
+
+def delay_seconds(command, config=None):
+    path = Path(__file__).with_name("delay.json")
+    if not path.is_file():
+        return 0
+    try:
+        delays = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        emit_error("config_error", f"cannot read the delay fixture: {error}")
+    if not isinstance(delays, dict):
+        emit_error("config_error", "delay fixture is not an object")
+    value = delays.get(command, 0)
+    if isinstance(value, dict):
+        selection = config.get("selection", {}) if isinstance(config, dict) else {}
+        if not isinstance(selection, dict):
+            selection = {}
+        chosen = None
+        overrides = value.get("overrides", [])
+        if not isinstance(overrides, list):
+            emit_error("config_error", f"invalid delay overrides for {command}")
+        for override in overrides:
+            if not isinstance(override, dict):
+                emit_error("config_error", f"invalid delay override for {command}")
+            if override.get("path") in selection and selection.get(override.get("path")) == override.get("value"):
+                chosen = override.get("ms", value.get("default_ms", 0))
+                break
+        if chosen is None:
+            chosen = value.get("default_ms", 0)
+        value = chosen
+    if not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0:
+        emit_error("config_error", f"invalid delay for {command}")
+    return value / 1000.0
 
 
 def read_config(config_path):
@@ -108,6 +144,46 @@ def apply_selection(document, config):
     return document
 
 
+def effective_value(document, config, path):
+    for row in document["rows"]:
+        if row["path"] == path:
+            return row.get("value")
+    if isinstance(config, dict) and isinstance(config.get("selection"), dict):
+        return config["selection"].get(path)
+    return None
+
+
+def apply_fake_rules(document, config):
+    rules = document.pop("fakeRules", [])
+    if not isinstance(rules, list):
+        emit_error("config_error", "fakeRules fixture is not an array")
+    for rule in rules:
+        if not isinstance(rule, dict):
+            emit_error("config_error", "fake rule is not an object")
+        trigger = rule.get("if", {})
+        if not isinstance(trigger, dict) or "path" not in trigger:
+            emit_error("config_error", "fake rule has no trigger path")
+        if effective_value(document, config, trigger["path"]) != trigger.get("equals"):
+            continue
+        requires = rule.get("requires")
+        required_path = None
+        if isinstance(requires, dict):
+            required_path = requires.get("path") or requires.get("tool")
+        if required_path is not None and effective_value(document, config, required_path) is not None:
+            continue
+        target = rule.get("target", required_path)
+        problem = {}
+        for key in ("kind", "rule", "message", "paths", "fix"):
+            if key in rule:
+                problem[key] = rule[key]
+        problem.setdefault("kind", "rule-violated")
+        for row in document["rows"]:
+            if row["path"] == target:
+                row.setdefault("problems", []).append(problem)
+                break
+    return document
+
+
 def record_run(arguments, rest, system, config_path, config_text):
     run_log = option_value(arguments, "--run-log")
     if not run_log:
@@ -142,9 +218,6 @@ def main():
     if not system:
         emit_error("usage", "missing --system")
     log_invocation(command, system)
-    delay = command_delay_ms(command)
-    if delay > 0:
-        time.sleep(delay)
 
     if system == "slow":
         time.sleep(3)
@@ -158,21 +231,29 @@ def main():
         return 2
 
     if command == "options":
-        document = read_fixture("configurator-options.json")
-        document["system"] = system
         config_path = option_value(rest, "--config")
+        config = None
+        template = None
         if config_path:
             _text, config = read_config(config_path)
-            kind, _template = problem_for_config(config)
+            kind, template = problem_for_config(config)
             if kind is not None:
                 emit_error("unknown_schema_id", "preset is not a supported document")
+        document = options_fixture(template)
+        document["system"] = system
+        if template is not None:
+            document["template"] = template
+        if config is not None:
             apply_selection(document, config)
+        apply_fake_rules(document, config)
+        time.sleep(delay_seconds("options", config))
         print(json.dumps(document))
         return 0
 
     if command == "presets":
         document = read_fixture("device-presets.json")
         document["system"] = system
+        time.sleep(delay_seconds("presets"))
         print(json.dumps(document))
         return 0
 
@@ -204,6 +285,7 @@ def main():
             problems.append(
                 {"path": "fake", "kind": "rule-violated", "rule": "fake incompatible"}
             )
+        time.sleep(delay_seconds("validate", config))
         print(
             json.dumps(
                 {
@@ -233,6 +315,7 @@ def main():
             else:
                 repaired[path] = value
         config["selection"] = repaired
+        time.sleep(delay_seconds("repair", config))
         print(json.dumps(config))
         return 0
 

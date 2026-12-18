@@ -1,0 +1,51 @@
+# A system with several templates shows a template chooser. Switching templates drops every sparse
+# value and redraws from the chosen template's defaults.
+wait-text "Nintendo 64" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+key return down
+key return up
+wait-frames 5
+key return down
+key return up
+wait-text "launch-presets screen=presets" 3000
+key return down
+key return up
+wait-text "PRESET ACTIONS: mupen64plus-next" 300
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "LAUNCH OPTIONS" 3000
+wait-text "TEMPLATE" 3000
+wait-text "Mupen64Plus-Next" 3000
+assert-text "option-editor system=n64 source=aaaaaaaa-1111-4111-8111-111111111111 template=n64-retroarch templates=n64-mupen64plus-standalone:Mupen64Plus (standalone)|n64-retroarch:RetroArch"
+assert-text "config.video_threaded[explicit=1,available=1,value=false,default=true,problems=]"
+assert-text "Threaded video [EXPLICIT]"
+capture option-editor-template-initial
+
+# The template chooser is the first row. Right selects the standalone template.
+key right down
+key right up
+wait-text "template=n64-mupen64plus-standalone" 3000
+wait-text "executable[explicit=0,available=1,value=mupen64plus@latest,default=mupen64plus@latest,problems=]" 3000
+wait-text "options.gamemode[explicit=0,available=1,value=off,default=off,problems=]" 3000
+assert-text "Game mode"
+assert-absent "Threaded video"
+assert-absent "Emulator core"
+assert-absent "UPDATING OPTIONS..."
+capture option-editor-template-standalone
+
+# Switching back clears the selection again and therefore shows the retroarch defaults.
+key right down
+key right up
+wait-text "template=n64-retroarch" 3000
+wait-text "config.video_threaded[explicit=0,available=1,value=true,default=true,problems=]" 3000
+wait-text "Threaded video" 3000
+assert-absent "Threaded video [EXPLICIT]"
+assert-absent "Game mode"
+capture option-editor-template-back
+quit

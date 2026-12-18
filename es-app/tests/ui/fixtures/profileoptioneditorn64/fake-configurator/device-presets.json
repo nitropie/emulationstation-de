@@ -1,0 +1,21 @@
+{
+  "schema": "nitropod.presets",
+  "version": 1,
+  "system": "n64",
+  "presets": [
+    {
+      "schema": "nitropod.preset",
+      "version": 1,
+      "uuid": "aaaaaaaa-1111-4111-8111-111111111111",
+      "name": "mupen64plus-next",
+      "origin": "device",
+      "aliases": ["lr-mupen64plus-next"],
+      "template": "n64-retroarch",
+      "selection": {
+        "core": "mupen64plus-next@latest",
+        "config.video_threaded": "false"
+      }
+    }
+  ],
+  "systemDefault": "aaaaaaaa-1111-4111-8111-111111111111"
+}

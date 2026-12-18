@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<systemList>
+    <system>
+        <name>n64</name>
+        <fullname>Nintendo 64</fullname>
+        <path>%ROMPATH%/n64</path>
+        <extension>.z64 .Z64 .n64 .N64 .v64 .V64</extension>
+        <command label="RetroArch" type="integrated" system="n64">python3 @RUN@/fake-configurator/fake_configurator.py --emulator retroarch --manifest @RUN@/fake-configurator/manifest.json</command>
+        <platform>n64</platform>
+        <theme>n64</theme>
+    </system>
+</systemList>

@@ -33,6 +33,33 @@ namespace LaunchPresets
         return text;
     }
 
+    bool PresetEditor::copyRows(const Configurator::OptionsDocument& options)
+    {
+        std::vector<EditorOption> editorOptions;
+        editorOptions.reserve(options.rows.size());
+        for (const Configurator::OptionsRow& row : options.rows) {
+            EditorOption option;
+            option.id = row.path;
+            option.widget = row.widget;
+            option.label = row.label;
+            option.group = row.group;
+            option.onLabel = row.on;
+            option.offLabel = row.off;
+            for (const Configurator::RowChoice& choice : row.choices)
+                option.choices.push_back(EditorChoice {choice.value, choice.label});
+            option.value = row.value;
+            option.explicitValue = row.explicitValue;
+            option.defaultValue = row.defaultValue;
+            option.available = row.availability.available;
+            option.unavailableReason = row.availability.reason;
+            option.problems = row.problems;
+            editorOptions.push_back(std::move(option));
+        }
+        mOptions = std::move(editorOptions);
+        mTemplates = options.templates;
+        return true;
+    }
+
     bool PresetEditor::load(const Configurator::OptionsDocument& options,
                             const std::string& system,
                             const std::string& sourcePresetUuid,
@@ -63,35 +90,30 @@ namespace LaunchPresets
         if (!sourcePresetName.empty())
             parsed.name = sourcePresetName;
 
-        std::vector<EditorOption> editorOptions;
-        editorOptions.reserve(options.rows.size());
-        for (const Configurator::OptionsRow& row : options.rows) {
-            EditorOption option;
-            option.id = row.path;
-            option.widget = row.widget;
-            option.label = row.label;
-            option.group = row.group;
-            option.onLabel = row.on;
-            option.offLabel = row.off;
-            for (const Configurator::RowChoice& choice : row.choices)
-                option.choices.push_back(EditorChoice {choice.value, choice.label});
-            option.value = row.value;
-            option.explicitValue = row.explicitValue;
-            option.defaultValue = row.defaultValue;
-            option.available = row.availability.available;
-            option.unavailableReason = row.availability.reason;
-            option.problems = row.problems;
-            editorOptions.push_back(std::move(option));
-        }
-
         mSystem = system;
         mSourcePresetUuid = sourcePresetUuid.empty() ? parsed.uuid : sourcePresetUuid;
         mSourcePresetName = sourcePresetName.empty() ? parsed.name : sourcePresetName;
         mLauncherLabel = launcherLabel;
         mSourceOptionSetJson = sourcePresetJson;
         mPreset = std::move(parsed);
-        mOptions = std::move(editorOptions);
-        return true;
+        return copyRows(options);
+    }
+
+    bool PresetEditor::applyOptions(const Configurator::OptionsDocument& options,
+                                    std::string& error)
+    {
+        error.clear();
+        if (!options.system.empty() && options.system != mSystem) {
+            error = "the options document names system \"" + options.system + "\", expected \"" +
+                    mSystem + "\"";
+            return false;
+        }
+        if (options.templateId != mPreset.templateId) {
+            error = "the options document names template \"" + options.templateId +
+                    "\", expected \"" + mPreset.templateId + "\"";
+            return false;
+        }
+        return copyRows(options);
     }
 
     const EditorOption* PresetEditor::findOption(const std::string& id) const
@@ -159,6 +181,43 @@ namespace LaunchPresets
             return false;
         }
         return setValue(optionId, value, error);
+    }
+
+    bool PresetEditor::resetValue(const std::string& optionId, std::string& error)
+    {
+        error.clear();
+        for (EditorOption& option : mOptions) {
+            if (option.id != optionId)
+                continue;
+            mPreset.selection.erase(optionId);
+            option.value = option.defaultValue;
+            option.explicitValue = false;
+            return true;
+        }
+        error = "unknown option \"" + optionId + "\"";
+        return false;
+    }
+
+    bool PresetEditor::setTemplate(const std::string& templateId, std::string& error)
+    {
+        error.clear();
+        if (templateId.empty()) {
+            error = "a template id is required";
+            return false;
+        }
+        if (!mTemplates.empty()) {
+            const auto found {std::find_if(mTemplates.cbegin(), mTemplates.cend(),
+                                           [&templateId](const Configurator::TemplateInfo& entry) {
+                                               return entry.id == templateId;
+                                           })};
+            if (found == mTemplates.cend()) {
+                error = "unknown template \"" + templateId + "\"";
+                return false;
+            }
+        }
+        mPreset.templateId = templateId;
+        mPreset.selection.clear();
+        return true;
     }
 
     std::string PresetEditor::optionSetJson() const

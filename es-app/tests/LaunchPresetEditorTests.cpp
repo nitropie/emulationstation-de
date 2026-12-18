@@ -84,7 +84,6 @@ TEST_CASE(optionEditorBindsRowsAndEditsSparseSelection)
     const LaunchPresets::EditorOption* genie {editor.findOption("fceumm.game_genie")};
     EXPECT(genie != nullptr);
     if (genie != nullptr) {
-        EXPECT(genie->visible);
         EXPECT(!genie->available);
         EXPECT(genie->unavailableReason == "gamegenie.nes not installed");
         EXPECT(genie->value == "false");
@@ -104,6 +103,103 @@ TEST_CASE(optionEditorBindsRowsAndEditsSparseSelection)
            std::string::npos);
     EXPECT(editor.optionSetJson().find("\"schema\":\"nitropod.preset\"") != std::string::npos);
     EXPECT(editor.sourceOptionSetJson() == source);
+}
+
+TEST_CASE(optionEditorAppliesServerRowsProblemsAndResetsValues)
+{
+    LaunchPresets::PresetEditor editor;
+    std::string error;
+    const std::string source {sourcePreset()};
+    EXPECT(editor.load(testOptions(), "nes", "source-uuid", "Source", "RetroArch", source, error));
+    EXPECT(editor.findOption("core") != nullptr && !editor.findOption("core")->explicitValue);
+
+    EXPECT(editor.resetValue("core", error));
+    EXPECT(error.empty());
+    EXPECT(editor.optionSetJson().find("\"core\"") == std::string::npos);
+    EXPECT(editor.findOption("core") != nullptr && !editor.findOption("core")->explicitValue);
+    EXPECT(!editor.resetValue("missing-option", error));
+    EXPECT(error.find("unknown option") != std::string::npos);
+
+    EXPECT(editor.setChoice("core", "nestopia", error));
+    EXPECT(editor.findOption("core") != nullptr);
+    if (editor.findOption("core") != nullptr) {
+        EXPECT(editor.findOption("core")->value == "nestopia");
+        EXPECT(editor.findOption("core")->explicitValue);
+    }
+    EXPECT(editor.optionSetJson().find("\"core\":\"nestopia\"") != std::string::npos);
+
+    Configurator::OptionsDocument refreshed {testOptions()};
+    refreshed.rows[0].value = "nestopia";
+    refreshed.rows[0].explicitValue = true;
+    Configurator::RowProblem problem;
+    problem.kind = Configurator::ProblemKind::ValueNotAllowed;
+    problem.message = "value is not allowed";
+    refreshed.rows[0].problems.push_back(problem);
+    refreshed.templates = {{"nes-retroarch", "RetroArch"}, {"nes-standalone", "Standalone"}};
+    EXPECT(editor.applyOptions(refreshed, error));
+    EXPECT(error.empty());
+    EXPECT(editor.templates().size() == 2);
+    const LaunchPresets::EditorOption* core {editor.findOption("core")};
+    EXPECT(core != nullptr);
+    if (core != nullptr) {
+        EXPECT(core->value == "nestopia");
+        EXPECT(core->explicitValue);
+        EXPECT(core->defaultValue == "fceumm");
+        EXPECT(core->problems.size() == 1 && core->problems[0].message == "value is not allowed");
+    }
+
+    Configurator::OptionsDocument wrongSystem {testOptions()};
+    wrongSystem.system = "snes";
+    EXPECT(!editor.applyOptions(wrongSystem, error));
+    EXPECT(error.find("names system") != std::string::npos);
+    Configurator::OptionsDocument wrongTemplate {testOptions()};
+    wrongTemplate.templateId = "other";
+    EXPECT(!editor.applyOptions(wrongTemplate, error));
+    EXPECT(error.find("names template") != std::string::npos);
+    EXPECT(editor.findOption("core") != nullptr && editor.findOption("core")->value == "nestopia");
+}
+
+TEST_CASE(optionEditorSwitchesTemplateAndDropsEveryValue)
+{
+    Configurator::OptionsDocument options {testOptions()};
+    options.templates = {{"nes-retroarch", "RetroArch"}, {"nes-standalone", "Standalone"}};
+    LaunchPresets::PresetEditor editor;
+    std::string error;
+    const std::string source {sourcePreset()};
+    EXPECT(editor.load(options, "nes", "source-uuid", "Source", "RetroArch", source, error));
+    EXPECT(editor.templates().size() == 2);
+    EXPECT(editor.templateId() == "nes-retroarch");
+
+    EXPECT(editor.setTemplate("nes-standalone", error));
+    EXPECT(error.empty());
+    EXPECT(editor.templateId() == "nes-standalone");
+    EXPECT(editor.preset().selection.empty());
+    EXPECT(editor.optionSetJson().find("\"template\":\"nes-standalone\"") != std::string::npos);
+    EXPECT(editor.optionSetJson().find("\"selection\":{}") != std::string::npos);
+
+    EXPECT(!editor.setTemplate("missing-template", error));
+    EXPECT(error.find("unknown template") != std::string::npos);
+    EXPECT(editor.templateId() == "nes-standalone");
+    EXPECT(editor.preset().selection.empty());
+
+    Configurator::OptionsDocument standalone;
+    standalone.system = "nes";
+    standalone.templateId = "nes-standalone";
+    standalone.templates = options.templates;
+    Configurator::OptionsRow executable;
+    executable.path = "executable";
+    executable.widget = Configurator::RowWidget::Choice;
+    executable.label = "Emulator";
+    executable.choices = {{{"mupen64plus@latest"}, "Mupen64Plus (standalone)"}};
+    executable.value = "mupen64plus@latest";
+    executable.defaultValue = "mupen64plus@latest";
+    executable.availability = {true, ""};
+    standalone.rows.push_back(executable);
+    EXPECT(editor.applyOptions(standalone, error));
+    EXPECT(error.empty());
+    EXPECT(editor.options().size() == 1);
+    EXPECT(editor.findOption("executable") != nullptr);
+    EXPECT(editor.findOption("core") == nullptr);
 }
 
 TEST_CASE(optionEditorSaveAsPresetKeepsSourceAndAssignsFreshUuids)

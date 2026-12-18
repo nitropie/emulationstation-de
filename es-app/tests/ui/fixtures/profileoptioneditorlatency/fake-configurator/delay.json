@@ -1,0 +1,8 @@
+{
+  "options": {
+    "default_ms": 100,
+    "overrides": [
+      { "path": "config.video_threaded", "value": "false", "ms": 500 }
+    ]
+  }
+}

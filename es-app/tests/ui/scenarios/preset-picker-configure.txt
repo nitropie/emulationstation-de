@@ -22,7 +22,7 @@ key return down
 key return up
 wait-text "LAUNCH OPTIONS" 3000
 assert-text "option-editor system=nes source=aaaaaaaa-1111-4111-8111-111111111111"
-assert-text "option-editor system=nes source=aaaaaaaa-1111-4111-8111-111111111111 core[visible=1,available=1,value=fceumm]"
+assert-text "option-editor system=nes source=aaaaaaaa-1111-4111-8111-111111111111 template=nes-retroarch core[explicit=1,available=1,value=fceumm,default=fceumm,problems=]"
 assert-text "Core"
 capture picker-configure-editor
 quit

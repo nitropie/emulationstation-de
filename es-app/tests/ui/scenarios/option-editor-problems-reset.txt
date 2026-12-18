@@ -1,0 +1,73 @@
+# The option editor redraws rows returned by the configurator after each edit. Explicit values are
+# marked, a per-row Reset removes the value, and the Game Genie requires problem is rendered on
+# the row returned by the options document.
+wait-text "Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+key return down
+key return up
+wait-frames 5
+key return down
+key return up
+wait-text "launch-presets screen=presets" 3000
+key return down
+key return up
+wait-text "PRESET ACTIONS: fceumm" 300
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "LAUNCH OPTIONS" 3000
+wait-text "Emulator core" 3000
+assert-text "FCEUmm"
+assert-text "Lock-on Game Genie"
+assert-text "Game Genie ROM"
+assert-text "option-editor system=nes source=aaaaaaaa-1111-4111-8111-111111111111 template=nes-retroarch"
+assert-text "core[explicit=1,available=1,value=fceumm,default=fceumm,problems=]"
+assert-text "config.video_threaded[explicit=0,available=1,value=true,default=true,problems=]"
+assert-text "coreOptions.fceumm.fceumm_game_genie[explicit=0,available=1,value=disabled,default=disabled,problems=]"
+assert-absent "Lock-on Game Genie needs the Game Genie ROM."
+
+# Row labels for choices come from the returned choices, not raw values.
+key right down
+key right up
+wait-text "core[explicit=1,available=1,value=nestopia,default=fceumm,problems=]" 3000
+wait-text "Nestopia UE" 3000
+key left down
+key left up
+wait-text "core[explicit=1,available=1,value=fceumm,default=fceumm,problems=]" 3000
+
+# Threaded video starts at its default; toggling marks it explicit, and Reset removes the value.
+key down down
+key down up
+key return down
+key return up
+wait-text "config.video_threaded[explicit=1,available=1,value=false,default=true,problems=]" 3000
+wait-text "Threaded video [EXPLICIT]" 3000
+capture option-editor-explicit
+key insert down
+key insert up
+wait-text "config.video_threaded[explicit=0,available=1,value=true,default=true,problems=]" 3000
+assert-absent "Threaded video [EXPLICIT]"
+capture option-editor-reset
+
+# Enabling the Game Genie without a Game Genie ROM reports the requires problem on its row.
+key down down
+key down up
+key return down
+key return up
+wait-text "coreOptions.fceumm.fceumm_game_genie[explicit=1,available=1,value=enabled,default=disabled,problems=]" 3000
+wait-text "systemFiles.gamegenie[explicit=0,available=1,value=null,default=null,problems=Lock-on Game Genie needs the Game Genie ROM.]" 3000
+assert-text "Game Genie ROM [Lock-on Game Genie needs the Game Genie ROM.]"
+capture option-editor-requires-problem
+
+# Resetting the Game Genie row removes the explicit value and the server drops the problem.
+key insert down
+key insert up
+wait-text "coreOptions.fceumm.fceumm_game_genie[explicit=0,available=1,value=disabled,default=disabled,problems=]" 3000
+wait-text "systemFiles.gamegenie[explicit=0,available=1,value=null,default=null,problems=]" 3000
+assert-absent "Lock-on Game Genie needs the Game Genie ROM."
+quit

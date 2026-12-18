@@ -12,10 +12,14 @@ key return down
 key return up
 wait-text "launch-presets screen=presets" 3000
 assert-text "launch-presets screen=presets system=snes launchOnly=0"
-assert-text "Naked Alpha [COMMAND] [EFFECTIVE: DEVICE SYSTEM]"
-assert-text "Naked Beta [COMMAND]"
+assert-text "] Naked Alpha"
+assert-text "] Naked Beta"
+assert-absent "[COMMAND]"
+assert-absent "[EFFECTIVE:"
 assert-text "preset[uuid=command:Naked Alpha,name=Naked Alpha,kind=naked,classification=compatible,effective=1,source=device-system,userGameDefault=0,userSystemDefault=0,integrated=0,reason=]"
 assert-text "preset[uuid=command:Naked Beta,name=Naked Beta,kind=naked,classification=compatible,effective=0,source=none,userGameDefault=0,userSystemDefault=0,integrated=0,reason=]"
+assert-text "marker[0=Naked Alpha,source=none,policy=U+F11B+U+F132]"
+assert-text "marker[1=Naked Beta,source=none,policy=none]"
 capture picker-naked-list
 
 # Naked Beta is the second row (index 1).

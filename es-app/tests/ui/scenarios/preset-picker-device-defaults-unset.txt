@@ -11,7 +11,9 @@ wait-frames 5
 key return down
 key return up
 wait-text "launch-presets screen=presets" 3000
-assert-text "fceumm [DEVICE] [EFFECTIVE: USER GAME]"
+assert-text "] fceumm"
+assert-absent "[DEVICE]"
+assert-absent "[EFFECTIVE:"
 assert-text "preset[uuid=aaaaaaaa-1111-4111-8111-111111111111,name=fceumm,kind=device,classification=compatible,effective=1,source=user-game,userGameDefault=1,userSystemDefault=1,integrated=1,reason=]"
 
 key return down
@@ -48,5 +50,5 @@ capture picker-device-defaults-unset-actions
 key backspace down
 key backspace up
 wait-text "launch-presets screen=presets" 3000
-assert-text "fceumm [DEVICE] [EFFECTIVE: DEVICE SYSTEM]"
+assert-text "] fceumm"
 quit

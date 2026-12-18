@@ -10,7 +10,7 @@ wait-frames 5
 key return down
 key return up
 wait-text "launch-presets screen=presets" 3000
-assert-text "Future Choice [USER] [INCOMPATIBLE: schema-too-new]"
+assert-text "] Future Choice [INCOMPATIBLE: schema-too-new]"
 assert-text "preset[uuid=33333333-3333-4333-8333-333333333333,name=Future Choice,kind=user,classification=incompatible,effective=0,source=none,userGameDefault=0,userSystemDefault=0,integrated=1,reason=schema-too-new]"
 key down down
 key down up

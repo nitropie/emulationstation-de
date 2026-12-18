@@ -57,7 +57,9 @@ capture picker-defaults-set-actions
 key backspace down
 key backspace up
 wait-text "launch-presets screen=presets" 3000
-assert-text "Player Choice [USER] [EFFECTIVE: USER GAME]"
+assert-text "] Player Choice"
+assert-absent "[DEVICE]"
+assert-absent "[EFFECTIVE:"
 assert-text "preset[uuid=11111111-1111-4111-8111-111111111111,name=Player Choice,kind=user,classification=compatible,effective=1,source=user-game,userGameDefault=1,userSystemDefault=1,integrated=1,reason=]"
 capture picker-defaults-set-list
 quit

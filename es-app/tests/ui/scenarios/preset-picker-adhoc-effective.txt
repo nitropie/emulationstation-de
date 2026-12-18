@@ -1,0 +1,26 @@
+# The effective ad-hoc configuration is first, displays the source name with the shared
+# gamelistDisplayName asterisk, has no ad-hoc source glyph, and keeps the user game-default disc.
+wait-text "Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+key return down
+key return up
+wait-frames 5
+key return down
+key return up
+wait-text "launch-presets screen=presets" 3000
+
+assert-text "launch-presets screen=presets system=nes launchOnly=0"
+assert-text "order=Upgradable Choice>fceumm>nestopia>broken-device>Broken Choice>Player Choice"
+assert-text "marker[0=Upgradable Choice,source=none,policy=U+1F4BF+U+F007]"
+assert-text "marker[1=fceumm,source=U+F132,policy=U+F11B+U+F132]"
+assert-text "marker[2=nestopia,source=U+F132,policy=none]"
+assert-text "] Upgradable Choice*"
+assert-text "preset[uuid=22222222-2222-4222-8222-222222222222,name=Upgradable Choice,kind=user,classification=compatible,effective=1,source=user-game,userGameDefault=1,userSystemDefault=0,integrated=1,reason=]"
+assert-absent "[AD-HOC]"
+assert-absent "[EFFECTIVE:"
+assert-absent "Upgradable Choice [USER]"
+capture picker-adhoc-effective
+quit

@@ -14,12 +14,14 @@ key return up
 wait-text "launch-presets screen=presets" 3000
 
 assert-text "launch-presets screen=presets system=nes launchOnly=0"
-assert-text "fceumm [DEVICE] [EFFECTIVE: DEVICE SYSTEM]"
+assert-text "] fceumm"
+assert-absent "[DEVICE]"
+assert-absent "[EFFECTIVE:"
 assert-text "preset[uuid=aaaaaaaa-1111-4111-8111-111111111111,name=fceumm,kind=device,classification=compatible,effective=1,source=device-system,userGameDefault=0,userSystemDefault=0,integrated=1,reason=]"
 assert-text "preset[uuid=bbbbbbbb-2222-4222-8222-222222222222,name=nestopia,kind=device,classification=compatible,effective=0,source=none,userGameDefault=0,userSystemDefault=0,integrated=1,reason=]"
-assert-text "broken-device [DEVICE] [INCOMPATIBLE: fake incompatible]"
+assert-text "] broken-device [INCOMPATIBLE: fake incompatible]"
 assert-text "preset[uuid=cccccccc-3333-4333-8333-333333333333,name=broken-device,kind=device,classification=incompatible,effective=0,source=none,userGameDefault=0,userSystemDefault=0,integrated=1,reason=fake incompatible]"
-assert-text "Broken Choice [USER] [INCOMPATIBLE: fake incompatible]"
+assert-text "] Broken Choice [INCOMPATIBLE: fake incompatible]"
 assert-text "preset[uuid=11111111-1111-4111-8111-111111111111,name=Player Choice,kind=user,classification=compatible,effective=0,source=none,userGameDefault=0,userSystemDefault=0,integrated=1,reason=]"
 assert-text "preset[uuid=22222222-2222-4222-8222-222222222222,name=Upgradable Choice,kind=user,classification=compatible,effective=0,source=none,userGameDefault=0,userSystemDefault=0,integrated=1,reason=]"
 assert-text "preset[uuid=33333333-3333-4333-8333-333333333333,name=Broken Choice,kind=user,classification=incompatible,effective=0,source=none,userGameDefault=0,userSystemDefault=0,integrated=1,reason=fake incompatible]"

@@ -169,6 +169,68 @@ TEST_CASE(pickerListsPresetsMarksEffectiveAndClassifies)
         EXPECT(deviceUserSystem->effectiveSource == LaunchPresets::PresetSource::UserSystemDefault);
 }
 
+TEST_CASE(pickerOrdersEffectiveThenDefaultsByPrecedence)
+{
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-preset-picker"};
+    const fs::path directory {tempDirectory.path()};
+    ProfileDatabase database {(directory / "profile.db").string()};
+    EXPECT(database.isResolved());
+    if (!database.isResolved())
+        return;
+    ProfilePresets::Store store {database};
+    std::string error;
+    EXPECT(store.createUserPreset({"user-ok", "Player Choice", "nes", "RetroArch",
+                                   presetJson("nes", "user-ok", "compatible")},
+                                  error));
+    EXPECT(store.createUserPreset({"user-up", "Upgradable Choice", "nes", "RetroArch",
+                                   presetJson("nes", "user-up", "compatible")},
+                                  error));
+    EXPECT(store.createUserPreset({"user-bad", "Broken Choice", "nes", "RetroArch",
+                                   presetJson("nes", "user-bad", "compatible")},
+                                  error));
+    EXPECT(store.setUserGameDefault(
+        "nes", "Device Game (USA).nes",
+        ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::preset, "user-ok"},
+        error));
+    EXPECT(store.setUserSystemDefault("nes", "dev-other", error));
+
+    LaunchPresets::DevicePresets devices;
+    EXPECT(loadDevices(devices, error));
+    Configurator::Client client {std::chrono::milliseconds {3000}};
+    LaunchPresets::Picker picker;
+    EXPECT(picker.load("nes", "Device Game (USA).nes", integratedCommands(), devices, &store,
+                       client, error));
+    EXPECT(error.empty());
+
+    const std::vector<std::string> expectedOrder {"user-ok", "dev-game", "dev-other", "dev-default",
+                                                  "dev-bad", "user-bad", "user-up"};
+    EXPECT(picker.presets().size() == expectedOrder.size());
+    for (std::size_t index {0}; index < expectedOrder.size() && index < picker.presets().size();
+         ++index)
+        EXPECT(picker.presets()[index].uuid == expectedOrder[index]);
+
+    const LaunchPresets::PickerPreset* userGame {picker.findPreset("user-ok")};
+    const LaunchPresets::PickerPreset* deviceGame {picker.findPreset("dev-game")};
+    const LaunchPresets::PickerPreset* userSystem {picker.findPreset("dev-other")};
+    const LaunchPresets::PickerPreset* deviceSystem {picker.findPreset("dev-default")};
+    EXPECT(userGame != nullptr && deviceGame != nullptr && userSystem != nullptr &&
+           deviceSystem != nullptr);
+    if (userGame == nullptr || deviceGame == nullptr || userSystem == nullptr ||
+        deviceSystem == nullptr)
+        return;
+    EXPECT(userGame->effective && userGame->userGameDefault && !userGame->deviceGameDefault &&
+           !userGame->userSystemDefault && !userGame->deviceSystemDefault);
+    EXPECT(!deviceGame->effective && !deviceGame->userGameDefault &&
+           deviceGame->deviceGameDefault && !deviceGame->userSystemDefault &&
+           !deviceGame->deviceSystemDefault);
+    EXPECT(!userSystem->effective && !userSystem->userGameDefault &&
+           !userSystem->deviceGameDefault && userSystem->userSystemDefault &&
+           !userSystem->deviceSystemDefault);
+    EXPECT(!deviceSystem->effective && !deviceSystem->userGameDefault &&
+           !deviceSystem->deviceGameDefault && !deviceSystem->userSystemDefault &&
+           deviceSystem->deviceSystemDefault);
+}
+
 TEST_CASE(pickerStructureLoadsBeforeClassification)
 {
     ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-preset-picker"};

@@ -66,7 +66,9 @@ namespace LaunchPresets
         bool adHocDefault {false};
         bool adHocEffective {false};
         bool userGameDefault {false};
+        bool deviceGameDefault {false};
         bool userSystemDefault {false};
+        bool deviceSystemDefault {false};
         bool integrated {false};
         std::string optionSetJson;
     };

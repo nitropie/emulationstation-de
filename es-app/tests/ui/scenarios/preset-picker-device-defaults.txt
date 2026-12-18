@@ -11,7 +11,9 @@ wait-frames 5
 key return down
 key return up
 wait-text "launch-presets screen=presets" 3000
-assert-text "fceumm [DEVICE] [EFFECTIVE: DEVICE SYSTEM]"
+assert-text "] fceumm"
+assert-absent "[DEVICE]"
+assert-absent "[EFFECTIVE:"
 
 # fceumm is row 1 (index 0): select it and inspect its actions.
 key return down
@@ -49,5 +51,5 @@ capture picker-device-defaults-actions
 key backspace down
 key backspace up
 wait-text "launch-presets screen=presets" 3000
-assert-text "fceumm [DEVICE] [EFFECTIVE: USER GAME]"
+assert-text "] fceumm"
 quit

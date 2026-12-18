@@ -91,12 +91,20 @@ namespace
     }
 
     void appendStoredPresets(const std::string& system,
+                             const std::string& gameKey,
                              const std::vector<LaunchCommand>& commands,
                              const DevicePresets& devices,
                              const PickerInputs& inputs,
                              std::vector<PickerPreset>& presets,
                              std::set<std::string>& usedUuids)
     {
+        const Configurator::Preset* deviceGameDefault {
+            devices.resolveLaunchDefault(system, gameKey)};
+        const Configurator::Preset* deviceSystemDefault {devices.findSystemDefault(system)};
+        const std::string deviceGameDefaultUuid {
+            deviceGameDefault != nullptr ? deviceGameDefault->uuid : std::string {}};
+        const std::string deviceSystemDefaultUuid {
+            deviceSystemDefault != nullptr ? deviceSystemDefault->uuid : std::string {}};
         bool adHocSourceIsUser {false};
         if (inputs.activeAdHocFound) {
             for (const ProfilePresets::UserPreset& userPreset : inputs.userPresets) {
@@ -118,6 +126,12 @@ namespace
             entry.optionSetJson = optionSetJson;
             entry.integrated =
                 SystemCommands::findIntegratedCommand(commands, system, launcherLabel) != nullptr;
+            if (kind == PickerPresetKind::Device) {
+                entry.deviceGameDefault =
+                    !deviceGameDefaultUuid.empty() && uuid == deviceGameDefaultUuid;
+                entry.deviceSystemDefault =
+                    !deviceSystemDefaultUuid.empty() && uuid == deviceSystemDefaultUuid;
+            }
             const bool carriesAdHoc {inputs.activeAdHocFound &&
                                      inputs.activeAdHoc.sourcePresetUuid == uuid &&
                                      ((kind == PickerPresetKind::User && adHocSourceIsUser) ||
@@ -197,6 +211,7 @@ namespace
                 entry.effective = true;
                 entry.effectiveSourceSet = true;
                 entry.effectiveSource = PresetSource::DeviceGameDefault;
+                entry.deviceGameDefault = true;
                 nakedEffectiveAssigned = true;
             }
             presets.push_back(std::move(entry));
@@ -207,10 +222,34 @@ namespace
                     entry.effective = true;
                     entry.effectiveSourceSet = true;
                     entry.effectiveSource = PresetSource::DeviceSystemDefault;
+                    entry.deviceSystemDefault = true;
                     break;
                 }
             }
         }
+    }
+
+    int presetSortRank(const PickerPreset& preset)
+    {
+        if (preset.effective)
+            return 0;
+        if (preset.userGameDefault)
+            return 1;
+        if (preset.deviceGameDefault)
+            return 2;
+        if (preset.userSystemDefault)
+            return 3;
+        if (preset.deviceSystemDefault)
+            return 4;
+        return 5;
+    }
+
+    void sortPresets(std::vector<PickerPreset>& presets)
+    {
+        std::stable_sort(presets.begin(), presets.end(),
+                         [](const PickerPreset& left, const PickerPreset& right) {
+                             return presetSortRank(left) < presetSortRank(right);
+                         });
     }
 
 } // namespace
@@ -286,9 +325,10 @@ namespace LaunchPresets
             SystemCommands::findIntegratedCommand(commands, system, "") != nullptr};
         mHasIntegratedLauncher = hasIntegratedLauncher;
         std::set<std::string> usedUuids;
-        appendStoredPresets(system, commands, devices, inputs, mPresets, usedUuids);
+        appendStoredPresets(system, gameKey, commands, devices, inputs, mPresets, usedUuids);
         appendNakedPresets(system, gameKey, commands, devices, hasIntegratedLauncher, mPresets,
                            usedUuids);
+        sortPresets(mPresets);
         return true;
     }
 
@@ -385,6 +425,7 @@ namespace LaunchPresets
                 entry.adHocEffective = resolved.isAdHoc;
             }
         }
+        sortPresets(mPresets);
         return true;
     }
 
@@ -497,6 +538,7 @@ namespace LaunchPresets
                 entry.adHocEffective = resolved.isAdHoc;
             }
         }
+        sortPresets(mPresets);
         return true;
     }
 

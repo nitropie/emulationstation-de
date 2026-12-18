@@ -15,51 +15,87 @@
 #include "SystemData.h"
 #include "UIModeController.h"
 #include "Window.h"
+#include "components/BadgedGlyphComponent.h"
 #include "components/TextComponent.h"
 #include "guis/GuiMsgBox.h"
 #include "guis/GuiOptionEditor.h"
+#include "profiles/IntegratedLaunch.h"
 #include "profiles/ProfileMode.h"
 #include "profiles/ProfilePresetStore.h"
 #include "profiles/ProfileRbac.h"
 #include "profiles/ProfileRecordKey.h"
 #include "utils/LocalizationUtil.h"
+#include "utils/StringUtil.h"
 #include "views/ViewController.h"
 
 #include <SDL2/SDL_events.h>
 
 #include <algorithm>
+#include <sstream>
 #include <utility>
 
 namespace
 {
-    std::string sourceDisplayName(const LaunchPresets::PresetSource source)
+    constexpr float sMarkerGap {8.0f};
+
+    struct PolicyGlyph {
+        const std::string* glyph;
+        const std::string* badge;
+    };
+
+    const std::string* sourceGlyph(const LaunchPresets::PickerPreset& preset)
     {
-        switch (source) {
-            case LaunchPresets::PresetSource::UserGameDefault:
-                return _("USER GAME");
-            case LaunchPresets::PresetSource::DeviceGameDefault:
-                return _("DEVICE GAME");
-            case LaunchPresets::PresetSource::UserSystemDefault:
-                return _("USER SYSTEM");
-            case LaunchPresets::PresetSource::DeviceSystemDefault:
-                return _("DEVICE SYSTEM");
-        }
-        return _("UNKNOWN");
+        if (preset.kind == LaunchPresets::PickerPresetKind::AdHoc || preset.adHocDefault)
+            return nullptr;
+        if (preset.kind == LaunchPresets::PickerPresetKind::Device)
+            return &ViewController::SHIELD_CHAR;
+        if (preset.kind == LaunchPresets::PickerPresetKind::User)
+            return &ViewController::USER_CHAR;
+        return nullptr;
     }
 
-    std::string kindDisplayName(const LaunchPresets::PickerPresetKind kind)
+    std::vector<PolicyGlyph> policyGlyphs(const LaunchPresets::PickerPreset& preset)
     {
-        switch (kind) {
-            case LaunchPresets::PickerPresetKind::Device:
-                return _("DEVICE");
-            case LaunchPresets::PickerPresetKind::User:
-                return _("USER");
-            case LaunchPresets::PickerPresetKind::Naked:
-                return _("COMMAND");
-            case LaunchPresets::PickerPresetKind::AdHoc:
-                return _("AD-HOC");
+        std::vector<PolicyGlyph> glyphs;
+        if (preset.userGameDefault)
+            glyphs.push_back({&ViewController::DISC_CHAR, &ViewController::USER_CHAR});
+        if (preset.deviceGameDefault)
+            glyphs.push_back({&ViewController::DISC_CHAR, &ViewController::SHIELD_CHAR});
+        if (preset.userSystemDefault)
+            glyphs.push_back({&ViewController::CONTROLLER_CHAR, &ViewController::USER_CHAR});
+        if (preset.deviceSystemDefault)
+            glyphs.push_back({&ViewController::CONTROLLER_CHAR, &ViewController::SHIELD_CHAR});
+        return glyphs;
+    }
+
+    std::string glyphCodepoint(const std::string& glyph)
+    {
+        std::size_t cursor {0};
+        const unsigned int codepoint {Utils::String::chars2Unicode(glyph, cursor)};
+        std::ostringstream stream;
+        stream << "U+" << std::uppercase << std::hex << codepoint;
+        return stream.str();
+    }
+
+    std::string markerState(const LaunchPresets::PickerPreset& preset)
+    {
+        const std::string* source {sourceGlyph(preset)};
+        std::string state {"source="};
+        state += (source != nullptr ? glyphCodepoint(*source) : std::string {"none"});
+        state += ",policy=";
+        const std::vector<PolicyGlyph> policies {policyGlyphs(preset)};
+        if (policies.empty()) {
+            state += "none";
         }
-        return _("UNKNOWN");
+        else {
+            for (std::size_t index {0}; index < policies.size(); ++index) {
+                if (index > 0)
+                    state += "|";
+                state += glyphCodepoint(*policies[index].glyph) + "+" +
+                         glyphCodepoint(*policies[index].badge);
+            }
+        }
+        return state;
     }
 
     std::string actionLabel(const LaunchPresets::PickerActionKind kind)
@@ -87,14 +123,7 @@ namespace
 
     std::string presetDisplayLabel(const LaunchPresets::PickerPreset& preset)
     {
-        std::string label {preset.name};
-        label += " [" + kindDisplayName(preset.kind) + "]";
-        if (preset.effective) {
-            label += " [" + std::string {_("EFFECTIVE")} + ": " +
-                     sourceDisplayName(preset.effectiveSource) + "]";
-            if (preset.adHocEffective)
-                label += " [" + std::string {_("AD-HOC")} + "]";
-        }
+        std::string label {LaunchPresets::gamelistDisplayName(preset.name, preset.adHocEffective)};
         if (preset.classification == Configurator::Classification::Incompatible) {
             label += " [" + std::string {_("INCOMPATIBLE")};
             if (!preset.classificationReason.empty())
@@ -408,13 +437,36 @@ void GuiLaunchPresets::rebuildRows(const std::string& focusKey)
                            std::string {_("NO LAUNCH PRESETS DEFINED")},
                        false, "empty", nullptr);
         }
+        const std::shared_ptr<Font> rowFont {Font::get(FONT_SIZE_MEDIUM)};
         for (const LaunchPresets::PickerPreset& preset : mPicker.presets()) {
             const std::string uuid {preset.uuid};
             const bool incompatible {preset.classification ==
                                      Configurator::Classification::Incompatible};
             ComponentListRow row;
-            auto labelText {std::make_shared<TextComponent>(presetDisplayLabel(preset),
-                                                            Font::get(FONT_SIZE_MEDIUM),
+            const auto addMarkerGap = [&row] {
+                auto gap {std::make_shared<GuiComponent>()};
+                gap->setSize(sMarkerGap, 0.0f);
+                row.addElement(gap, false, false);
+            };
+            if (const std::string* source {sourceGlyph(preset)}) {
+                auto sourceText {std::make_shared<TextComponent>(*source, rowFont,
+                                                                 mMenuColorPrimary, ALIGN_LEFT,
+                                                                 ALIGN_CENTER, glm::ivec2 {1, 0})};
+                sourceText->setSelectable(false);
+                if (incompatible)
+                    sourceText->setOpacity(DISABLED_OPACITY);
+                row.addElement(sourceText, false, true, glm::ivec2 {1, 0});
+                addMarkerGap();
+            }
+            for (const PolicyGlyph& policy : policyGlyphs(preset)) {
+                auto marker {std::make_shared<BadgedGlyphComponent>(*policy.glyph, *policy.badge,
+                                                                    rowFont, mMenuColorPrimary)};
+                if (incompatible)
+                    marker->setOpacity(DISABLED_OPACITY);
+                row.addElement(marker, false, true);
+                addMarkerGap();
+            }
+            auto labelText {std::make_shared<TextComponent>(presetDisplayLabel(preset), rowFont,
                                                             mMenuColorPrimary, ALIGN_LEFT)};
             labelText->setSelectable(true);
             if (incompatible)
@@ -744,7 +796,14 @@ std::string GuiLaunchPresets::sceneState() const
     if (mScreen == Screen::Actions)
         state += " selected=" + mSelectedUuid;
     if (!mLoading) {
-        for (const LaunchPresets::PickerPreset& preset : mPicker.presets()) {
+        const std::vector<LaunchPresets::PickerPreset>& presets {mPicker.presets()};
+        state += " order=";
+        for (std::size_t index {0}; index < presets.size(); ++index) {
+            if (index > 0)
+                state += ">";
+            state += presets[index].name;
+        }
+        for (const LaunchPresets::PickerPreset& preset : presets) {
             state += " preset[uuid=" + preset.uuid + ",name=" + preset.name +
                      ",kind=" + LaunchPresets::pickerPresetKindName(preset.kind) +
                      ",classification=" +
@@ -757,6 +816,10 @@ std::string GuiLaunchPresets::sceneState() const
                      ",userSystemDefault=" + (preset.userSystemDefault ? "1" : "0") +
                      ",integrated=" + (preset.integrated ? "1" : "0") +
                      ",reason=" + preset.classificationReason + "]";
+        }
+        for (std::size_t index {0}; index < presets.size(); ++index) {
+            state += " marker[" + std::to_string(index) + "=" + presets[index].name + "," +
+                     markerState(presets[index]) + "]";
         }
         if (mScreen == Screen::Actions) {
             if (const LaunchPresets::PickerPreset* selected {mPicker.findPreset(mSelectedUuid)}) {

@@ -68,19 +68,11 @@ wait-frames 5
 key return down
 key return up
 wait-text "launch-presets screen=presets" 3000
-assert-text "Upgradable Choice [USER] [EFFECTIVE: USER GAME] [AD-HOC]"
+assert-text "] Upgradable Choice*"
+assert-absent "[AD-HOC]"
+assert-absent "[EFFECTIVE:"
 
-# Upgradable Choice is row 6 (index 5).
-key down down
-key down up
-key down down
-key down up
-key down down
-key down up
-key down down
-key down up
-key down down
-key down up
+# Upgradable Choice is the effective first row.
 wait-frames 5
 key return down
 key return up

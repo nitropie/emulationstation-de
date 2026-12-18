@@ -45,7 +45,7 @@ key return down
 key return up
 wait-text "launch-presets screen=presets" 3000
 assert-absent "name=Broken Choice"
-assert-absent "Broken Choice [USER]"
+assert-absent "Broken Choice [INCOMPATIBLE: fake incompatible]"
 assert-text "name=Player Choice,kind=user"
 assert-text "name=Upgradable Choice,kind=user"
 capture picker-after-delete

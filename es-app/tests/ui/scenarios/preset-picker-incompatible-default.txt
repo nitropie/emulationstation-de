@@ -1,0 +1,24 @@
+# The incompatible user game default is skipped for the effective preset, but stays in the
+# defaults group at its user-game position with its text marker and policy glyph.
+wait-text "Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+key return down
+key return up
+wait-frames 5
+key return down
+key return up
+wait-text "launch-presets screen=presets" 3000
+
+assert-text "launch-presets screen=presets system=nes launchOnly=0"
+assert-text "order=fceumm>Broken Choice>nestopia>broken-device>Player Choice>Upgradable Choice"
+assert-text "marker[0=fceumm,source=U+F132,policy=U+F11B+U+F132]"
+assert-text "marker[1=Broken Choice,source=U+F007,policy=U+1F4BF+U+F007]"
+assert-text "marker[2=nestopia,source=U+F132,policy=none]"
+assert-text "] fceumm"
+assert-text "] Broken Choice [INCOMPATIBLE: fake incompatible]"
+assert-absent "[EFFECTIVE:"
+capture picker-incompatible-default
+quit

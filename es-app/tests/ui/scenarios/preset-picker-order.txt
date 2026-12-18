@@ -1,0 +1,33 @@
+# All four precedence levels are populated: Player Choice is the effective user game default,
+# fceumm is both the device game and device system default, and nestopia is the user system
+# default. fceumm is listed once at its highest position, and nestopia's user badge distinguishes
+# its controller-default marker from fceumm's device badge.
+wait-text "Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+key return down
+key return up
+wait-frames 5
+key return down
+key return up
+wait-text "launch-presets screen=presets" 3000
+
+assert-text "launch-presets screen=presets system=nes launchOnly=0"
+assert-text "order=Player Choice>fceumm>nestopia>broken-device>Broken Choice>Upgradable Choice"
+assert-text "marker[0=Player Choice,source=U+F007,policy=U+1F4BF+U+F007]"
+assert-text "marker[1=fceumm,source=U+F132,policy=U+1F4BF+U+F132|U+F11B+U+F132]"
+assert-text "marker[2=nestopia,source=U+F132,policy=U+F11B+U+F007]"
+assert-text "marker[3=broken-device,source=U+F132,policy=none]"
+assert-text "marker[4=Broken Choice,source=U+F007,policy=none]"
+assert-text "marker[5=Upgradable Choice,source=U+F007,policy=none]"
+assert-text "] Player Choice"
+assert-text "] fceumm"
+assert-text "] nestopia"
+assert-absent "[DEVICE]"
+assert-absent "[USER]"
+assert-absent "[EFFECTIVE:"
+assert-absent "[AD-HOC]"
+capture picker-order
+quit

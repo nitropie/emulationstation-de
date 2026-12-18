@@ -26,6 +26,7 @@
 #include "profiles/SessionAction.h"
 #include "renderers/Renderer.h"
 #include "resources/Font.h"
+#include "views/ViewController.h"
 
 #include <algorithm>
 #include <cmath>
@@ -333,7 +334,7 @@ GuiSettingScopeDialog::GuiSettingScopeDialog(std::string key,
     if (admin) {
         mSectionDividerY = std::round(y);
         y = mSectionDividerY + sSectionTopPadding * s;
-        addHeader(std::string {_("DEVICE")} + "  \uf132", y);
+        addHeader(std::string {_("DEVICE")} + "  " + ViewController::SHIELD_CHAR, y);
         y += headerHeight + sHeaderToRowGap * s;
 
         {

@@ -167,7 +167,7 @@ public:
     std::shared_ptr<SystemView> getSystemListView();
     void removeGamelistView(SystemData* system);
 
-    // Font Awesome symbols.
+    // Font Awesome and NotoEmoji symbols.
 #if defined(_MSC_VER) // MSVC compiler.
     static inline const std::string ARROW_LEFT_CHAR {Utils::String::wideStringToString(L"\uf104")};
     static inline const std::string ARROW_RIGHT_CHAR {Utils::String::wideStringToString(L"\uf105")};
@@ -175,6 +175,7 @@ public:
     static inline const std::string CONTROLLER_CHAR {Utils::String::wideStringToString(L"\uf11b")};
     static inline const std::string CROSSEDCIRCLE_CHAR {
         Utils::String::wideStringToString(L"\uf05e")};
+    static inline const std::string DISC_CHAR {Utils::String::wideStringToString(L"\U0001F4BF")};
     static inline const std::string EXCLAMATION_CHAR {Utils::String::wideStringToString(L"\uf06a")};
     static inline const std::string FAVORITE_CHAR {Utils::String::wideStringToString(L"\uf005")};
     static inline const std::string FILTER_CHAR {Utils::String::wideStringToString(L"\uf0b0")};
@@ -182,13 +183,16 @@ public:
     static inline const std::string FOLDERLINK_CHAR {Utils::String::wideStringToString(L"\uf090")};
     static inline const std::string GEAR_CHAR {Utils::String::wideStringToString(L"\uf013")};
     static inline const std::string KEYBOARD_CHAR {Utils::String::wideStringToString(L"\uf11c")};
+    static inline const std::string SHIELD_CHAR {Utils::String::wideStringToString(L"\uf132")};
     static inline const std::string TICKMARK_CHAR {Utils::String::wideStringToString(L"\uf14A")};
+    static inline const std::string USER_CHAR {Utils::String::wideStringToString(L"\uf007")};
 #else
     static inline const std::string ARROW_LEFT_CHAR {"\uf104"};
     static inline const std::string ARROW_RIGHT_CHAR {"\uf105"};
     static inline const std::string BRANCH_CHAR {"\uf18c"};
     static inline const std::string CONTROLLER_CHAR {"\uf11b"};
     static inline const std::string CROSSEDCIRCLE_CHAR {"\uf05e"};
+    static inline const std::string DISC_CHAR {"\U0001F4BF"};
     static inline const std::string EXCLAMATION_CHAR {"\uf06a"};
     static inline const std::string FAVORITE_CHAR {"\uf005"};
     static inline const std::string FILTER_CHAR {"\uf0b0"};
@@ -196,7 +200,9 @@ public:
     static inline const std::string FOLDERLINK_CHAR {"\uf090"};
     static inline const std::string GEAR_CHAR {"\uf013"};
     static inline const std::string KEYBOARD_CHAR {"\uf11c"};
+    static inline const std::string SHIELD_CHAR {"\uf132"};
     static inline const std::string TICKMARK_CHAR {"\uf14a"};
+    static inline const std::string USER_CHAR {"\uf007"};
 #endif
 
 private:

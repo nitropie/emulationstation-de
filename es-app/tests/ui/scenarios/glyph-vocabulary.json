@@ -1,0 +1,6 @@
+{
+  "runs": 2,
+  "fixture": "helpbar-menu",
+  "glyphCase": true,
+  "pixelChecker": "glyph"
+}

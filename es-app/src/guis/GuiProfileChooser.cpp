@@ -18,6 +18,7 @@
 #include "renderers/Renderer.h"
 #include "utils/LocalizationUtil.h"
 #include "utils/TimeUtil.h"
+#include "views/ViewController.h"
 
 #include <algorithm>
 #include <cmath>
@@ -90,7 +91,8 @@ GuiProfileChooser::GuiProfileChooser(ProfileChooser::Model model)
     addChild(mNoticeDetail.get());
 
     mAdminBadge = std::make_shared<TextComponent>(
-        std::string {_("ADMIN")} + "  \uf132", Font::get(FONT_SIZE_SMALL), sTextColor,
+        std::string {_("ADMIN")} + "  " + ViewController::SHIELD_CHAR, Font::get(FONT_SIZE_SMALL),
+        sTextColor,
         ALIGN_CENTER, ALIGN_CENTER, glm::ivec2 {0, 0}, glm::vec3 {0.0f, 508.0f * s, 0.0f},
         glm::vec2 {108.0f * s, 26.0f * s});
     addChild(mAdminBadge.get());

@@ -18,6 +18,7 @@
 #include "profiles/ProfileRbac.h"
 #include "profiles/SessionAction.h"
 #include "utils/LocalizationUtil.h"
+#include "views/ViewController.h"
 
 #include <functional>
 #include <map>
@@ -50,7 +51,7 @@ namespace
 } // namespace
 
 GuiAccountsMenu::GuiAccountsMenu()
-    : GuiSettings(std::string {_("ACCOUNTS")} + "  \uf132")
+    : GuiSettings(std::string {_("ACCOUNTS")} + "  " + ViewController::SHIELD_CHAR)
     , mWindow {Window::getInstance()}
 {
     const ProfileRbac::State rbac {ProfileRbac::current()};

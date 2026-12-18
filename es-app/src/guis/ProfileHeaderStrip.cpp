@@ -11,6 +11,7 @@
 #include "renderers/Renderer.h"
 #include "resources/Font.h"
 #include "utils/LocalizationUtil.h"
+#include "views/ViewController.h"
 
 #include <algorithm>
 #include <cmath>
@@ -18,7 +19,6 @@
 namespace
 {
     constexpr float sReferenceWidth {1280.0f};
-    constexpr const char* sShield {"\uf132"};
 } // namespace
 
 float ProfileHeaderStrip::height() const
@@ -46,7 +46,7 @@ ProfileHeaderStrip::ProfileHeaderStrip(std::string displayName,
     std::string badgeText;
     switch (mBadge) {
         case Badge::Admin:
-            badgeText = std::string {_("ADMIN")} + "  " + sShield;
+            badgeText = std::string {_("ADMIN")} + "  " + ViewController::SHIELD_CHAR;
             break;
         case Badge::Guest:
             badgeText = _("GUEST");

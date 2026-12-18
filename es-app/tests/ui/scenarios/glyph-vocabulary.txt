@@ -1,0 +1,18 @@
+wait-text "badge-row variant=user main=U+F11B badge=U+F007" 600
+wait-text "badge-row variant=shield main=U+F11B badge=U+F132" 300
+
+# The glyph board uses the ViewController constants directly.
+assert-text "glyph-board name=user value=U+F007"
+assert-text "glyph-board name=shield value=U+F132"
+assert-text "glyph-board name=disc value=U+1F4BF"
+assert-text "glyph-board name=controller value=U+F11B"
+assert-text "glyph-board name=missing value=U+10FFFF"
+
+# Both badge rows are ComponentListRows next to a label and place the badge
+# upper-right of the main glyph.
+assert-text "badge-row variant=user main=U+F11B badge=U+F007 mainX=0 mainY=0 badgeX=21 badgeY=-5 upperRight=1"
+assert-text "badge-row variant=shield main=U+F11B badge=U+F132 mainX=0 mainY=0 badgeX=21 badgeY=-5 upperRight=1"
+
+wait-frames 30
+capture glyph-board
+quit

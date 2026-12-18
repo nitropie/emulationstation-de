@@ -16,6 +16,9 @@
 #include "UiTestCapture.h"
 #include "UiTestScript.h"
 #include "Window.h"
+#include "components/BadgedGlyphComponent.h"
+#include "components/MenuComponent.h"
+#include "components/TextComponent.h"
 #include "guis/GuiAvatarPicker.h"
 #include "guis/GuiLaunchPresets.h"
 #include "guis/GuiOnboarding.h"
@@ -28,7 +31,9 @@
 #include "guis/GuiWelcome.h"
 #include "profiles/PasscodeHash.h"
 #include "renderers/Renderer.h"
+#include "resources/Font.h"
 #include "utils/PlatformUtil.h"
+#include "utils/StringUtil.h"
 #include "views/GamelistView.h"
 #include "views/ViewController.h"
 
@@ -41,6 +46,7 @@
 #include <SDL2/SDL_events.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -74,6 +80,126 @@ namespace
     // scenario can assert what the real modal did with the real inputs.
     std::string sPasscodeMode;
     std::string sPasscodeResult;
+
+    std::string glyphCodepoint(const std::string& glyph)
+    {
+        std::size_t cursor {0};
+        const unsigned int codepoint {Utils::String::chars2Unicode(glyph, cursor)};
+        std::ostringstream stream;
+        stream << "U+" << std::uppercase << std::hex << codepoint;
+        return stream.str();
+    }
+
+    // Test-only screen that puts the glyph vocabulary on a fixed cell board and
+    // shows a ComponentListRow for each badge variant. It is compiled only into
+    // the UI test driver.
+    class GlyphTestScreen : public GuiComponent
+    {
+    public:
+        GlyphTestScreen()
+        {
+            const glm::vec2 screenSize {Renderer::getScreenWidth(), Renderer::getScreenHeight()};
+            setSize(screenSize);
+
+            const std::shared_ptr<Font> boardFont {Font::get(80.0f, FONT_PATH_REGULAR)};
+            const std::vector<std::pair<std::string, std::string>> cells {
+                {"user", ViewController::USER_CHAR},
+                {"shield", ViewController::SHIELD_CHAR},
+                {"disc", ViewController::DISC_CHAR},
+                {"controller", ViewController::CONTROLLER_CHAR},
+                {"missing", "\U0010FFFF"}};
+            for (std::size_t index {0}; index < cells.size(); ++index) {
+                const glm::vec4 rect {40.0f + static_cast<float>(index) * 240.0f, 40.0f, 200.0f,
+                                      120.0f};
+                auto glyph {std::make_shared<TextComponent>(
+                    cells[index].second, boardFont, 0xFFFFFFFF, ALIGN_CENTER, ALIGN_CENTER,
+                    glm::ivec2 {0, 0}, glm::vec3 {rect.x, rect.y, 0.0f},
+                    glm::vec2 {rect.z, rect.w})};
+                addChild(glyph.get());
+                mCells.push_back({cells[index].first, cells[index].second, glyph, rect});
+            }
+
+            mMenu = std::make_shared<MenuComponent>("GLYPH VOCABULARY");
+            const std::shared_ptr<Font> rowFont {Font::get(FONT_SIZE_MEDIUM)};
+            addBadgeRow("user", ViewController::USER_CHAR, "USER POLICY", rowFont);
+            addBadgeRow("shield", ViewController::SHIELD_CHAR, "SHIELD POLICY", rowFont);
+            mMenu->setPosition(std::round((screenSize.x - mMenu->getSize().x) / 2.0f), 230.0f);
+            addChild(mMenu.get());
+        }
+
+        void render(const glm::mat4& parentTrans) override
+        {
+            if (!isVisible())
+                return;
+
+            const glm::mat4 trans {parentTrans * getTransform()};
+            Renderer::getInstance()->setMatrix(trans);
+            Renderer::getInstance()->drawRect(0.0f, 0.0f, mSize.x, mSize.y, 0x181A20FF, 0x181A20FF);
+            GuiComponent::render(parentTrans);
+        }
+
+        std::vector<std::string> sceneState() const
+        {
+            std::vector<std::string> lines;
+            for (const Cell& cell : mCells) {
+                lines.push_back("glyph-board name=" + cell.name +
+                                " value=" + glyphCodepoint(cell.glyph) +
+                                " x=" + std::to_string(static_cast<int>(cell.rect.x)) +
+                                " y=" + std::to_string(static_cast<int>(cell.rect.y)) +
+                                " w=" + std::to_string(static_cast<int>(cell.rect.z)) +
+                                " h=" + std::to_string(static_cast<int>(cell.rect.w)));
+            }
+            for (const BadgeRow& row : mBadgeRows) {
+                const glm::vec2 mainPosition {row.component->getMainGlyphPosition()};
+                const glm::vec2 badgePosition {row.component->getBadgeGlyphPosition()};
+                const bool upperRight {badgePosition.x > mainPosition.x &&
+                                       badgePosition.y < mainPosition.y};
+                lines.push_back("badge-row variant=" + row.variant +
+                                " main=" + glyphCodepoint(row.component->getMainGlyph()) +
+                                " badge=" + glyphCodepoint(row.component->getBadgeGlyph()) +
+                                " mainX=" + std::to_string(static_cast<int>(mainPosition.x)) +
+                                " mainY=" + std::to_string(static_cast<int>(mainPosition.y)) +
+                                " badgeX=" + std::to_string(static_cast<int>(badgePosition.x)) +
+                                " badgeY=" + std::to_string(static_cast<int>(badgePosition.y)) +
+                                " upperRight=" + (upperRight ? "1" : "0"));
+            }
+            return lines;
+        }
+
+    private:
+        struct Cell {
+            std::string name;
+            std::string glyph;
+            std::shared_ptr<TextComponent> component;
+            glm::vec4 rect;
+        };
+
+        struct BadgeRow {
+            std::string variant;
+            std::shared_ptr<BadgedGlyphComponent> component;
+        };
+
+        void addBadgeRow(const std::string& variant,
+                         const std::string& badgeGlyph,
+                         const std::string& label,
+                         const std::shared_ptr<Font>& rowFont)
+        {
+            auto component {std::make_shared<BadgedGlyphComponent>(
+                ViewController::CONTROLLER_CHAR, badgeGlyph, rowFont, mMenuColorPrimary)};
+            ComponentListRow row;
+            row.addElement(component, false);
+            row.addElement(std::make_shared<TextComponent>(label, rowFont, mMenuColorPrimary,
+                                                           ALIGN_LEFT, ALIGN_CENTER,
+                                                           glm::ivec2 {0, 0}),
+                           true);
+            mMenu->addRow(row);
+            mBadgeRows.push_back({variant, component});
+        }
+
+        std::vector<Cell> mCells;
+        std::vector<BadgeRow> mBadgeRows;
+        std::shared_ptr<MenuComponent> mMenu;
+    };
 
     std::uint64_t fnv1a(const unsigned char* data, const std::size_t size)
     {
@@ -145,6 +271,10 @@ namespace
                 sSceneText.push_back(editor->sceneState());
             if (auto* prompt = dynamic_cast<GuiPasscodePrompt*>(top))
                 sSceneText.push_back(prompt->sceneState());
+            if (auto* glyphScreen = dynamic_cast<GlyphTestScreen*>(top)) {
+                for (const std::string& line : glyphScreen->sceneState())
+                    sSceneText.push_back(line);
+            }
             if (!sPasscodeMode.empty())
                 sSceneText.push_back("passcode-mode=" + sPasscodeMode);
             if (!sPasscodeResult.empty())
@@ -505,7 +635,11 @@ void UiTest::initialize()
         std::printf("[ui-test] FAIL invalid script: %s\n", error.c_str());
         sFailed = true;
         pushQuit();
+        return;
     }
+
+    if (std::getenv("ES_DE_UI_TEST_GLYPH_CASE") != nullptr && Window::getInstance() != nullptr)
+        Window::getInstance()->pushGui(new GlyphTestScreen());
 }
 
 #if defined(ES_DE_CODEC_UI_TESTS)

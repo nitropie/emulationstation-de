@@ -45,8 +45,6 @@
 
 namespace
 {
-    constexpr const char* sShield {"\uf132"};
-
     struct MenuPalette : GuiComponent {
         static unsigned int secondary() { return mMenuColorSecondary; }
         static unsigned int badgeBg() { return mMenuColorButtonFlatUnfocused; }
@@ -288,7 +286,8 @@ namespace
     private:
         static std::string titleFor(const ProfileSession::CatalogEntry& entry)
         {
-            return userName(entry) + (entry.role == "admin" ? "  \uf132" : "");
+            return userName(entry) +
+                   (entry.role == "admin" ? "  " + ViewController::SHIELD_CHAR : "");
         }
 
         void buildRows()
@@ -401,7 +400,7 @@ namespace
 } // namespace
 
 GuiDeviceUsers::GuiDeviceUsers()
-    : GuiSettings(std::string {_("MANAGE USERS")} + "  " + sShield)
+    : GuiSettings(std::string {_("MANAGE USERS")} + "  " + ViewController::SHIELD_CHAR)
     , mWindow {Window::getInstance()}
 {
     buildRows();
@@ -435,8 +434,10 @@ void GuiDeviceUsers::buildRows()
             row.addElement(avatar, false);
         }
         auto name = std::make_shared<TextComponent>(
-            "  " + userName(entry) + (entry.role == "admin" ? "  " + roleLabel(entry.role) +
-                                                                  "  \uf132" : ""),
+            "  " + userName(entry) + (entry.role == "admin" ?
+                                         "  " + roleLabel(entry.role) + "  " +
+                                             ViewController::SHIELD_CHAR :
+                                         ""),
             Font::get(FONT_SIZE_MEDIUM), mMenuColorPrimary);
         name->setSelectable(true);
         row.addElement(name, true);

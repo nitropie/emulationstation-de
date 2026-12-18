@@ -61,6 +61,7 @@ set(CORE_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/components/AnimatedImageComponent.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/components/BackgroundComponent.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/components/BadgeComponent.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/components/BadgedGlyphComponent.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/components/BusyComponent.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/components/ButtonComponent.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/components/ComponentGrid.h
@@ -154,6 +155,7 @@ set(CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/components/AnimatedImageComponent.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/components/BackgroundComponent.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/components/BadgeComponent.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/components/BadgedGlyphComponent.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/components/BusyComponent.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/components/ButtonComponent.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/components/ComponentGrid.cpp

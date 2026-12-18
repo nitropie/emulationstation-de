@@ -25,6 +25,7 @@
 #include "profiles/ProfileRbac.h"
 #include "profiles/ProfileSettingsStore.h"
 #include "views/GamelistView.h"
+#include "views/ViewController.h"
 
 #include <SDL2/SDL.h>
 
@@ -329,7 +330,7 @@ void GuiSettings::refreshManagedPolicy(const std::string& key)
                     base != mRowBaseLabels.end()) {
                     std::string decorated {base->second};
                     if (adminPolicy)
-                        decorated += "  \uf023 \uf132";
+                        decorated += "  \uf023 " + ViewController::SHIELD_CHAR;
                     else if (state.locked)
                         decorated += "  \uf023";
                     if (labelText->getValue() != decorated)

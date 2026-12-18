@@ -5324,6 +5324,8 @@ def main():
                 if gif_test.get("late"):
                     env["ES_DE_UI_LATE_STEP_TICK"] = "30"
                     env["ES_DE_UI_LATE_STEP_MS"] = str(gif_test["late"])
+            if expectations.get("glyphCase"):
+                env["ES_DE_UI_TEST_GLYPH_CASE"] = "1"
             pixel_checker = expectations.get("pixelChecker")
             pixel_checkers = {
                 "imageio": "check_imageio_frames.py",
@@ -5331,6 +5333,7 @@ def main():
                 "backcover": "check_backcover_frame.py",
                 "gif": "check_gif_frames.py",
                 "helpbar": "check_help_bar_frames.py",
+                "glyph": "check_glyph_frames.py",
             }
             if pixel_checker:
                 if pixel_checker not in pixel_checkers:

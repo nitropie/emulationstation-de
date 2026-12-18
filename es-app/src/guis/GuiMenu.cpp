@@ -64,6 +64,7 @@
 #include "guis/GuiThemeDownloader.h"
 #include "utils/LocalizationUtil.h"
 #include "utils/PlatformUtil.h"
+#include "views/ViewController.h"
 
 #if defined(__ANDROID__)
 #include "InputOverlay.h"
@@ -98,8 +99,8 @@ GuiMenu::GuiMenu()
     // Accounts replaces the monolithic Device Settings surface: users, the
     // Guest/signup controls and the privileged history live here.
     if (ProfileMode::isMode() && ProfileRbac::canManageUsers(rbac))
-        addEntry(std::string {_("ACCOUNTS")} + "  " + "\uf132", mMenuColorPrimary, true,
-                 [this] { mWindow->pushGui(new GuiAccountsMenu()); });
+        addEntry(std::string {_("ACCOUNTS")} + "  " + ViewController::SHIELD_CHAR,
+                 mMenuColorPrimary, true, [this] { mWindow->pushGui(new GuiAccountsMenu()); });
 
     if (ProfileRbac::canManageOwnSettings(rbac) && !ProfileMode::isMode())
         addEntry(_("SCRAPER"), mMenuColorPrimary, true, [this] { openScraperOptions(); });
@@ -2322,7 +2323,8 @@ void GuiMenu::openUtilities()
     if (ProfileMode::isMode() && ProfileRbac::canFactoryReset(rbac)) {
         ComponentListRow factoryRow;
         factoryRow.addElement(std::make_shared<TextComponent>(
-                                  std::string {_("FACTORY RESET")} + "  " + "\uf132",
+                                  std::string {_("FACTORY RESET")} + "  " +
+                                      ViewController::SHIELD_CHAR,
                                   Font::get(FONT_SIZE_MEDIUM), mMenuColorPrimary),
                               true);
         auto dummyArrow = mMenu.makeArrow();
@@ -2330,7 +2332,7 @@ void GuiMenu::openUtilities()
         factoryRow.addElement(dummyArrow, false);
         factoryRow.makeAcceptInputHandler([this] {
             const std::string prompt {
-                std::string {_("FACTORY RESET")} + "  \uf132\n\n" +
+                std::string {_("FACTORY RESET")} + "  " + ViewController::SHIELD_CHAR + "\n\n" +
                 _("FACTORY RESET ERASES ALL PROFILES, SAVES AND SETTINGS.") + "\n" +
                 _("Wireless pairings are cleared. The shared ROM library is kept.")};
             auto* box = new GuiMsgBox(

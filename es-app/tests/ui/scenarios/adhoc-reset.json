@@ -30,5 +30,17 @@
         }
       ]
     }
+  ],
+  "files": [
+    {
+      "path": "fake-configurator/run-log.json",
+      "golden": "run-log.adhoc-success.golden.json",
+      "mask": [
+        {
+          "pattern": "/[^\"]*",
+          "replace": "<PATH>"
+        }
+      ]
+    }
   ]
 }

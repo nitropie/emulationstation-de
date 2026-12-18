@@ -174,6 +174,13 @@ def validation_problems(config, template):
         emit_error("config_error", "preset has no selection object")
     document = options_fixture(template)
     rows = {row["path"]: row for row in document.get("rows", [])}
+
+    def effective_value(path):
+        if path in selection:
+            return selection[path]
+        row = rows.get(path)
+        return row.get("default") if row is not None else None
+
     problems = []
     for path, value in selection.items():
         if path.startswith("fake_") or path == "fake_status":
@@ -215,9 +222,75 @@ def validation_problems(config, template):
                     "value": value,
                     "fix": fix,
                 })
+    rules = document.get("fakeRules", [])
+    if not isinstance(rules, list):
+        emit_error("config_error", "fakeRules fixture is not an array")
+    for rule in rules:
+        if not isinstance(rule, dict):
+            emit_error("config_error", "fake rule is not an object")
+        trigger = rule.get("if", {})
+        if not isinstance(trigger, dict) or "path" not in trigger:
+            emit_error("config_error", "fake rule has no trigger path")
+        if effective_value(trigger["path"]) != trigger.get("equals"):
+            continue
+        requires = rule.get("requires")
+        required_path = None
+        if isinstance(requires, dict):
+            required_path = requires.get("path") or requires.get("tool")
+        if required_path is not None and effective_value(required_path) is not None:
+            continue
+        target = rule.get("target", required_path)
+        problem = {"path": target, "kind": rule.get("kind", "rule-violated")}
+        if rule.get("rule"):
+            problem["rule"] = rule["rule"]
+        if rule.get("paths"):
+            problem["paths"] = rule["paths"]
+        if rule.get("fix"):
+            problem["fix"] = rule["fix"]
+        problems.append(problem)
     if selection.get("fake_status") == "incompatible":
         problems.append({"path": "fake", "kind": "rule-violated", "rule": "fake incompatible"})
     return problems
+
+
+def require_preset_document(config):
+    if not isinstance(config, dict):
+        emit_error("invalid_document", "preset document is not an object")
+    allowed = {"schema", "version", "uuid", "name", "origin", "aliases", "template",
+               "selection"}
+    unknown = sorted(set(config) - allowed)
+    if unknown:
+        emit_error("invalid_document", f"preset has an unknown field \"{unknown[0]}\"")
+    for key in ("uuid", "name", "origin", "template"):
+        value = config.get(key)
+        if not isinstance(value, str) or not value:
+            emit_error("invalid_document", f"preset has an invalid \"{key}\"")
+    if config.get("origin") not in ("user", "device"):
+        emit_error("invalid_document", "preset has an invalid \"origin\"")
+    if "aliases" in config:
+        aliases = config.get("aliases")
+        if not isinstance(aliases, list) or any(
+                not isinstance(alias, str) or not alias for alias in aliases):
+            emit_error("invalid_document", "preset has invalid \"aliases\"")
+    selection = config.get("selection")
+    if not isinstance(selection, dict):
+        emit_error("invalid_document", "preset has a non-object \"selection\"")
+    for path, value in selection.items():
+        if not isinstance(path, str) or not path:
+            emit_error("invalid_document", "preset has an invalid selection path")
+        if value is not None and not isinstance(value, str):
+            emit_error("invalid_document",
+                       f"preset selection value for \"{path}\" is not a string or null")
+
+
+def incompatible_problem_summary(problems):
+    parts = []
+    for problem in problems:
+        item = f"{problem.get('path')}: {problem.get('kind')}"
+        if problem.get("rule"):
+            item += f" (rule {problem['rule']})"
+        parts.append(item)
+    return "preset is incompatible: " + "; ".join(parts)
 
 
 def effective_value(document, config, path):
@@ -422,6 +495,15 @@ def main():
         separator = rest.index("--")
         if separator + 1 >= len(rest):
             emit_error("usage", "missing ROM after --")
+        if not isinstance(config, dict):
+            emit_error("invalid_document", "preset document is not an object")
+        if kind is not None:
+            emit_error("config_error", f"preset is incompatible: $: {kind}", path="$")
+        require_preset_document(config)
+        problems = validation_problems(config, template)
+        if problems:
+            emit_error("config_error", incompatible_problem_summary(problems),
+                       path=problems[0].get("path"))
         record_run(arguments, rest, system, config_path, config_text)
         run_exit = option_value(arguments, "--fake-run-exit")
         try:

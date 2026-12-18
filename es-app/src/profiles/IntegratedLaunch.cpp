@@ -106,6 +106,18 @@ namespace LaunchPresets
             error = "the profile preset store is not available";
             return false;
         }
+        Configurator::Preset parsed;
+        Configurator::Error parseError;
+        if (!Configurator::parsePresetText(optionSetJson, parsed, parseError)) {
+            error = "the ad-hoc configuration is not a nitropod.preset document: " +
+                    parseError.describe();
+            return false;
+        }
+        if (parsed.templateId.empty()) {
+            error = "the ad-hoc configuration is not a nitropod.preset document: preset has no "
+                    "template";
+            return false;
+        }
         if (!store->setAdHocConfigurationWithGameDefault(
                 {system, gameKey, optionSetJson, sourcePresetUuid}, error))
             return false;

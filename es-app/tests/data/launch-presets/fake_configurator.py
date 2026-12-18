@@ -193,6 +193,15 @@ def main():
         return 0
 
     if options.command == "run":
+        if kind is not None:
+            emit_error("config_error", f"preset is incompatible: $: {kind}", path="$")
+        selection = config.get("selection", {})
+        if not isinstance(selection, dict):
+            emit_error("invalid_document", "preset has a non-object \"selection\"")
+        if selection.get("fake_status") == "incompatible":
+            emit_error("config_error",
+                       "preset is incompatible: fake: rule-violated (rule fake incompatible)",
+                       path="fake")
         return 0
 
     emit_error("usage", "unknown subcommand")

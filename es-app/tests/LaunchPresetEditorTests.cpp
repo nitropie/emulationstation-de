@@ -471,6 +471,13 @@ TEST_CASE(optionEditorRepairUpdatesExistingUserPresetAndRejectsMissingSource)
     EXPECT(updated.optionSetJson.find("\"origin\":\"user\"") != std::string::npos);
     EXPECT(updated.optionSetJson.find("\"aliases\"") == std::string::npos);
     EXPECT(updated.optionSetJson.find("\"core\":\"nestopia\"") != std::string::npos);
+    Configurator::Preset updatedPreset;
+    Configurator::Error parseError;
+    EXPECT(Configurator::parsePresetText(updated.optionSetJson, updatedPreset, parseError));
+    EXPECT(updatedPreset.templateId == "nes-retroarch");
+    EXPECT(updatedPreset.selection.size() == 1);
+    const auto updatedCore {updatedPreset.selection.find("core")};
+    EXPECT(updatedCore != updatedPreset.selection.end() && updatedCore->second == "nestopia");
 
     const std::string missingUuid {"22222222-2222-4222-8222-222222222222"};
     LaunchPresets::PresetEditor missingEditor;
@@ -478,4 +485,47 @@ TEST_CASE(optionEditorRepairUpdatesExistingUserPresetAndRejectsMissingSource)
                               error));
     EXPECT(!missingEditor.updateUserPreset(store, error));
     EXPECT(error.find("does not exist") != std::string::npos);
+}
+
+TEST_CASE(optionEditorSavesStrictlySparseNitropodPresetDocument)
+{
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-option-editor"};
+    const fs::path directory {tempDirectory.path()};
+    ProfileDatabase database {(directory / "profile.db").string()};
+    EXPECT(database.isResolved());
+    if (!database.isResolved())
+        return;
+    ProfilePresets::Store store {database};
+    const std::string sourceUuid {"11111111-1111-4111-8111-111111111111"};
+    const std::string source {sourcePreset()};
+    std::string error;
+    EXPECT(store.createUserPreset(
+        ProfilePresets::UserPreset {sourceUuid, "Source", "nes", "RetroArch", source}, error));
+
+    LaunchPresets::PresetEditor editor;
+    EXPECT(editor.load(testOptions(), "nes", sourceUuid, "Source", "RetroArch", source, error));
+    // Unset the explicit threaded-video value so only the explicit core value remains.
+    EXPECT(editor.resetValue("retroarch.video_threaded", error));
+    std::string savedUuid;
+    EXPECT(editor.saveAsPreset(store, "Sparse", savedUuid, error));
+    EXPECT(error.empty());
+
+    ProfilePresets::UserPreset saved;
+    bool found {false};
+    EXPECT(store.getUserPreset(savedUuid, saved, found, error));
+    EXPECT(found);
+    Configurator::Preset parsed;
+    Configurator::Error parseError;
+    EXPECT(Configurator::parsePresetText(saved.optionSetJson, parsed, parseError));
+    EXPECT(parsed.templateId == "nes-retroarch");
+    EXPECT(parsed.selection.size() == 1);
+    const auto core {parsed.selection.find("core")};
+    EXPECT(core != parsed.selection.end() && core->second == "fceumm");
+    EXPECT(saved.optionSetJson.find("retroarch.video_threaded") == std::string::npos);
+    EXPECT(saved.optionSetJson.find("fceumm.game_genie") == std::string::npos);
+    EXPECT(saved.optionSetJson.find("\"default\"") == std::string::npos);
+    EXPECT(saved.optionSetJson ==
+           "{\"schema\":\"nitropod.preset\",\"version\":1,\"uuid\":\"" + savedUuid +
+               "\",\"name\":\"Sparse\",\"origin\":\"user\",\"template\":\"nes-retroarch\","
+               "\"selection\":{\"core\":\"fceumm\"}}");
 }

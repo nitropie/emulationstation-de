@@ -11,8 +11,14 @@
   ],
   "files": [
     {
-      "path": "library/gamelists/nes/gamelist.xml",
-      "golden": "gamelist.persisted.golden.xml"
+      "path": "fake-configurator/run-log.json",
+      "golden": "run-log.adhoc-success.golden.json",
+      "mask": [
+        {
+          "pattern": "/[^\"]*",
+          "replace": "<PATH>"
+        }
+      ]
     }
   ],
   "database": [

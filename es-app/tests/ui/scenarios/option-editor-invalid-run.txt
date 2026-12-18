@@ -1,0 +1,53 @@
+# The configurator run command validates the sparse nitropod.preset document before launching:
+# an incompatible edited selection reports a configuration error naming the rule violation.
+wait-text "Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+key return down
+key return up
+wait-frames 5
+key return down
+key return up
+wait-text "launch-presets screen=presets" 3000
+key return down
+key return up
+wait-text "PRESET ACTIONS: fceumm" 300
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "LAUNCH OPTIONS" 3000
+wait-text "Emulator core" 3000
+
+# Lock-on Game Genie is row 3; enabling it without the Game Genie ROM is incompatible.
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "coreOptions.fceumm.fceumm_game_genie[explicit=1,available=1,value=enabled,default=disabled,problems=]" 3000
+wait-text "Game Genie ROM [Lock-on Game Genie needs the Game Genie ROM.]" 3000
+capture option-editor-invalid-run-problem
+
+# Cursor stays on Lock-on Game Genie; down -> Game Genie ROM, down -> LAUNCH footer button.
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "CONFIGURATION ERROR" 600
+assert-text "preset is incompatible: systemFiles.gamegenie: rule-violated (rule game_genie_rom_required)"
+assert-absent "AD-HOC LAUNCH FAILED"
+capture option-editor-invalid-run-error
+key return down
+key return up
+wait-frames 30
+assert-absent "CONFIGURATION ERROR"
+quit

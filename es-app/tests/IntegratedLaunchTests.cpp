@@ -11,6 +11,7 @@
 #include "TestHarness.h"
 
 #include "FileData.h"
+#include "Log.h"
 #include "Settings.h"
 #include "SystemData.h"
 #include "TestEnvironment.h"
@@ -158,6 +159,41 @@ TEST_CASE(integratedRunCommandEscapesPathsAndSystem)
 #endif
 }
 
+#if !defined(_WIN64)
+TEST_CASE(prepareIntegratedLaunchWritesExactSparseDocumentAndRunArguments)
+{
+    isolateTestEnvironment();
+    ProfileDatabaseTestSupport::TempDirectory directory {"es-de-integrated-launch"};
+    const fs::path runtime {directory.path() / "runtime"};
+    fs::create_directories(runtime);
+    const ScopedEnvironment guard {"XDG_RUNTIME_DIR"};
+    setenv("XDG_RUNTIME_DIR", runtime.c_str(), 1);
+
+    const std::string optionSet {
+        R"({"schema":"nitropod.preset","version":1,"uuid":"22222222-2222-4222-8222-222222222222","name":"Upgradable Choice","origin":"user","template":"nes-retroarch","selection":{"retroarch.video_threaded":"false"}})"};
+    LaunchPresets::LaunchSelectionRequest selection;
+    selection.launcherLabel = "RetroArch";
+    selection.presetUuid = "22222222-2222-4222-8222-222222222222";
+    selection.optionSetJson = optionSet;
+    LaunchPresets::IntegratedLaunchPlan plan;
+    std::string error;
+    const std::vector<LaunchCommand> commands {
+        {"python3 /configurator/fake.py --emulator retroarch", "RetroArch", true, "nes"}};
+    EXPECT(LaunchPresets::prepareIntegratedLaunch(
+               "nes", "Test Game.nes", "/roms/Test Game.nes", true, commands, &selection, nullptr,
+               plan, error) == LaunchPresets::PrepareIntegratedStatus::Ready);
+    EXPECT(error.empty());
+    EXPECT(plan.optionSetJson == optionSet);
+    EXPECT(!plan.optionSetFile.path().empty());
+    EXPECT(readText(plan.optionSetFile.path()) == optionSet);
+    EXPECT(plan.command == LaunchPresets::buildIntegratedRunCommand(
+                               "python3 /configurator/fake.py --emulator retroarch", "nes",
+                               plan.optionSetFile.path(), "/roms/Test Game.nes"));
+    EXPECT(plan.command.find(" run --system nes --config ") != std::string::npos);
+    EXPECT(plan.command.find(" -- /roms/Test\\ Game.nes") != std::string::npos);
+}
+#endif
+
 TEST_CASE(configuratorErrorTextParsesDocumentedJsonMessage)
 {
     Configurator::Error error;
@@ -198,6 +234,14 @@ TEST_CASE(persistAdHocDefaultStoresConfigurationAndGameDefault)
     bool found {false};
     EXPECT(store.getAdHocConfiguration("nes", "Ad Hoc Game.nes", adHoc, found, error));
     EXPECT(found && adHoc.optionSetJson == optionSet && adHoc.sourcePresetUuid == sourceUuid);
+    Configurator::Preset storedPreset;
+    Configurator::Error parseError;
+    EXPECT(Configurator::parsePresetText(adHoc.optionSetJson, storedPreset, parseError));
+    EXPECT(storedPreset.templateId == "nes-retroarch");
+    EXPECT(storedPreset.selection.size() == 1);
+    const auto threaded {storedPreset.selection.find("retroarch.video_threaded")};
+    EXPECT(threaded != storedPreset.selection.end() && threaded->second == "false");
+    EXPECT(adHoc.optionSetJson.find("\"default\"") == std::string::npos);
     ProfilePresets::UserGameDefault gameDefault;
     EXPECT(store.getUserGameDefault("nes", "Ad Hoc Game.nes", gameDefault, found, error));
     EXPECT(found && gameDefault.kind == ProfilePresets::UserGameDefaultKind::adHoc);
@@ -212,6 +256,26 @@ TEST_CASE(persistAdHocDefaultStoresConfigurationAndGameDefault)
     EXPECT(!error.empty());
     EXPECT(!LaunchPresets::discardAdHocDefault(nullptr, "nes", "Ad Hoc Game.nes", error));
     EXPECT(!error.empty());
+
+    // Only sparse nitropod.preset v1 documents may be stored as ad-hoc configurations.
+    const std::string v1OptionSet {
+        R"({"schema":"nitropie.option-set","version":1,"system":"nes","components":{}})"};
+    EXPECT(!LaunchPresets::persistAdHocDefault(&store, "nes", "Invalid Ad Hoc.nes", v1OptionSet,
+                                               sourceUuid, error));
+    EXPECT(error.find("nitropod.preset") != std::string::npos);
+    LOG(LogInfo) << "invalid ad-hoc rejected: " << error;
+    EXPECT(!LaunchPresets::persistAdHocDefault(&store, "nes", "Invalid Ad Hoc.nes", "not json",
+                                               sourceUuid, error));
+    EXPECT(error.find("nitropod.preset") != std::string::npos);
+    ProfilePresets::AdHocConfiguration invalidAdHoc;
+    bool invalidFound {false};
+    EXPECT(store.getAdHocConfiguration("nes", "Invalid Ad Hoc.nes", invalidAdHoc, invalidFound,
+                                       error));
+    EXPECT(!invalidFound);
+    ProfilePresets::UserGameDefault invalidDefault;
+    EXPECT(
+        store.getUserGameDefault("nes", "Invalid Ad Hoc.nes", invalidDefault, invalidFound, error));
+    EXPECT(!invalidFound);
 }
 
 TEST_CASE(gamelistAdHocMarkerIsDisplayOnlySuffix)

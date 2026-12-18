@@ -5,7 +5,7 @@
         <fullname>Nintendo Entertainment System</fullname>
         <path>%ROMPATH%/nes</path>
         <extension>.nes .NES</extension>
-        <command label="RetroArch" type="integrated" system="nes">python3 @RUN@/fake-configurator/fake_configurator.py --emulator retroarch --manifest @RUN@/fake-configurator/manifest.json --fake-run-exit 78 --fake-run-error "gamegenie.nes not installed"</command>
+        <command label="RetroArch" type="integrated" system="nes">python3 @RUN@/fake-configurator/fake_configurator.py --emulator retroarch --manifest @RUN@/fake-configurator/manifest.json --run-log @RUN@/fake-configurator/run-log.json --fake-run-exit 78 --fake-run-error "gamegenie.nes not installed"</command>
         <platform>nes</platform>
         <theme>nes</theme>
     </system>

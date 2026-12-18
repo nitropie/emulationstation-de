@@ -20,5 +20,17 @@
       "path": "profile/profile.db",
       "golden": "dump-launch-error-78.json"
     }
+  ],
+  "files": [
+    {
+      "path": "fake-configurator/run-log.json",
+      "golden": "run-log.adhoc-success.golden.json",
+      "mask": [
+        {
+          "pattern": "/[^\"]*",
+          "replace": "<PATH>"
+        }
+      ]
+    }
   ]
 }

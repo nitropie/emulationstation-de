@@ -121,6 +121,28 @@ namespace
         return "";
     }
 
+    const std::string* actionGlyph(const LaunchPresets::PickerActionKind kind,
+                                   const LaunchPresets::PickerPresetKind presetKind)
+    {
+        switch (kind) {
+            case LaunchPresets::PickerActionKind::SetGameDefault:
+            case LaunchPresets::PickerActionKind::UnsetGameDefault:
+                return &ViewController::DISC_CHAR;
+            case LaunchPresets::PickerActionKind::SetSystemDefault:
+            case LaunchPresets::PickerActionKind::UnsetSystemDefault:
+                return &ViewController::CONTROLLER_CHAR;
+            case LaunchPresets::PickerActionKind::Delete:
+                return presetKind == LaunchPresets::PickerPresetKind::Device ?
+                           &ViewController::SHIELD_CHAR :
+                           nullptr;
+            case LaunchPresets::PickerActionKind::Launch:
+            case LaunchPresets::PickerActionKind::Configure:
+            case LaunchPresets::PickerActionKind::Back:
+                return nullptr;
+        }
+        return nullptr;
+    }
+
     std::string presetDisplayLabel(const LaunchPresets::PickerPreset& preset)
     {
         std::string label {LaunchPresets::gamelistDisplayName(preset.name, preset.adHocEffective)};
@@ -493,6 +515,10 @@ void GuiLaunchPresets::rebuildRows(const std::string& focusKey)
             if (action.kind == LaunchPresets::PickerActionKind::Back)
                 continue;
             std::string label {actionLabel(action.kind)};
+            if (const std::string* glyph {actionGlyph(action.kind, selected->kind)}) {
+                label += " ";
+                label += *glyph;
+            }
             if (!action.enabled && !action.reason.empty())
                 label += " [" + action.reason + "]";
             const LaunchPresets::PickerActionKind kind {action.kind};

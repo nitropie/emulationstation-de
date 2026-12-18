@@ -45,8 +45,12 @@ assert-text "action[name=configure,enabled=1,reason=]"
 assert-text "action[name=set-game-default,enabled=0,reason=INCOMPATIBLE]"
 assert-text "action[name=set-system-default,enabled=0,reason=INCOMPATIBLE]"
 assert-text "action[name=delete,enabled=1,reason=]"
-assert-text "LAUNCH [INCOMPATIBLE]"
-assert-text "DELETE PRESET"
+assert-text "] LAUNCH [INCOMPATIBLE]"
+assert-text "] CONFIGURE"
+assert-text "] SET AS GAME DEFAULT 💿 [INCOMPATIBLE]"
+assert-text "] SET AS SYSTEM DEFAULT  [INCOMPATIBLE]"
+assert-text "] DELETE PRESET"
+assert-absent "DELETE PRESET "
 capture picker-incompatible-actions
 
 # Activating the disabled LAUNCH row changes nothing.
@@ -75,8 +79,14 @@ assert-text "action[name=launch,enabled=1,reason=]"
 assert-text "action[name=configure,enabled=1,reason=]"
 assert-text "action[name=set-game-default,enabled=1,reason=]"
 assert-text "action[name=set-system-default,enabled=1,reason=]"
-assert-text "action[name=delete,enabled=0,reason=DEVICE PRESET]"
-assert-text "DELETE PRESET [DEVICE PRESET]"
+assert-text "action[name=delete,enabled=0,reason=]"
+assert-text "] LAUNCH"
+assert-text "] CONFIGURE"
+assert-text "] SET AS GAME DEFAULT 💿"
+assert-text "] SET AS SYSTEM DEFAULT "
+assert-text "] DELETE PRESET "
+assert-absent "DELETE PRESET [DEVICE PRESET]"
+assert-absent "DEVICE PRESET"
 capture picker-device-actions
 
 # The disabled DELETE PRESET row (fifth row) is inert; the device preset stays listed.

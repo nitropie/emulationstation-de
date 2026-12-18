@@ -375,7 +375,7 @@ TEST_CASE(pickerActionPermissionsFollowModeAndClassification)
     if (const LaunchPresets::PickerAction* remove {
             findAction(deviceActions, LaunchPresets::PickerActionKind::Delete)}) {
         EXPECT(!remove->enabled);
-        EXPECT(remove->reason == "DEVICE PRESET");
+        EXPECT(remove->reason.empty());
     }
     const std::vector<LaunchPresets::PickerAction> badDeviceActions {
         picker.actions(*deviceBad, false)};

@@ -598,7 +598,7 @@ namespace LaunchPresets
             if (preset.kind == PickerPresetKind::User)
                 add(PickerActionKind::Delete, true, "");
             else if (preset.kind == PickerPresetKind::Device)
-                add(PickerActionKind::Delete, false, _("DEVICE PRESET"));
+                add(PickerActionKind::Delete, false, "");
         }
         add(PickerActionKind::Back, true, "");
         return result;

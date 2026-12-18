@@ -6,7 +6,9 @@
 //  Server-driven option editor for the protocol v2 options document. Every edit refreshes the
 //  rows through Configurator::Runner with the current sparse selection; labels, widgets, value
 //  names, availability and row problems come from the returned rows. It offers per-row Reset,
-//  template switching, Launch and Save as preset. Kid, kiosk and Guest sessions cannot open it.
+//  template switching, Launch and Save as preset. Repair mode opens incompatible presets,
+//  validates them through the runner, fixes them with the repair subcommand and saves only on
+//  explicit confirmation. Kid, kiosk and Guest sessions cannot open it.
 //
 
 #ifndef ES_APP_GUIS_GUI_OPTION_EDITOR_H
@@ -46,6 +48,9 @@ public:
         std::string presetIdentifier;
         bool lookupDevicePreset {false};
         bool lookupSourceName {false};
+        bool repairMode {false};
+        bool adHocSource {false};
+        std::string gameKey;
     };
 
     GuiOptionEditor(LoadRequest request,
@@ -65,8 +70,15 @@ private:
     void startLoad();
     void startOptionsRequest();
     void handlePresetsResult(const Configurator::CallResult& result);
+    void startRepairValidation();
+    void handleRepairValidationResult(const Configurator::CallResult& result);
     bool submitOptions(bool initial);
     void handleOptionsResult(const Configurator::CallResult& result, bool initial);
+    bool submitRepair();
+    void handleRepairResult(const Configurator::CallResult& result);
+    void fixAutomatically();
+    void confirmSaveRepaired();
+    void saveRepairedPreset();
     void applyEdit(const std::function<bool(std::string&)>& mutate);
     void resetOption(const std::string& optionId);
     void changeTemplate(const std::string& templateId);
@@ -90,6 +102,14 @@ private:
     bool mLoading {true};
     bool mRefreshing {false};
     bool mTemplateSwitching {false};
+    bool mRepairMode {false};
+    bool mAdHocSource {false};
+    bool mRepairFixed {false};
+    bool mRepairBusy {false};
+    bool mRepairAwaitingOptions {false};
+    bool mApplyRepairProblems {false};
+    std::vector<Configurator::Problem> mRepairProblems;
+    std::string mGameKey;
     FileData* mGame {nullptr};
     std::string mSystem;
     std::string mLauncherPrefix;
@@ -128,7 +148,8 @@ namespace OptionEditor
                     const std::string& optionSetJson,
                     std::string& error,
                     std::function<void(const std::string&)> onLaunch = nullptr,
-                    std::function<void()> onPresetSaved = nullptr);
+                    std::function<void()> onPresetSaved = nullptr,
+                    bool repairMode = false);
 
     // Reopens the editor with the ad-hoc values kept after a failed ad-hoc launch.
     bool openAdHoc(FileData* game,
@@ -137,7 +158,8 @@ namespace OptionEditor
                    const std::string& optionSetJson,
                    std::string& error,
                    std::function<void(const std::string&)> onLaunch = nullptr,
-                   std::function<void()> onPresetSaved = nullptr);
+                   std::function<void()> onPresetSaved = nullptr,
+                   bool repairMode = false);
 } // namespace OptionEditor
 
 #endif // ES_APP_GUIS_GUI_OPTION_EDITOR_H

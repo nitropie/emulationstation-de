@@ -1,0 +1,5 @@
+{
+  "setup_sql": [
+    "INSERT INTO user_presets (uuid, name, system, launcher_label, option_set_json) VALUES ('33333333-3333-4333-8333-333333333333', 'Legacy Repoint', 'nes', 'RetroArch', '{\"schema\":\"nitropod.preset\",\"version\":1,\"uuid\":\"33333333-3333-4333-8333-333333333333\",\"name\":\"Legacy Repoint\",\"origin\":\"user\",\"template\":\"nes-retroarch\",\"selection\":{\"core\":\"fceumm@removed\"}}')"
+  ]
+}

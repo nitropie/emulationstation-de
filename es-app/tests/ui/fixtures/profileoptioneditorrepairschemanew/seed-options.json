@@ -1,0 +1,5 @@
+{
+  "setup_sql": [
+    "INSERT INTO user_presets (uuid, name, system, launcher_label, option_set_json) VALUES ('33333333-3333-4333-8333-333333333333', 'Future Choice', 'nes', 'RetroArch', '{\"schema\":\"nitropod.preset\",\"version\":2,\"uuid\":\"33333333-3333-4333-8333-333333333333\",\"name\":\"Future Choice\",\"origin\":\"user\",\"template\":\"nes-retroarch\",\"selection\":{\"core\":\"fceumm\"}}')"
+  ]
+}

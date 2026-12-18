@@ -25,7 +25,8 @@ assert-text "preset[uuid=22222222-2222-4222-8222-222222222222,name=Upgradable Ch
 assert-text "preset[uuid=33333333-3333-4333-8333-333333333333,name=Broken Choice,kind=user,classification=incompatible,effective=0,source=none,userGameDefault=0,userSystemDefault=0,integrated=1,reason=fake incompatible]"
 capture picker-list
 
-# Broken Choice is row 4 (index 3): select it and inspect its actions.
+# Broken Choice is row 4 (index 3): a fixable incompatible user preset keeps CONFIGURE enabled
+# so the editor can open it in repair mode.
 key down down
 key down up
 key down down
@@ -38,7 +39,7 @@ key return up
 wait-text "PRESET ACTIONS: Broken Choice" 300
 assert-text "launch-presets screen=actions system=nes launchOnly=0 selected=33333333-3333-4333-8333-333333333333"
 assert-text "action[name=launch,enabled=0,reason=INCOMPATIBLE]"
-assert-text "action[name=configure,enabled=0,reason=INCOMPATIBLE]"
+assert-text "action[name=configure,enabled=1,reason=]"
 assert-text "action[name=set-game-default,enabled=0,reason=INCOMPATIBLE]"
 assert-text "action[name=set-system-default,enabled=0,reason=INCOMPATIBLE]"
 assert-text "action[name=delete,enabled=1,reason=]"

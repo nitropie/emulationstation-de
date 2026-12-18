@@ -167,6 +167,7 @@ TEST_CASE(configuratorClientParsesProblemsFixesAndRepairOutput)
     EXPECT(client.validate(outputPrefix(validateOutput), "nes", presetJson("nes", "x", "ok"),
                            validation, error));
     EXPECT(validation.status == Configurator::Classification::Incompatible);
+    EXPECT(Configurator::validationCanRepair(validation));
     EXPECT(validation.problems.size() == 4);
     if (validation.problems.size() == 4) {
         EXPECT(validation.problems[0].kind == Configurator::ProblemKind::RemovedOption);
@@ -485,3 +486,27 @@ TEST_CASE(configuratorOptionsInvocationLogsEveryCallAndRecoversAfterFailure)
     EXPECT(options.rows.size() == 3);
 }
 #endif
+
+TEST_CASE(configuratorClientClassifiesNonFixableValidationAsRepairUnavailable)
+{
+    Configurator::ValidationResult schemaTooNew;
+    schemaTooNew.system = "nes";
+    schemaTooNew.status = Configurator::Classification::Incompatible;
+    Configurator::Problem problem;
+    problem.path = "$";
+    problem.kind = Configurator::ProblemKind::SchemaTooNew;
+    schemaTooNew.problems.push_back(problem);
+    EXPECT(!Configurator::validationCanRepair(schemaTooNew));
+
+    Configurator::ValidationResult unknownTemplate;
+    unknownTemplate.system = "nes";
+    unknownTemplate.status = Configurator::Classification::Incompatible;
+    problem.path = "template";
+    problem.kind = Configurator::ProblemKind::UnknownTemplate;
+    unknownTemplate.problems.push_back(problem);
+    EXPECT(!Configurator::validationCanRepair(unknownTemplate));
+
+    Configurator::ValidationResult compatible;
+    compatible.system = "nes";
+    EXPECT(Configurator::validationCanRepair(compatible));
+}

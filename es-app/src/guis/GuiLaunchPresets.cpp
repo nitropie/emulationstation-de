@@ -548,21 +548,27 @@ void GuiLaunchPresets::launchPreset(const LaunchPresets::PickerPreset& preset)
 void GuiLaunchPresets::configurePreset(const LaunchPresets::PickerPreset& preset)
 {
     const auto alive {mAlive};
-    const std::function<void()> onPresetSaved {[this, alive] {
+    const bool adHocDefault {preset.adHocDefault};
+    const std::function<void()> onPresetSaved {[this, alive, adHocDefault] {
         if (alive == nullptr || !*alive)
             return;
-        mWindow->defer([this, alive] {
-            if (alive != nullptr && *alive)
-                refreshAfterPresetSaved();
+        mWindow->defer([this, alive, adHocDefault] {
+            if (alive == nullptr || !*alive)
+                return;
+            if (adHocDefault)
+                refreshGamelist();
+            refreshAfterPresetSaved();
         });
     }};
     std::string error;
-    const bool opened {
-        preset.adHocDefault ?
-            OptionEditor::openAdHoc(mGame, preset.uuid, preset.launcherLabel, preset.optionSetJson,
-                                    error, nullptr, onPresetSaved) :
-            OptionEditor::openPreset(mGame, preset.uuid, preset.name, preset.launcherLabel,
-                                     preset.optionSetJson, error, nullptr, onPresetSaved)};
+    const bool repairMode {preset.classification == Configurator::Classification::Incompatible};
+    const bool opened {adHocDefault ?
+                           OptionEditor::openAdHoc(mGame, preset.uuid, preset.launcherLabel,
+                                                   preset.optionSetJson, error, nullptr,
+                                                   onPresetSaved, repairMode) :
+                           OptionEditor::openPreset(mGame, preset.uuid, preset.name,
+                                                    preset.launcherLabel, preset.optionSetJson,
+                                                    error, nullptr, onPresetSaved, repairMode)};
     if (!opened && !error.empty()) {
         LOG(LogWarning) << "Could not open the option editor: " << error;
     }

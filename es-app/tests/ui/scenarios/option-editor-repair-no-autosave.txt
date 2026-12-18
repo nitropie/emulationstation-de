@@ -1,0 +1,54 @@
+# Fix automatically shows the repaired result but only persists after explicit confirmation.
+wait-text "Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+key return down
+key return up
+wait-frames 5
+key return down
+key return up
+wait-text "launch-presets screen=presets" 3000
+
+# Row 1 is the greyed user preset; open its actions and choose CONFIGURE to enter repair mode.
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "PRESET ACTIONS: Legacy Drop" 3000
+assert-text "action[name=launch,enabled=0,reason=INCOMPATIBLE]"
+assert-text "action[name=configure,enabled=1,reason=]"
+assert-text "action[name=set-game-default,enabled=0,reason=INCOMPATIBLE]"
+assert-text "action[name=set-system-default,enabled=0,reason=INCOMPATIBLE]"
+assert-text "action[name=delete,enabled=1,reason=]"
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "REPAIR OPTIONS" 3000
+capture option-editor-repair-noauto-initial
+
+assert-text "config.removed_flag [removed-option]"
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "repair=1 repaired=1" 3000
+assert-absent "config.removed_flag [removed-option]"
+capture option-editor-repair-noauto-fixed
+key backspace down
+key backspace up
+wait-text "PRESET ACTIONS: Legacy Drop" 3000
+key backspace down
+key backspace up
+wait-text "launch-presets screen=presets" 3000
+capture option-editor-repair-noauto-unsaved
+quit

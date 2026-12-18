@@ -106,6 +106,7 @@ namespace
         std::string system;
         std::string launcherPrefix;
         std::string resolvedLauncherLabel;
+        std::string gameKey;
     };
 
     bool resolveEditorTarget(FileData* game,
@@ -139,6 +140,9 @@ namespace
         target.system = system;
         target.launcherPrefix = integrated->command;
         target.resolvedLauncherLabel = launcherLabel.empty() ? integrated->label : launcherLabel;
+        if (const auto key {ProfileRecordKey::fromRootPath(system, ProfileRecordType::game,
+                                                           envData->mStartPath, game->getPath())})
+            target.gameKey = key->path();
         return true;
     }
 } // namespace
@@ -154,6 +158,9 @@ GuiOptionEditor::GuiOptionEditor(LoadRequest request,
     , mOnPresetSaved {std::move(onPresetSaved)}
     , mAlive {std::make_shared<bool>(true)}
     , mLoading {true}
+    , mRepairMode {request.repairMode}
+    , mAdHocSource {request.adHocSource}
+    , mGameKey {std::move(request.gameKey)}
     , mGame {request.game}
     , mSystem {std::move(request.system)}
     , mLauncherPrefix {std::move(request.launcherPrefix)}
@@ -169,19 +176,36 @@ GuiOptionEditor::GuiOptionEditor(LoadRequest request,
     , mConsumer {mRunner->createConsumer()}
 {
     addChild(&mMenu);
-    mMenu.addButton(_("LAUNCH"), _("launch"), [this, alive = mAlive] {
-        if (alive == nullptr || !*alive || mLoading)
-            return;
-        launch();
-    });
-    mMenu.addButton(_("SAVE AS PRESET"), _("save preset"), [this, alive = mAlive] {
-        if (alive == nullptr || !*alive || mLoading)
-            return;
-        queueAction([this, alive] {
-            if (alive != nullptr && *alive && !mLoading)
-                saveAsPreset();
+    if (mRepairMode) {
+        mMenu.addButton(_("FIX AUTOMATICALLY"), _("fix automatically"), [this, alive = mAlive] {
+            if (alive == nullptr || !*alive || mLoading || mRepairBusy)
+                return;
+            fixAutomatically();
         });
-    });
+        mMenu.addButton(_("SAVE"), _("save"), [this, alive = mAlive] {
+            if (alive == nullptr || !*alive || mLoading || mRepairBusy || !mRepairFixed)
+                return;
+            queueAction([this, alive] {
+                if (alive != nullptr && *alive && !mLoading && !mRepairBusy && mRepairFixed)
+                    confirmSaveRepaired();
+            });
+        });
+    }
+    else {
+        mMenu.addButton(_("LAUNCH"), _("launch"), [this, alive = mAlive] {
+            if (alive == nullptr || !*alive || mLoading)
+                return;
+            launch();
+        });
+        mMenu.addButton(_("SAVE AS PRESET"), _("save preset"), [this, alive = mAlive] {
+            if (alive == nullptr || !*alive || mLoading)
+                return;
+            queueAction([this, alive] {
+                if (alive != nullptr && *alive && !mLoading)
+                    saveAsPreset();
+            });
+        });
+    }
     mMenu.addButton(_("BACK"), _("back"), [this, alive = mAlive] {
         if (alive == nullptr || !*alive)
             return;
@@ -295,6 +319,52 @@ void GuiOptionEditor::startOptionsRequest()
                         "the game system is not available for the option editor");
         return;
     }
+    if (mRepairMode) {
+        startRepairValidation();
+        return;
+    }
+    submitOptions(true);
+}
+
+void GuiOptionEditor::startRepairValidation()
+{
+    mTicket = mRunner->begin(mConsumer);
+    if (!mTicket) {
+        finishLoadError(_("OPTION EDITOR"), "the configurator runner is not available");
+        return;
+    }
+    Configurator::CallRequest request;
+    request.kind = Configurator::CallKind::Validate;
+    request.launcherPrefix = mLauncherPrefix;
+    request.system = mSystem;
+    request.configJson = mOptionSetJson;
+    const auto alive {mAlive};
+    const Configurator::Runner::Ticket ticket {mTicket};
+    const bool submitted {mRunner->submit(
+        ticket, std::move(request), [this, alive, ticket](const Configurator::CallResult& result) {
+            if (alive == nullptr || !*alive || mTicket.epoch != ticket.epoch)
+                return;
+            handleRepairValidationResult(result);
+        })};
+    if (!submitted)
+        finishLoadError(_("OPTION EDITOR"),
+                        "the configurator runner could not start the validate call");
+}
+
+void GuiOptionEditor::handleRepairValidationResult(const Configurator::CallResult& result)
+{
+    if (result.kind != Configurator::CallKind::Validate || !result.ok ||
+        !result.validation.has_value()) {
+        finishLoadError(_("OPTION EDITOR"), withDetail(_("THE PRESET COULD NOT BE VALIDATED"),
+                                                       result.error.describe()));
+        return;
+    }
+    if (!Configurator::validationCanRepair(*result.validation)) {
+        finishLoadError(_("OPTION EDITOR"), _("THIS PRESET CANNOT BE REPAIRED"));
+        return;
+    }
+    mRepairProblems = result.validation->problems;
+    mApplyRepairProblems = true;
     submitOptions(true);
 }
 
@@ -367,6 +437,8 @@ void GuiOptionEditor::handleOptionsResult(const Configurator::CallResult& result
         LOG(LogWarning) << "Could not refresh the option editor: " << result.error.describe();
         mRefreshing = false;
         mTemplateSwitching = false;
+        mRepairAwaitingOptions = false;
+        mRepairBusy = false;
         deferMessage(_("OPTION EDITOR"), withDetail(_("THE OPTION DESCRIPTOR COULD NOT BE LOADED"),
                                                     result.error.describe()));
         rebuildRows("");
@@ -381,6 +453,11 @@ void GuiOptionEditor::handleOptionsResult(const Configurator::CallResult& result
             finishLoadError(_("OPTION EDITOR"),
                             withDetail(_("THE OPTION SET COULD NOT BE OPENED"), loadError));
             return;
+        }
+        if (mRepairMode && mApplyRepairProblems) {
+            editor.applyValidationProblems(mRepairProblems);
+            mApplyRepairProblems = false;
+            mRepairProblems.clear();
         }
         mEditor = std::move(editor);
         if (!mOnLaunch) {
@@ -400,15 +477,20 @@ void GuiOptionEditor::handleOptionsResult(const Configurator::CallResult& result
         mLoading = false;
         mRefreshing = false;
         mTemplateSwitching = false;
+        mRepairBusy = false;
         rebuildRows("");
         return;
     }
 
+    const bool finishRepair {mRepairAwaitingOptions};
+    mRepairAwaitingOptions = false;
     std::string applyError;
     if (!mEditor.applyOptions(*result.options, applyError)) {
         LOG(LogWarning) << "Could not apply the option rows: " << applyError;
         mRefreshing = false;
         mTemplateSwitching = false;
+        if (finishRepair)
+            mRepairBusy = false;
         deferMessage(_("OPTION EDITOR"),
                      withDetail(_("THE OPTION DESCRIPTOR COULD NOT BE LOADED"), applyError));
         rebuildRows("");
@@ -416,6 +498,10 @@ void GuiOptionEditor::handleOptionsResult(const Configurator::CallResult& result
     }
     mRefreshing = false;
     mTemplateSwitching = false;
+    if (finishRepair) {
+        mRepairBusy = false;
+        mRepairFixed = true;
+    }
     rebuildRows("");
 }
 
@@ -461,6 +547,146 @@ void GuiOptionEditor::changeTemplate(const std::string& templateId)
         [this, templateId](std::string& error) { return mEditor.setTemplate(templateId, error); });
     if (!mRefreshing)
         mTemplateSwitching = false;
+}
+
+bool GuiOptionEditor::submitRepair()
+{
+    if (mLauncherPrefix.empty() || mSystem.empty()) {
+        LOG(LogWarning) << "Could not repair the preset: the game system is not available";
+        deferMessage(_("OPTION EDITOR"), _("THE PRESET COULD NOT BE REPAIRED"));
+        return false;
+    }
+    mTicket = mRunner->begin(mConsumer);
+    if (!mTicket) {
+        LOG(LogWarning) << "Could not repair the preset: the configurator runner is not available";
+        deferMessage(_("OPTION EDITOR"), _("THE PRESET COULD NOT BE REPAIRED"));
+        return false;
+    }
+    Configurator::CallRequest request;
+    request.kind = Configurator::CallKind::Repair;
+    request.launcherPrefix = mLauncherPrefix;
+    request.system = mSystem;
+    request.configJson = mEditor.optionSetJson();
+    const auto alive {mAlive};
+    const Configurator::Runner::Ticket ticket {mTicket};
+    const bool submitted {mRunner->submit(
+        ticket, std::move(request), [this, alive, ticket](const Configurator::CallResult& result) {
+            if (alive == nullptr || !*alive || mTicket.epoch != ticket.epoch)
+                return;
+            handleRepairResult(result);
+        })};
+    if (!submitted) {
+        LOG(LogWarning) << "Could not repair the preset: the configurator runner could not start "
+                           "the repair call";
+        deferMessage(_("OPTION EDITOR"), _("THE PRESET COULD NOT BE REPAIRED"));
+    }
+    return submitted;
+}
+
+void GuiOptionEditor::handleRepairResult(const Configurator::CallResult& result)
+{
+    if (result.kind != Configurator::CallKind::Repair || !result.ok || !result.preset.has_value()) {
+        LOG(LogWarning) << "Could not repair the preset: " << result.error.describe();
+        mRepairBusy = false;
+        deferMessage(_("OPTION EDITOR"),
+                     withDetail(_("THE PRESET COULD NOT BE REPAIRED"), result.error.describe()));
+        rebuildRows("");
+        return;
+    }
+    std::string applyError;
+    if (!mEditor.applyRepairedPreset(*result.preset, applyError)) {
+        LOG(LogWarning) << "Could not apply the repaired preset: " << applyError;
+        mRepairBusy = false;
+        deferMessage(_("OPTION EDITOR"),
+                     withDetail(_("THE PRESET COULD NOT BE REPAIRED"), applyError));
+        rebuildRows("");
+        return;
+    }
+    mRepairAwaitingOptions = true;
+    mRefreshing = true;
+    if (!submitOptions(false)) {
+        mRepairAwaitingOptions = false;
+        mRefreshing = false;
+        mRepairBusy = false;
+        rebuildRows("");
+    }
+}
+
+void GuiOptionEditor::fixAutomatically()
+{
+    if (mLoading || mRepairBusy)
+        return;
+    if (!OptionEditor::editingAllowed()) {
+        std::string unavailable;
+        refuseUnavailableEditor(unavailable);
+        LOG(LogWarning) << "Cannot repair the preset: " << unavailable;
+        return;
+    }
+    mRepairFixed = false;
+    mRepairBusy = true;
+    if (!submitRepair()) {
+        mRepairBusy = false;
+        rebuildRows("");
+        return;
+    }
+    rebuildRows("");
+}
+
+void GuiOptionEditor::confirmSaveRepaired()
+{
+    const std::string prompt {mAdHocSource ? _("SAVE REPAIRED CONFIGURATION?") :
+                                             _("SAVE REPAIRED PRESET?")};
+    auto* box = new GuiMsgBox(
+        prompt, _("SAVE"),
+        [this, alive = mAlive] {
+            if (alive == nullptr || !*alive)
+                return;
+            queueAction([this, alive] {
+                if (alive == nullptr || !*alive || !mRepairFixed)
+                    return;
+                saveRepairedPreset();
+            });
+        },
+        _("CANCEL"));
+    mWindow->pushGui(box);
+}
+
+void GuiOptionEditor::saveRepairedPreset()
+{
+    if (!OptionEditor::editingAllowed()) {
+        std::string unavailable;
+        refuseUnavailableEditor(unavailable);
+        LOG(LogWarning) << "Cannot save the repaired preset: " << unavailable;
+        return;
+    }
+    if (mStore == nullptr) {
+        LOG(LogWarning) << "Could not save the repaired preset: the profile preset store is not "
+                           "available";
+        showMessage(_("OPTION EDITOR"), _("THE PRESET COULD NOT BE SAVED"));
+        return;
+    }
+    std::string error;
+    bool saved {false};
+    if (mAdHocSource) {
+        if (mGameKey.empty()) {
+            error = "the game key is not available";
+        }
+        else {
+            saved = mStore->setAdHocConfiguration(
+                {mSystem, mGameKey, mEditor.optionSetJson(), mSourceUuid}, error);
+        }
+    }
+    else {
+        saved = mEditor.updateUserPreset(*mStore, error);
+    }
+    if (!saved) {
+        LOG(LogWarning) << "Could not save the repaired preset: " << error;
+        showMessage(_("OPTION EDITOR"), withDetail(_("THE PRESET COULD NOT BE SAVED"), error));
+        return;
+    }
+    if (mOnPresetSaved)
+        mOnPresetSaved();
+    showMessage(_("PRESET SAVED"));
 }
 
 void GuiOptionEditor::deferMessage(const std::string& title, const std::string& detail)
@@ -518,9 +744,15 @@ void GuiOptionEditor::rebuildRows(const std::string& focusKey)
 {
     const std::shared_ptr<Font> titleFont {
         Font::get(FONT_SIZE_LARGE * Utils::Localization::sMenuTitleScaleFactor)};
-    mMenu.setTitle(mLoading ? _("OPENING OPTION EDITOR") :
-                              (mRefreshing ? _("UPDATING OPTIONS...") : _("LAUNCH OPTIONS")),
-                   titleFont);
+    if (mLoading) {
+        mMenu.setTitle(_("OPENING OPTION EDITOR"), titleFont);
+    }
+    else if (mRepairMode) {
+        mMenu.setTitle(mRepairBusy ? _("REPAIRING...") : _("REPAIR OPTIONS"), titleFont);
+    }
+    else {
+        mMenu.setTitle(mRefreshing ? _("UPDATING OPTIONS...") : _("LAUNCH OPTIONS"), titleFont);
+    }
     mRows.beginRebuild(focusKey);
 
     const auto addStatusRow = [this](const std::string& text, const std::string& key) {
@@ -648,6 +880,12 @@ void GuiOptionEditor::rebuildRows(const std::string& focusKey)
         mRows.addRow(row, "option:" + option.id);
     }
 
+    for (const Configurator::Problem& problem : mEditor.unmatchedProblems()) {
+        const std::string label {problem.path + " [" +
+                                 std::string {Configurator::problemKindName(problem.kind)} + "]"};
+        addStatusRow(label, "problem:" + problem.path);
+    }
+
     mRows.finishRebuild(*this);
 }
 
@@ -723,10 +961,17 @@ std::vector<HelpPrompt> GuiOptionEditor::getHelpPrompts()
 
 std::string GuiOptionEditor::sceneState() const
 {
-    if (mLoading)
-        return "option-editor loading=1 system=" + mSystem + " source=" + mSourceUuid;
+    if (mLoading) {
+        std::string loading {"option-editor loading=1 system=" + mSystem +
+                             " source=" + mSourceUuid};
+        if (mRepairMode)
+            loading += " repair=1";
+        return loading;
+    }
     std::string state {"option-editor system=" + mSystem + " source=" + mSourceUuid +
                        " template=" + mEditor.templateId()};
+    if (mRepairMode)
+        state += " repair=1";
     if (mEditor.templates().size() > 1) {
         state += " templates=";
         bool first {true};
@@ -737,6 +982,10 @@ std::string GuiOptionEditor::sceneState() const
             state += templateInfo.id + ":" + templateInfo.label;
         }
     }
+    if (mRepairBusy)
+        state += " repairing=1";
+    if (mRepairFixed)
+        state += " repaired=1";
     if (mRefreshing)
         state += " updating=1";
     if (!mTemplateSwitching) {
@@ -751,6 +1000,10 @@ std::string GuiOptionEditor::sceneState() const
                 state += option.problems[index].message;
             }
             state += "]";
+        }
+        for (const Configurator::Problem& problem : mEditor.unmatchedProblems()) {
+            state += " problem[path=" + problem.path +
+                     ",kind=" + Configurator::problemKindName(problem.kind) + "]";
         }
     }
     return state;
@@ -776,7 +1029,8 @@ namespace OptionEditor
                     const std::string& optionSetJson,
                     std::string& error,
                     std::function<void(const std::string&)> onLaunch,
-                    std::function<void()> onPresetSaved)
+                    std::function<void()> onPresetSaved,
+                    bool repairMode)
     {
         error.clear();
         if (!editingAllowed())
@@ -793,6 +1047,8 @@ namespace OptionEditor
         request.sourceName = sourcePresetName;
         request.launcherLabel = target.resolvedLauncherLabel;
         request.optionSetJson = optionSetJson;
+        request.repairMode = repairMode;
+        request.gameKey = target.gameKey;
         Window::getInstance()->pushGui(
             new GuiOptionEditor(std::move(request), ProfileMode::presetStore(), std::move(onLaunch),
                                 std::move(onPresetSaved)));
@@ -851,7 +1107,8 @@ namespace OptionEditor
                    const std::string& optionSetJson,
                    std::string& error,
                    std::function<void(const std::string&)> onLaunch,
-                   std::function<void()> onPresetSaved)
+                   std::function<void()> onPresetSaved,
+                   bool repairMode)
     {
         error.clear();
         if (!editingAllowed())
@@ -881,6 +1138,9 @@ namespace OptionEditor
         request.lookupSourceName = lookupSourceName;
         request.launcherLabel = target.resolvedLauncherLabel;
         request.optionSetJson = optionSetJson;
+        request.repairMode = repairMode;
+        request.adHocSource = true;
+        request.gameKey = target.gameKey;
         Window::getInstance()->pushGui(
             new GuiOptionEditor(std::move(request), ProfileMode::presetStore(), std::move(onLaunch),
                                 std::move(onPresetSaved)));

@@ -358,3 +358,124 @@ TEST_CASE(optionEditorSetValueAndSaveAsPresetRejectInvalidInput)
     EXPECT(!error.empty());
     EXPECT(uuid.empty());
 }
+
+TEST_CASE(optionEditorRepairMergesValidationProblemsAndAppliesRepairedPreset)
+{
+    LaunchPresets::PresetEditor editor;
+    std::string error;
+    const std::string source {sourcePreset()};
+    EXPECT(editor.load(testOptions(), "nes", "source-uuid", "Source", "RetroArch", source, error));
+
+    Configurator::Problem removed;
+    removed.path = "config.removed_flag";
+    removed.kind = Configurator::ProblemKind::RemovedOption;
+    removed.valueSet = true;
+    removed.value = "true";
+    removed.hasFix = true;
+    removed.fix.kind = Configurator::ProblemFix::Kind::Drop;
+    Configurator::Problem reset;
+    reset.path = "retroarch.video_threaded";
+    reset.kind = Configurator::ProblemKind::ValueNotAllowed;
+    reset.valueSet = true;
+    reset.value = "maybe";
+    reset.hasFix = true;
+    reset.fix.kind = Configurator::ProblemFix::Kind::Reset;
+    reset.fix.toSet = true;
+    reset.fix.to = "true";
+    Configurator::Problem rule;
+    rule.path = "fceumm.game_genie";
+    rule.kind = Configurator::ProblemKind::RuleViolated;
+    rule.rule = "game_genie_rom_required";
+    rule.paths = {"fceumm.game_genie", "systemfiles.gamegenie"};
+
+    const std::vector<Configurator::Problem> problems {removed, reset, rule};
+    editor.applyValidationProblems(problems);
+    editor.applyValidationProblems(problems);
+    EXPECT(editor.unmatchedProblems().size() == 1);
+    if (editor.unmatchedProblems().size() == 1) {
+        EXPECT(editor.unmatchedProblems()[0].path == "config.removed_flag");
+        EXPECT(editor.unmatchedProblems()[0].kind == Configurator::ProblemKind::RemovedOption);
+    }
+    const LaunchPresets::EditorOption* threaded {editor.findOption("retroarch.video_threaded")};
+    EXPECT(threaded != nullptr && threaded->problems.size() == 1);
+    if (threaded != nullptr && threaded->problems.size() == 1) {
+        EXPECT(threaded->problems[0].kind == Configurator::ProblemKind::ValueNotAllowed);
+        EXPECT(threaded->problems[0].message == "value-not-allowed");
+        EXPECT(threaded->problems[0].hasFix &&
+               threaded->problems[0].fix.kind == Configurator::ProblemFix::Kind::Reset);
+    }
+    const LaunchPresets::EditorOption* genie {editor.findOption("fceumm.game_genie")};
+    EXPECT(genie != nullptr && genie->problems.size() == 1);
+    if (genie != nullptr && genie->problems.size() == 1) {
+        EXPECT(genie->problems[0].kind == Configurator::ProblemKind::RuleViolated);
+        EXPECT(genie->problems[0].rule.has_value() &&
+               *genie->problems[0].rule == "game_genie_rom_required");
+    }
+
+    Configurator::Preset repaired;
+    repaired.uuid = "source-uuid";
+    repaired.name = "Source";
+    repaired.origin = Configurator::PresetOrigin::User;
+    repaired.templateId = "nes-retroarch";
+    repaired.selection = {{"core", "fceumm"}};
+    EXPECT(editor.applyRepairedPreset(repaired, error));
+    EXPECT(error.empty());
+    EXPECT(editor.optionSetJson().find("\"config.removed_flag\"") == std::string::npos);
+    EXPECT(editor.optionSetJson().find("\"retroarch.video_threaded\"") == std::string::npos);
+    EXPECT(editor.optionSetJson().find("\"core\":\"fceumm\"") != std::string::npos);
+
+    Configurator::Preset wrongTemplate {repaired};
+    wrongTemplate.templateId = "other-template";
+    EXPECT(!editor.applyRepairedPreset(wrongTemplate, error));
+    EXPECT(error.find("names template") != std::string::npos);
+
+    EXPECT(editor.applyOptions(testOptions(), error));
+    EXPECT(editor.unmatchedProblems().empty());
+}
+
+TEST_CASE(optionEditorRepairUpdatesExistingUserPresetAndRejectsMissingSource)
+{
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-option-editor"};
+    const fs::path directory {tempDirectory.path()};
+    ProfileDatabase database {(directory / "profile.db").string()};
+    EXPECT(database.isResolved());
+    if (!database.isResolved())
+        return;
+    ProfilePresets::Store store {database};
+    const std::string sourceUuid {"11111111-1111-4111-8111-111111111111"};
+    const std::string source {sourcePreset()};
+    std::string error;
+    EXPECT(store.createUserPreset(
+        ProfilePresets::UserPreset {sourceUuid, "Legacy", "nes", "RetroArch", source}, error));
+
+    LaunchPresets::PresetEditor editor;
+    EXPECT(editor.load(testOptions(), "nes", sourceUuid, "Legacy", "RetroArch", source, error));
+    Configurator::Preset repaired;
+    repaired.uuid = sourceUuid;
+    repaired.name = "Legacy";
+    repaired.templateId = "nes-retroarch";
+    repaired.selection = {{"core", "nestopia"}};
+    EXPECT(editor.applyRepairedPreset(repaired, error));
+    EXPECT(editor.updateUserPreset(store, error));
+    EXPECT(error.empty());
+
+    ProfilePresets::UserPreset updated;
+    bool found {false};
+    EXPECT(store.getUserPreset(sourceUuid, updated, found, error));
+    EXPECT(found);
+    EXPECT(updated.name == "Legacy");
+    EXPECT(updated.system == "nes");
+    EXPECT(updated.launcherLabel == "RetroArch");
+    EXPECT(updated.optionSetJson.find("\"uuid\":\"" + sourceUuid + "\"") != std::string::npos);
+    EXPECT(updated.optionSetJson.find("\"name\":\"Legacy\"") != std::string::npos);
+    EXPECT(updated.optionSetJson.find("\"origin\":\"user\"") != std::string::npos);
+    EXPECT(updated.optionSetJson.find("\"aliases\"") == std::string::npos);
+    EXPECT(updated.optionSetJson.find("\"core\":\"nestopia\"") != std::string::npos);
+
+    const std::string missingUuid {"22222222-2222-4222-8222-222222222222"};
+    LaunchPresets::PresetEditor missingEditor;
+    EXPECT(missingEditor.load(testOptions(), "nes", missingUuid, "Missing", "RetroArch", source,
+                              error));
+    EXPECT(!missingEditor.updateUserPreset(store, error));
+    EXPECT(error.find("does not exist") != std::string::npos);
+}

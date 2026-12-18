@@ -26,6 +26,7 @@ namespace
                         const std::string& system,
                         const std::string& optionSetJson,
                         Configurator::Classification& classification,
+                        bool& repairAvailable,
                         std::string& reason,
                         std::string& error)
     {
@@ -41,6 +42,7 @@ namespace
             return false;
         }
         classification = outcome.classification;
+        repairAvailable = outcome.repairAvailable;
         reason = outcome.reason;
         return true;
     }
@@ -327,9 +329,12 @@ namespace LaunchPresets
 
         // Reuse classifications for identical launcher/option-set pairs in this open, including
         // the classification the resolver already obtained for the effective candidate.
-        std::map<std::pair<std::string, std::string>,
-                 std::pair<Configurator::Classification, std::string>>
-            classifications;
+        struct CachedClassification {
+            Configurator::Classification classification {Configurator::Classification::Compatible};
+            bool repairAvailable {false};
+            std::string reason;
+        };
+        std::map<std::pair<std::string, std::string>, CachedClassification> classifications;
         if (effectiveFound && defaultIntegrated != nullptr) {
             const LaunchCommand* resolvedIntegrated {
                 SystemCommands::findIntegratedCommand(commands, mSystem, resolved.launcherLabel)};
@@ -337,13 +342,14 @@ namespace LaunchPresets
                 resolvedIntegrated = defaultIntegrated;
             classifications.emplace(
                 std::make_pair(resolvedIntegrated->command, resolved.optionSetJson),
-                std::make_pair(resolved.classification, std::string {}));
+                CachedClassification {resolved.classification, false, std::string {}});
         }
 
         for (PickerPreset& entry : mPresets) {
             if (entry.kind == PickerPresetKind::Naked)
                 continue;
             entry.classification = Configurator::Classification::Compatible;
+            entry.repairAvailable = false;
             entry.classificationReason.clear();
             entry.effective = false;
             entry.effectiveSourceSet = false;
@@ -355,19 +361,21 @@ namespace LaunchPresets
                 const auto key {std::make_pair(integrated->command, entry.optionSetJson)};
                 const auto cached {classifications.find(key)};
                 if (cached != classifications.end()) {
-                    entry.classification = cached->second.first;
-                    entry.classificationReason = cached->second.second;
+                    entry.classification = cached->second.classification;
+                    entry.repairAvailable = cached->second.repairAvailable;
+                    entry.classificationReason = cached->second.reason;
                 }
                 else {
                     std::string classifyError;
                     if (!classifyPreset(client, integrated->command, mSystem, entry.optionSetJson,
-                                        entry.classification, entry.classificationReason,
-                                        classifyError)) {
+                                        entry.classification, entry.repairAvailable,
+                                        entry.classificationReason, classifyError)) {
                         error = classifyError;
                         return false;
                     }
-                    classifications.emplace(
-                        key, std::make_pair(entry.classification, entry.classificationReason));
+                    classifications.emplace(key, CachedClassification {entry.classification,
+                                                                       entry.repairAvailable,
+                                                                       entry.classificationReason});
                 }
             }
             if (effectiveFound && resolved.presetUuid == entry.uuid) {
@@ -459,6 +467,7 @@ namespace LaunchPresets
             if (entry.kind == PickerPresetKind::Naked)
                 continue;
             entry.classification = Configurator::Classification::Compatible;
+            entry.repairAvailable = false;
             entry.classificationReason.clear();
             entry.effective = false;
             entry.effectiveSourceSet = false;
@@ -478,6 +487,7 @@ namespace LaunchPresets
                     return false;
                 }
                 entry.classification = found->second.classification;
+                entry.repairAvailable = found->second.repairAvailable;
                 entry.classificationReason = found->second.reason;
             }
             if (effectiveFound && resolved.presetUuid == entry.uuid) {
@@ -521,11 +531,15 @@ namespace LaunchPresets
         };
         const bool compatible {preset.classification != Configurator::Classification::Incompatible};
         const std::string incompatibleReason {compatible ? std::string {} : _("INCOMPATIBLE")};
+        const bool editablePreset {preset.kind == PickerPresetKind::User ||
+                                   preset.kind == PickerPresetKind::AdHoc || preset.adHocDefault};
+        const bool canRepair {!compatible && preset.repairAvailable && editablePreset};
 
         add(PickerActionKind::Launch, compatible, incompatibleReason);
         if (!launchOnly) {
             if (preset.integrated && preset.kind != PickerPresetKind::Naked)
-                add(PickerActionKind::Configure, compatible, incompatibleReason);
+                add(PickerActionKind::Configure, compatible || canRepair,
+                    compatible || canRepair ? std::string {} : incompatibleReason);
             if (preset.kind == PickerPresetKind::User || preset.kind == PickerPresetKind::Device ||
                 preset.kind == PickerPresetKind::AdHoc) {
                 if (preset.userGameDefault)

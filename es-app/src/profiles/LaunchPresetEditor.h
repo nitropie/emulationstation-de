@@ -61,8 +61,16 @@ namespace LaunchPresets
         // changing the sparse selection maintained by the editor.
         bool applyOptions(const Configurator::OptionsDocument& options, std::string& error);
 
+        // Merges a validate result into the current rows and keeps problems whose path has no
+        // rendered row (for example a removed option) available for repair-mode presentation.
+        void applyValidationProblems(const std::vector<Configurator::Problem>& problems);
+
         const std::vector<EditorOption>& options() const { return mOptions; }
         const std::vector<Configurator::TemplateInfo>& templates() const { return mTemplates; }
+        const std::vector<Configurator::Problem>& unmatchedProblems() const
+        {
+            return mUnmatchedProblems;
+        }
         const EditorOption* findOption(const std::string& id) const;
         const std::string& system() const { return mSystem; }
         const std::string& templateId() const { return mPreset.templateId; }
@@ -84,6 +92,9 @@ namespace LaunchPresets
         // Selects another template and drops every value from the sparse selection.
         bool setTemplate(const std::string& templateId, std::string& error);
 
+        // Replaces the editable preset with the configurator's repaired preset (same template).
+        bool applyRepairedPreset(const Configurator::Preset& repaired, std::string& error);
+
         // Compact, deterministic nitropod.preset JSON of the edited copy.
         std::string optionSetJson() const;
 
@@ -93,6 +104,10 @@ namespace LaunchPresets
                           const std::string& name,
                           std::string& newUuid,
                           std::string& error) const;
+
+        // Updates the existing source user preset in place (repair save), preserving its name,
+        // system and launcher label.
+        bool updateUserPreset(ProfilePresets::Store& store, std::string& error) const;
 
     private:
         bool copyRows(const Configurator::OptionsDocument& options);
@@ -105,6 +120,7 @@ namespace LaunchPresets
         Configurator::Preset mPreset;
         std::vector<EditorOption> mOptions;
         std::vector<Configurator::TemplateInfo> mTemplates;
+        std::vector<Configurator::Problem> mUnmatchedProblems;
     };
 } // namespace LaunchPresets
 

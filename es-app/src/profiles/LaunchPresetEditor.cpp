@@ -57,6 +57,7 @@ namespace LaunchPresets
         }
         mOptions = std::move(editorOptions);
         mTemplates = options.templates;
+        mUnmatchedProblems.clear();
         return true;
     }
 
@@ -114,6 +115,41 @@ namespace LaunchPresets
             return false;
         }
         return copyRows(options);
+    }
+
+    void PresetEditor::applyValidationProblems(const std::vector<Configurator::Problem>& problems)
+    {
+        mUnmatchedProblems.clear();
+        for (const Configurator::Problem& problem : problems) {
+            EditorOption* matched {nullptr};
+            for (EditorOption& option : mOptions) {
+                if (option.id == problem.path) {
+                    matched = &option;
+                    break;
+                }
+            }
+            if (matched == nullptr) {
+                mUnmatchedProblems.push_back(problem);
+                continue;
+            }
+            const auto existing {std::find_if(
+                matched->problems.cbegin(), matched->problems.cend(),
+                [&problem](const Configurator::RowProblem& rowProblem) {
+                    return rowProblem.kind == problem.kind && rowProblem.rule == problem.rule;
+                })};
+            if (existing != matched->problems.cend())
+                continue;
+            Configurator::RowProblem rowProblem;
+            rowProblem.kind = problem.kind;
+            // Validate problems do not carry a presentation message; options rows do. This
+            // fallback shows the protocol kind verbatim if a row arrived without its message.
+            rowProblem.message = Configurator::problemKindName(problem.kind);
+            rowProblem.rule = problem.rule;
+            rowProblem.paths = problem.paths;
+            rowProblem.hasFix = problem.hasFix;
+            rowProblem.fix = problem.fix;
+            matched->problems.push_back(std::move(rowProblem));
+        }
     }
 
     const EditorOption* PresetEditor::findOption(const std::string& id) const
@@ -220,6 +256,18 @@ namespace LaunchPresets
         return true;
     }
 
+    bool PresetEditor::applyRepairedPreset(const Configurator::Preset& repaired, std::string& error)
+    {
+        error.clear();
+        if (repaired.templateId != mPreset.templateId) {
+            error = "the repaired preset names template \"" + repaired.templateId +
+                    "\", expected \"" + mPreset.templateId + "\"";
+            return false;
+        }
+        mPreset = repaired;
+        return true;
+    }
+
     std::string PresetEditor::optionSetJson() const
     {
         return Configurator::serializePreset(mPreset);
@@ -247,5 +295,29 @@ namespace LaunchPresets
             return false;
         newUuid = uuid;
         return true;
+    }
+
+    bool PresetEditor::updateUserPreset(ProfilePresets::Store& store, std::string& error) const
+    {
+        error.clear();
+        if (mSourcePresetUuid.empty()) {
+            error = "the source user preset has no uuid";
+            return false;
+        }
+        ProfilePresets::UserPreset existing;
+        bool found {false};
+        if (!store.getUserPreset(mSourcePresetUuid, existing, found, error))
+            return false;
+        if (!found) {
+            error = "the user preset \"" + mSourcePresetUuid + "\" does not exist";
+            return false;
+        }
+        Configurator::Preset saved {mPreset};
+        saved.uuid = existing.uuid;
+        saved.name = existing.name;
+        saved.origin = Configurator::PresetOrigin::User;
+        saved.aliases.clear();
+        existing.optionSetJson = Configurator::serializePreset(saved);
+        return store.updateUserPreset(existing, error);
     }
 } // namespace LaunchPresets

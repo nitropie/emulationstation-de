@@ -1011,6 +1011,17 @@ namespace Configurator
         return "unknown";
     }
 
+    bool validationCanRepair(const ValidationResult& validation)
+    {
+        for (const Problem& problem : validation.problems) {
+            if (problem.kind == ProblemKind::SchemaTooNew ||
+                problem.kind == ProblemKind::UnknownSchema ||
+                problem.kind == ProblemKind::UnknownTemplate)
+                return false;
+        }
+        return true;
+    }
+
     const char* problemKindName(const ProblemKind kind)
     {
         switch (kind) {

@@ -1,0 +1,73 @@
+# Repair mode repoints a missing reference to its latest replacement after Fix automatically.
+wait-text "Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+key return down
+key return up
+wait-frames 5
+key return down
+key return up
+wait-text "launch-presets screen=presets" 3000
+
+# Row 1 is the greyed user preset; open its actions and choose CONFIGURE to enter repair mode.
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "PRESET ACTIONS: Legacy Repoint" 3000
+assert-text "action[name=launch,enabled=0,reason=INCOMPATIBLE]"
+assert-text "action[name=configure,enabled=1,reason=]"
+assert-text "action[name=set-game-default,enabled=0,reason=INCOMPATIBLE]"
+assert-text "action[name=set-system-default,enabled=0,reason=INCOMPATIBLE]"
+assert-text "action[name=delete,enabled=1,reason=]"
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "REPAIR OPTIONS" 3000
+capture option-editor-repair-repoint-initial
+
+assert-text "option-editor system=nes source=33333333-3333-4333-8333-333333333333 template=nes-retroarch repair=1"
+assert-text "core[explicit=1,available=1,value=fceumm@removed,default=fceumm@latest,problems=reference is missing]"
+assert-text "Emulator core [EXPLICIT] [reference is missing]"
+capture option-editor-repair-repoint-problem
+
+# Rows are Core and Threaded video; down twice reaches FIX AUTOMATICALLY.
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "repair=1 repaired=1" 3000
+assert-text "core[explicit=1,available=1,value=fceumm@latest,default=fceumm@latest,problems=]"
+assert-absent "reference is missing"
+assert-text "FCEUmm"
+capture option-editor-repair-repoint-fixed
+
+key right down
+key right up
+wait-frames 5
+key return down
+key return up
+wait-text "SAVE REPAIRED PRESET?" 300
+key return down
+key return up
+wait-text "PRESET SAVED" 300
+key return down
+key return up
+wait-frames 30
+key backspace down
+key backspace up
+wait-text "PRESET ACTIONS: Legacy Repoint" 3000
+key backspace down
+key backspace up
+wait-text "launch-presets screen=presets" 3000
+wait-text "preset[uuid=33333333-3333-4333-8333-333333333333,name=Legacy Repoint,kind=user,classification=compatible,effective=0,source=none,userGameDefault=0,userSystemDefault=0,integrated=1,reason=]" 3000
+capture option-editor-repair-repoint-saved
+quit

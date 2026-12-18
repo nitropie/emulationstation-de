@@ -1,0 +1,56 @@
+# A schema-too-new preset cannot be repaired and offers Delete only.
+wait-text "Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+key return down
+key return up
+wait-frames 5
+key return down
+key return up
+wait-text "launch-presets screen=presets" 3000
+assert-text "Future Choice [USER] [INCOMPATIBLE: schema-too-new]"
+assert-text "preset[uuid=33333333-3333-4333-8333-333333333333,name=Future Choice,kind=user,classification=incompatible,effective=0,source=none,userGameDefault=0,userSystemDefault=0,integrated=1,reason=schema-too-new]"
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "PRESET ACTIONS: Future Choice" 300
+assert-text "action[name=launch,enabled=0,reason=INCOMPATIBLE]"
+assert-text "action[name=configure,enabled=0,reason=INCOMPATIBLE]"
+assert-text "action[name=set-game-default,enabled=0,reason=INCOMPATIBLE]"
+assert-text "action[name=set-system-default,enabled=0,reason=INCOMPATIBLE]"
+assert-text "action[name=delete,enabled=1,reason=]"
+assert-text "CONFIGURE [INCOMPATIBLE]"
+assert-absent "action[name=unset-game-default"
+assert-absent "action[name=unset-system-default"
+capture option-editor-repair-schema-actions
+# Disabled CONFIGURE is inert; only DELETE PRESET is offered as an enabled action.
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-frames 10
+assert-text "PRESET ACTIONS: Future Choice"
+assert-absent "REPAIR OPTIONS"
+# Delete the schema-too-new user preset.
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "DELETE PRESET?" 300
+key return down
+key return up
+wait-text "launch-presets screen=presets" 3000
+assert-absent "Future Choice"
+wait-text "preset[uuid=aaaaaaaa-1111-4111-8111-111111111111,name=fceumm,kind=device,classification=compatible,effective=1,source=device-system,userGameDefault=0,userSystemDefault=0,integrated=1,reason=]" 3000
+capture option-editor-repair-schema-deleted
+quit

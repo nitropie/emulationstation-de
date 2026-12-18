@@ -43,7 +43,9 @@ key return down
 key return up
 wait-text "PRESET ACTIONS: Broken Choice" 300
 assert-text "action[name=launch,enabled=0,reason=INCOMPATIBLE]"
+assert-absent "action[name=configure"
 assert-absent "action[name=delete"
+assert-absent "CONFIGURE"
 assert-absent "DELETE PRESET"
 capture picker-kid-incompatible
 quit

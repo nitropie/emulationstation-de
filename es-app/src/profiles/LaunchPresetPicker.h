@@ -56,6 +56,7 @@ namespace LaunchPresets
         std::string launcherLabel;
         PickerPresetKind kind {PickerPresetKind::Device};
         Configurator::Classification classification {Configurator::Classification::Compatible};
+        bool repairAvailable {false};
         std::string classificationReason;
         bool effective {false};
         bool effectiveSourceSet {false};

@@ -1,0 +1,49 @@
+{
+  "ad_hoc_configs": [],
+  "game_prefs": [],
+  "play_status": [],
+  "profile_meta": [
+    {
+      "avatar_id": "dog",
+      "display_name": "David",
+      "profile_id": "bbb35f7a-a579-4721-8510-2f777c27225a"
+    }
+  ],
+  "revisions": [
+    {
+      "created_at": "<TS>",
+      "label": null,
+      "parent_rev_id": null,
+      "payload_json": "{\"avatar_id\":\"dog\",\"display_name\":\"David\",\"profile_id\":\"bbb35f7a-a579-4721-8510-2f777c27225a\"}",
+      "payload_sha256": "ad33b7dd3309afdecc8254fdc93b1f8ca6fa913b53785c26ff368cca36369890",
+      "pinned": 0,
+      "restored_from": null,
+      "rev_id": 1,
+      "scope_key": "",
+      "scope_type": "profile_meta",
+      "source": "seed",
+      "summary": "Seeded UI test fixture"
+    }
+  ],
+  "scope_heads": [
+    {
+      "active_rev_id": 1,
+      "scope_key": "",
+      "scope_type": "profile_meta"
+    }
+  ],
+  "system_prefs": [],
+  "ui_settings": [],
+  "user_game_defaults": [],
+  "user_presets": [
+    {
+      "launcher_label": "RetroArch",
+      "name": "Legacy Repoint",
+      "option_set_json": "{\"schema\":\"nitropod.preset\",\"version\":1,\"uuid\":\"33333333-3333-4333-8333-333333333333\",\"name\":\"Legacy Repoint\",\"origin\":\"user\",\"template\":\"nes-retroarch\",\"selection\":{\"core\":\"fceumm@latest\"}}",
+      "system": "nes",
+      "uuid": "33333333-3333-4333-8333-333333333333"
+    }
+  ],
+  "user_system_defaults": [],
+  "user_version": 2
+}

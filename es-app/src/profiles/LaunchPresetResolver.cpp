@@ -215,6 +215,7 @@ namespace LaunchPresets
             if (error.kind == Configurator::ErrorKind::ConfigError) {
                 outcome.ok = true;
                 outcome.classification = Configurator::Classification::Incompatible;
+                outcome.repairAvailable = false;
                 outcome.reason = error.message.empty() ? error.describe() : error.message;
                 return outcome;
             }
@@ -224,6 +225,7 @@ namespace LaunchPresets
         }
         outcome.ok = true;
         outcome.classification = validation->status;
+        outcome.repairAvailable = Configurator::validationCanRepair(*validation);
         if (outcome.classification == Configurator::Classification::Incompatible) {
             for (const Configurator::Problem& problem : validation->problems) {
                 if (problem.rule.has_value() && !problem.rule->empty()) {

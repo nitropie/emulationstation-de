@@ -39,4 +39,25 @@ assert-absent "action[name=delete"
 assert-absent "CONFIGURE"
 assert-absent "DELETE PRESET"
 capture picker-kiosk-actions
+
+# Broken Choice is row 4 (index 3). Kiosk mode does not offer repair either.
+key backspace down
+key backspace up
+wait-text "launch-presets screen=presets" 3000
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "PRESET ACTIONS: Broken Choice" 300
+assert-text "action[name=launch,enabled=0,reason=INCOMPATIBLE]"
+assert-absent "action[name=configure"
+assert-absent "action[name=delete"
+assert-absent "CONFIGURE"
+assert-absent "DELETE PRESET"
+capture picker-kiosk-incompatible
 quit

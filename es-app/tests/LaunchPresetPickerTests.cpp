@@ -275,18 +275,27 @@ TEST_CASE(pickerActionPermissionsFollowModeAndClassification)
     EXPECT(findAction(launchOnly, LaunchPresets::PickerActionKind::UnsetSystemDefault) == nullptr);
     EXPECT(findAction(launchOnly, LaunchPresets::PickerActionKind::Delete) == nullptr);
 
-    // Incompatible user presets cannot launch, configure or be set as defaults, but stay deletable.
+    // A fixable incompatible user preset cannot launch or be set as a default, but CONFIGURE
+    // opens repair mode and delete stays available. Kid/kiosk launch-only mode drops repair too.
+    EXPECT(userBad->repairAvailable);
     const std::vector<LaunchPresets::PickerAction> badActions {picker.actions(*userBad, false)};
     EXPECT(findAction(badActions, LaunchPresets::PickerActionKind::Launch) != nullptr &&
            !findAction(badActions, LaunchPresets::PickerActionKind::Launch)->enabled);
     EXPECT(findAction(badActions, LaunchPresets::PickerActionKind::Configure) != nullptr &&
-           !findAction(badActions, LaunchPresets::PickerActionKind::Configure)->enabled);
+           findAction(badActions, LaunchPresets::PickerActionKind::Configure)->enabled &&
+           findAction(badActions, LaunchPresets::PickerActionKind::Configure)->reason.empty());
     EXPECT(findAction(badActions, LaunchPresets::PickerActionKind::SetGameDefault) != nullptr &&
            !findAction(badActions, LaunchPresets::PickerActionKind::SetGameDefault)->enabled);
     EXPECT(findAction(badActions, LaunchPresets::PickerActionKind::SetSystemDefault) != nullptr &&
            !findAction(badActions, LaunchPresets::PickerActionKind::SetSystemDefault)->enabled);
     EXPECT(findAction(badActions, LaunchPresets::PickerActionKind::Delete) != nullptr &&
            findAction(badActions, LaunchPresets::PickerActionKind::Delete)->enabled);
+    const std::vector<LaunchPresets::PickerAction> badLaunchOnly {picker.actions(*userBad, true)};
+    EXPECT(badLaunchOnly.size() == 2);
+    EXPECT(findAction(badLaunchOnly, LaunchPresets::PickerActionKind::Launch) != nullptr &&
+           !findAction(badLaunchOnly, LaunchPresets::PickerActionKind::Launch)->enabled);
+    EXPECT(findAction(badLaunchOnly, LaunchPresets::PickerActionKind::Configure) == nullptr);
+    EXPECT(findAction(badLaunchOnly, LaunchPresets::PickerActionKind::Delete) == nullptr);
 
     // Device presets can be set as user game/system defaults; they still cannot be deleted, and
     // incompatible device presets cannot launch, configure or be set as defaults.
@@ -486,6 +495,56 @@ TEST_CASE(pickerRejectsInvalidLoadsAndActions)
     EXPECT(!failingPicker.classify({LaunchCommand {"", "RetroArch", true, "nes"}}, devices, &store,
                                    client, error));
     EXPECT(error.find("configurator validate failed") != std::string::npos);
+}
+
+TEST_CASE(pickerHidesRepairForSchemaTooNewUserPreset)
+{
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-preset-picker"};
+    const fs::path directory {tempDirectory.path()};
+    ProfileDatabase database {(directory / "profile.db").string()};
+    EXPECT(database.isResolved());
+    if (!database.isResolved())
+        return;
+    ProfilePresets::Store store {database};
+    std::string error;
+    const std::string uuid {"33333333-3333-4333-8333-333333333333"};
+    EXPECT(store.createUserPreset(
+        {uuid, "Future Choice", "nes", "RetroArch",
+         R"({"schema":"nitropod.preset","version":2,"uuid":")" + uuid +
+             R"(","name":"Future Choice","origin":"user","template":"nes-retroarch","selection":{"fake_id":"future","fake_status":"compatible"}})"},
+        error));
+
+    LaunchPresets::DevicePresets devices;
+    EXPECT(loadDevices(devices, error));
+    Configurator::Client client {std::chrono::milliseconds {3000}};
+    LaunchPresets::Picker picker;
+    EXPECT(picker.load("nes", "Precedence Game.nes", integratedCommands(), devices, &store, client,
+                       error));
+    EXPECT(error.empty());
+    const LaunchPresets::PickerPreset* future {picker.findPreset(uuid)};
+    EXPECT(future != nullptr);
+    if (future == nullptr)
+        return;
+    EXPECT(future->classification == Configurator::Classification::Incompatible);
+    EXPECT(!future->repairAvailable);
+    EXPECT(future->classificationReason == "schema-too-new");
+    const std::vector<LaunchPresets::PickerAction> actions {picker.actions(*future, false)};
+    EXPECT(findAction(actions, LaunchPresets::PickerActionKind::Launch) != nullptr &&
+           !findAction(actions, LaunchPresets::PickerActionKind::Launch)->enabled);
+    EXPECT(findAction(actions, LaunchPresets::PickerActionKind::Configure) != nullptr &&
+           !findAction(actions, LaunchPresets::PickerActionKind::Configure)->enabled);
+    EXPECT(findAction(actions, LaunchPresets::PickerActionKind::Configure)->reason ==
+           "INCOMPATIBLE");
+    EXPECT(findAction(actions, LaunchPresets::PickerActionKind::SetGameDefault) != nullptr &&
+           !findAction(actions, LaunchPresets::PickerActionKind::SetGameDefault)->enabled);
+    EXPECT(findAction(actions, LaunchPresets::PickerActionKind::SetSystemDefault) != nullptr &&
+           !findAction(actions, LaunchPresets::PickerActionKind::SetSystemDefault)->enabled);
+    EXPECT(findAction(actions, LaunchPresets::PickerActionKind::Delete) != nullptr &&
+           findAction(actions, LaunchPresets::PickerActionKind::Delete)->enabled);
+    const std::vector<LaunchPresets::PickerAction> launchOnly {picker.actions(*future, true)};
+    EXPECT(launchOnly.size() == 2);
+    EXPECT(findAction(launchOnly, LaunchPresets::PickerActionKind::Configure) == nullptr);
+    EXPECT(findAction(launchOnly, LaunchPresets::PickerActionKind::Delete) == nullptr);
 }
 
 TEST_CASE(pickerClassifiesConfiguratorExit78AsIncompatible)

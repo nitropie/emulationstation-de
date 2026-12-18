@@ -1,0 +1,53 @@
+{
+  "schema": "nitropod.options",
+  "version": 1,
+  "system": "nes",
+  "template": "nes-retroarch",
+  "rows": [
+    {
+      "path": "core",
+      "widget": "choice",
+      "label": "Emulator core",
+      "choices": [
+        {
+          "value": "fceumm",
+          "label": "FCEUmm"
+        },
+        {
+          "value": "nestopia",
+          "label": "Nestopia UE"
+        }
+      ],
+      "value": "fceumm",
+      "explicit": false,
+      "default": "fceumm",
+      "availability": {
+        "available": true
+      },
+      "problems": []
+    },
+    {
+      "path": "config.video_threaded",
+      "widget": "choice",
+      "label": "Threaded video",
+      "group": "Video",
+      "choices": [
+        {
+          "value": "true",
+          "label": "On"
+        },
+        {
+          "value": "false",
+          "label": "Off"
+        }
+      ],
+      "value": "true",
+      "explicit": false,
+      "default": "true",
+      "availability": {
+        "available": true
+      },
+      "problems": []
+    }
+  ]
+}

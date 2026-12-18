@@ -144,6 +144,82 @@ def apply_selection(document, config):
     return document
 
 
+def problem_message(kind):
+    messages = {
+        "removed-option": "option is no longer available",
+        "value-not-allowed": "value is not allowed",
+        "missing-ref": "reference is missing",
+        "rule-violated": "rule requirement is not satisfied",
+        "schema-too-new": "schema is newer than supported",
+        "unknown-schema": "schema is unknown",
+        "unknown-template": "template is unknown",
+    }
+    return messages.get(kind, kind)
+
+
+def row_problem_json(problem):
+    payload = {"kind": problem["kind"], "message": problem_message(problem["kind"])}
+    for key in ("rule", "paths", "fix"):
+        if key in problem:
+            payload[key] = problem[key]
+    return payload
+
+
+def validation_problems(config, template):
+    kind, _ = problem_for_config(config)
+    if kind is not None:
+        return [{"path": "$", "kind": kind}]
+    selection = config.get("selection", {})
+    if not isinstance(selection, dict):
+        emit_error("config_error", "preset has no selection object")
+    document = options_fixture(template)
+    rows = {row["path"]: row for row in document.get("rows", [])}
+    problems = []
+    for path, value in selection.items():
+        if path.startswith("fake_") or path == "fake_status":
+            continue
+        row = rows.get(path)
+        if row is None:
+            problem = {"path": path, "kind": "removed-option",
+                       "fix": {"kind": "drop"}}
+            if value is not None:
+                problem["value"] = value
+            problems.append(problem)
+            continue
+        choices = []
+        if "choices" in row:
+            choices = [choice.get("value") for choice in row.get("choices", [])]
+        elif row.get("widget") == "switch":
+            choices = [row.get("on"), row.get("off")]
+        if choices and value not in choices:
+            if path == "core" and isinstance(value, str) and "@" in value:
+                prefix = value.split("@", 1)[0]
+                candidates = [choice for choice in choices
+                              if isinstance(choice, str) and choice.startswith(prefix + "@")]
+                target = prefix + "@latest"
+                if target not in candidates:
+                    target = candidates[0] if candidates else (choices[0] if choices else "fceumm")
+                problems.append({
+                    "path": path,
+                    "kind": "missing-ref",
+                    "value": value,
+                    "fix": {"kind": "repoint", "to": target},
+                })
+            else:
+                fix = {"kind": "reset"}
+                if "default" in row:
+                    fix["to"] = row.get("default")
+                problems.append({
+                    "path": path,
+                    "kind": "value-not-allowed",
+                    "value": value,
+                    "fix": fix,
+                })
+    if selection.get("fake_status") == "incompatible":
+        problems.append({"path": "fake", "kind": "rule-violated", "rule": "fake incompatible"})
+    return problems
+
+
 def effective_value(document, config, path):
     for row in document["rows"]:
         if row["path"] == path:
@@ -246,6 +322,18 @@ def main():
         if config is not None:
             apply_selection(document, config)
         apply_fake_rules(document, config)
+        if config is not None:
+            rows = {row["path"]: row for row in document.get("rows", [])}
+            for problem in validation_problems(config, template):
+                row = rows.get(problem.get("path"))
+                if row is None:
+                    continue
+                payload = row_problem_json(problem)
+                existing = row.setdefault("problems", [])
+                if any(item.get("kind") == payload["kind"] and
+                       item.get("rule") == payload.get("rule") for item in existing):
+                    continue
+                existing.append(payload)
         time.sleep(delay_seconds("options", config))
         print(json.dumps(document))
         return 0
@@ -277,14 +365,8 @@ def main():
                 )
             )
             return 0
-        selection = config.get("selection", {})
-        status = "compatible"
-        problems = []
-        if isinstance(selection, dict) and selection.get("fake_status") == "incompatible":
-            status = "incompatible"
-            problems.append(
-                {"path": "fake", "kind": "rule-violated", "rule": "fake incompatible"}
-            )
+        problems = validation_problems(config, template)
+        status = "incompatible" if problems else "compatible"
         time.sleep(delay_seconds("validate", config))
         print(
             json.dumps(
@@ -306,15 +388,30 @@ def main():
         selection = config.get("selection", {})
         if not isinstance(selection, dict):
             emit_error("config_error", "preset has no selection object")
-        repaired = {}
-        for path, value in selection.items():
-            if path.startswith("removed.") or value == "removed":
-                continue
-            if path == "core" and value not in ("fceumm", "nestopia"):
-                repaired[path] = "fceumm"
-            else:
-                repaired[path] = value
-        config["selection"] = repaired
+        selection = dict(selection)
+        while True:
+            working = dict(config)
+            working["selection"] = selection
+            problems = validation_problems(working, template)
+            changed = False
+            for problem in problems:
+                fix = problem.get("fix")
+                if not isinstance(fix, dict):
+                    continue
+                path = problem.get("path")
+                fix_kind = fix.get("kind")
+                if fix_kind in ("drop", "reset"):
+                    if path in selection:
+                        del selection[path]
+                        changed = True
+                elif fix_kind == "repoint":
+                    replacement = fix.get("to")
+                    if replacement is not None and selection.get(path) != replacement:
+                        selection[path] = replacement
+                        changed = True
+            if not changed:
+                break
+        config["selection"] = selection
         time.sleep(delay_seconds("repair", config))
         print(json.dumps(config))
         return 0

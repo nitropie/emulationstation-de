@@ -94,6 +94,10 @@ namespace Configurator
         std::vector<Problem> problems;
     };
 
+    // Protocol v2 fixability: schema/template versions newer than the installed configurator or
+    // unknown schemas/templates are not fixable by editing and only offer deletion.
+    bool validationCanRepair(const ValidationResult& validation);
+
     enum class RowWidget {
         Switch,
         Choice

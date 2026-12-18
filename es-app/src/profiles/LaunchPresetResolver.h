@@ -41,6 +41,9 @@ namespace LaunchPresets
     struct ValidationOutcome {
         bool ok {true};
         Configurator::Classification classification {Configurator::Classification::Compatible};
+        // An incompatible preset is repairable unless validate reported a non-fixable problem
+        // such as schema-too-new.
+        bool repairAvailable {false};
         std::string reason;
         std::string error;
     };

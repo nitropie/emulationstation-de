@@ -43,6 +43,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -186,6 +187,15 @@ namespace
 #if defined(ES_DE_CODEC_UI_TESTS)
         if (!UiTest::saveCodecFrame(name, width, height, pixels))
             return false;
+#else
+        if (std::getenv("ES_DE_UI_SAVE_FRAMES") != nullptr) {
+            std::string error;
+            if (!UiTestCapture::writePpm(name + ".ppm", pixels.data(), width, height, 0, 0, width,
+                                         height, error)) {
+                std::printf("[ui-test] FAIL could not write frame capture: %s\n", error.c_str());
+                return false;
+            }
+        }
 #endif
 
         const std::uint64_t full {fnv1a(pixels.data(), pixels.size())};

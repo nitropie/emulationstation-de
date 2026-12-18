@@ -36,9 +36,11 @@ public:
                     const std::string& element,
                     unsigned int properties) override;
 
+    void renderInMenu(const glm::mat4& parentTrans);
     void render(const glm::mat4& parent) override;
 
 private:
+    void renderInternal(const glm::mat4& parentTrans, bool menuBackdrop);
     void assignIcons();
     void updateGrid();
 

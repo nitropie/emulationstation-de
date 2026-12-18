@@ -1,0 +1,30 @@
+# With no menu open the modern theme draws its own help bar without a black panel.
+wait-text "Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 60
+capture view-no-menu
+
+# The main menu draws the black help bar strip over the blurred backdrop.
+key escape down
+key escape up
+wait-text "MAIN MENU" 300
+wait-frames 30
+capture main-menu-open
+
+key backspace down
+key backspace up
+wait-view gamelist 300
+wait-frames 30
+
+# The launch preset list over the gamelist draws the same black help bar strip.
+key return down
+key return up
+wait-frames 5
+key return down
+key return up
+wait-text "launch-presets screen=presets" 3000
+wait-frames 30
+capture preset-list-open
+quit

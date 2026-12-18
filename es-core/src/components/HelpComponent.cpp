@@ -396,7 +396,14 @@ void HelpComponent::applyTheme(const std::shared_ptr<ThemeData>& theme,
     assignIcons();
 }
 
-void HelpComponent::render(const glm::mat4& parentTrans)
+void HelpComponent::renderInMenu(const glm::mat4& parentTrans)
+{
+    renderInternal(parentTrans, true);
+}
+
+void HelpComponent::render(const glm::mat4& parentTrans) { renderInternal(parentTrans, false); }
+
+void HelpComponent::renderInternal(const glm::mat4& parentTrans, const bool menuBackdrop)
 {
     if (!mVisible || mGrid == nullptr)
         return;
@@ -427,6 +434,19 @@ void HelpComponent::render(const glm::mat4& parentTrans)
         mOrigin = {0.0f, 0.0f};
         mRotation = 0.0f;
         mRotationOrigin = {0.5f, 0.5f};
+    }
+
+    if (menuBackdrop) {
+        const glm::vec2 position {mGrid->getPosition()};
+        const glm::vec2 size {mGrid->getSize()};
+        const glm::vec2 origin {mGrid->getOrigin()};
+        const float top {position.y - origin.y * size.y - mBackgroundVerticalPadding.x};
+        const float height {size.y + mBackgroundVerticalPadding.x + mBackgroundVerticalPadding.y};
+        if (height > 0.0f) {
+            mRenderer->setMatrix(parentTrans);
+            mRenderer->drawRect(0.0f, top, static_cast<float>(mRenderer->getScreenWidth()), height,
+                                0x000000FF, 0x000000FF);
+        }
     }
 
     const glm::mat4 trans {parentTrans * getTransform()};
@@ -709,11 +729,11 @@ void HelpComponent::updateGrid()
                                     mRenderer->getScreenWidth()) /
                                        width);
             mGrid->setColWidthPerc(col + 2, hasLabel ? labels.at(i)->getSize().x / width : 0.0f);
-            mGrid->setColWidthPerc(col + 3,
-                                   hasLabel ? ((isDimmed ? mEntrySpacingDimmed : mEntrySpacing) *
-                                               mRenderer->getScreenWidth()) /
-                                                  width :
-                                              0.0f);
+            mGrid->setColWidthPerc(col + 3, hasLabel ?
+                                                ((isDimmed ? mEntrySpacingDimmed : mEntrySpacing) *
+                                                 mRenderer->getScreenWidth()) /
+                                                    width :
+                                                0.0f);
 
             mGrid->setEntry(icons.at(i), glm::ivec2 {col, 0}, false, false);
             if (hasLabel)

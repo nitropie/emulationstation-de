@@ -731,12 +731,18 @@ void Window::render()
                             continue;
                         if (helpComponent->getComponentScope() != ComponentScope::VIEW) {
                             helpComponent->setVisible(true);
-                            helpComponent->render(trans);
+                            if (menuIsOpen)
+                                helpComponent->renderInMenu(trans);
+                            else
+                                helpComponent->render(trans);
                         }
                     }
                 }
                 else {
-                    mHelp->render(trans);
+                    if (menuIsOpen)
+                        mHelp->renderInMenu(trans);
+                    else
+                        mHelp->render(trans);
                 }
             }
 

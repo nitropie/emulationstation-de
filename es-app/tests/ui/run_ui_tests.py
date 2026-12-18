@@ -5330,6 +5330,7 @@ def main():
                 "miximage": "check_miximage_frames.py",
                 "backcover": "check_backcover_frame.py",
                 "gif": "check_gif_frames.py",
+                "helpbar": "check_help_bar_frames.py",
             }
             if pixel_checker:
                 if pixel_checker not in pixel_checkers:

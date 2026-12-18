@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -33,8 +34,12 @@ namespace
         return root;
     }
 
-    bool isColor(const ImageBuffer& image, const size_t x, const size_t y,
-                 const int red, const int green, const int blue)
+    bool isColor(const ImageBuffer& image,
+                 const size_t x,
+                 const size_t y,
+                 const int red,
+                 const int green,
+                 const int blue)
     {
         const size_t offset {(y * image.width + x) * 4};
         return image.pixels[offset] == blue && image.pixels[offset + 1] == green &&
@@ -50,8 +55,8 @@ TEST_CASE(uiTestCaptureWritesOpaquePngInTheRightOrientation)
     // glReadPixels row 0 is the bottom row. Distinct corners make a vertical or
     // horizontal flip, and a red/blue swap, visible in the readback.
     const std::vector<unsigned char> rgba {
-        255, 0,   0,   0,   // bottom-left red
-        0,   255, 0,   32,  // bottom-right green
+        255, 0,   0,   0, // bottom-left red
+        0,   255, 0,   32, // bottom-right green
         0,   0,   255, 128, // top-left blue
         255, 255, 255, 254, // top-right white
     };
@@ -86,6 +91,55 @@ TEST_CASE(uiTestCaptureWritesOpaquePngInTheRightOrientation)
     EXPECT(isColor(image, 1, 1, 0, 255, 0));
     EXPECT(isColor(image, 0, 0, 0, 0, 255));
     EXPECT(isColor(image, 1, 0, 255, 255, 255));
+
+    fs::remove_all(root);
+}
+
+TEST_CASE(uiTestCaptureWritesPpmCropInTopLeftOrientation)
+{
+    const fs::path root {testRoot()};
+    const fs::path path {root / "frame.ppm"};
+    const std::vector<unsigned char> rgba {
+        255, 0,   0,   0, // bottom-left red
+        0,   255, 0,   32, // bottom-right green
+        0,   0,   255, 128, // top-left blue
+        255, 255, 255, 254, // top-right white
+    };
+
+    std::string error;
+    const bool written {
+        UiTestCapture::writePpm(path.string(), rgba.data(), 2, 2, 0, 0, 2, 2, error)};
+    EXPECT(written);
+    if (written) {
+        std::ifstream ppm {path, std::ios::binary};
+        std::string magic;
+        std::string dimensions;
+        std::string maximum;
+        std::getline(ppm, magic);
+        std::getline(ppm, dimensions);
+        std::getline(ppm, maximum);
+        const std::vector<unsigned char> pixels {std::istreambuf_iterator<char> {ppm},
+                                                 std::istreambuf_iterator<char> {}};
+        EXPECT(magic == "P6" && dimensions == "2 2" && maximum == "255");
+        const std::vector<unsigned char> expected {
+            0,   0, 255, 255, 255, 255, // top row: blue, white
+            255, 0, 0,   0,   255, 0}; // bottom row: red, green
+        EXPECT(pixels == expected);
+    }
+
+    const fs::path crop {root / "crop.ppm"};
+    EXPECT(UiTestCapture::writePpm(crop.string(), rgba.data(), 2, 2, 0, 0, 1, 1, error));
+    if (fs::is_regular_file(crop)) {
+        std::ifstream ppm {crop, std::ios::binary};
+        std::string line;
+        for (int i {0}; i < 3; ++i)
+            std::getline(ppm, line);
+        const std::vector<unsigned char> pixel {std::istreambuf_iterator<char> {ppm},
+                                                std::istreambuf_iterator<char> {}};
+        EXPECT(pixel == (std::vector<unsigned char> {0, 0, 255}));
+    }
+    EXPECT(!UiTestCapture::writePpm(path.string(), rgba.data(), 2, 2, 1, 1, 2, 1, error));
+    EXPECT(!error.empty());
 
     fs::remove_all(root);
 }

@@ -30,6 +30,18 @@ namespace UiTestCapture
                   int width,
                   int height,
                   std::string& error);
+
+    // Writes a binary PPM crop of the same buffer. `left` and `top` are in
+    // top-left-origin pixels; the crop must fit inside the frame.
+    bool writePpm(const std::string& path,
+                  const unsigned char* rgba,
+                  int width,
+                  int height,
+                  int left,
+                  int top,
+                  int cropWidth,
+                  int cropHeight,
+                  std::string& error);
 } // namespace UiTestCapture
 
 #endif // ES_APP_UI_TEST_CAPTURE_H

@@ -2,6 +2,7 @@
 
 #include "CodecUiTest.h"
 
+#include "UiTestCapture.h"
 #include "Window.h"
 #include "views/SystemView.h"
 #include "views/ViewController.h"
@@ -9,7 +10,6 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
-#include <fstream>
 #include <sstream>
 
 namespace
@@ -19,7 +19,7 @@ namespace
         const char* value {std::getenv(name)};
         return value ? std::atoi(value) : 0;
     }
-}
+} // namespace
 
 namespace UiTest
 {
@@ -62,8 +62,8 @@ namespace UiTest
         const int pauseStart {readSetting("ES_DE_UI_ANIMATION_PAUSE_START")};
         const int pauseEnd {readSetting("ES_DE_UI_ANIMATION_PAUSE_END")};
         if (warmupTicks > 0 || pauseStart > 0)
-            Window::getInstance()->setAllowFileAnimation(
-                tick > warmupTicks && !(tick >= pauseStart && tick <= pauseEnd));
+            Window::getInstance()->setAllowFileAnimation(tick > warmupTicks &&
+                                                         !(tick >= pauseStart && tick <= pauseEnd));
 
         const int step {tick == readSetting("ES_DE_UI_LATE_STEP_TICK") ?
                             std::max(1, readSetting("ES_DE_UI_LATE_STEP_MS")) :
@@ -83,25 +83,20 @@ namespace UiTest
         if (const char* rect {std::getenv("ES_DE_UI_CAPTURE_RECT")}; rect) {
             std::istringstream input {rect};
             std::string extra;
-            if (!(input >> left >> top >> cropWidth >> cropHeight) || input >> extra ||
-                left < 0 || top < 0 || cropWidth <= 0 || cropHeight <= 0 ||
-                left > width || top > height || cropWidth > width - left ||
-                cropHeight > height - top) {
+            if (!(input >> left >> top >> cropWidth >> cropHeight) || input >> extra || left < 0 ||
+                top < 0 || cropWidth <= 0 || cropHeight <= 0 || left > width || top > height ||
+                cropWidth > width - left || cropHeight > height - top) {
                 std::printf("[ui-test] FAIL capture rectangle is outside the framebuffer\n");
                 return false;
             }
         }
 
-        std::ofstream out {name + ".ppm", std::ios::binary};
-        out << "P6\n" << cropWidth << " " << cropHeight << "\n255\n";
-        for (int y {top}; y < top + cropHeight; ++y)
-            for (int x {left}; x < left + cropWidth; ++x)
-                out.write(reinterpret_cast<const char*>(pixels.data() +
-                                                        ((height - 1 - y) * width + x) * 4),
-                          3);
-        out.close();
-        if (!out)
-            std::printf("[ui-test] FAIL could not write frame capture\n");
-        return static_cast<bool>(out);
+        std::string error;
+        if (!UiTestCapture::writePpm(name + ".ppm", pixels.data(), width, height, left, top,
+                                     cropWidth, cropHeight, error)) {
+            std::printf("[ui-test] FAIL could not write frame capture: %s\n", error.c_str());
+            return false;
+        }
+        return true;
     }
-}
+} // namespace UiTest

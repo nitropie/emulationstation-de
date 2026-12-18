@@ -12,7 +12,7 @@ key return up
 wait-frames 5
 key return down
 key return up
-wait-text "launch-presets screen=presets" 300
+wait-text "launch-presets screen=presets" 3000
 key return down
 key return up
 wait-text "PRESET ACTIONS: fceumm" 300
@@ -21,7 +21,7 @@ key down up
 wait-frames 5
 key return down
 key return up
-wait-text "LAUNCH OPTIONS" 300
+wait-text "LAUNCH OPTIONS" 3000
 wait-text "Lock-on Game Genie" 300
 assert-text "UNAVAILABLE"
 assert-text "gamegenie.nes not installed"

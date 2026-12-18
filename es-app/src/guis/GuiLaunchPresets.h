@@ -15,7 +15,7 @@
 #include "GuiComponent.h"
 #include "components/MenuComponent.h"
 #include "guis/LaunchMenuLayout.h"
-#include "profiles/ConfiguratorClient.h"
+#include "profiles/ConfiguratorRunner.h"
 #include "profiles/DevicePresets.h"
 #include "profiles/LaunchPresetPicker.h"
 
@@ -53,7 +53,14 @@ private:
 
     bool loadStructure();
     bool reloadModel();
-    void finishLoading();
+    void startLoad(bool loadDevicePresets);
+    void beginLoadRequest();
+    void handlePresetsResult(const Configurator::CallResult& result);
+    void afterDevicePresets();
+    void startValidation();
+    void finishValidation();
+    void failLoad(const std::string& title, const std::string& detail);
+    void cancelPending();
     void rebuildRows(const std::string& focusKey = "");
     void addTextRow(const std::string& label,
                     bool enabled,
@@ -80,8 +87,10 @@ private:
     MenuComponent mMenu;
     LaunchMenuLayout::RowCursor mRows;
     FileData* mGame;
+    Configurator::Runner* mRunner {nullptr};
+    Configurator::Runner::Consumer mConsumer {0};
+    Configurator::Runner::Ticket mTicket;
     LaunchPresets::DevicePresets mDevices;
-    Configurator::Client mClient;
     ProfilePresets::Store* mStore {nullptr};
     LaunchPresets::Picker mPicker;
     std::vector<LaunchCommand> mCommands;
@@ -91,7 +100,11 @@ private:
     std::string mSelectedUuid;
     bool mLaunchOnly {false};
     bool mLoading {false};
+    bool mLoadStarted {false};
+    bool mLoadDevicePresets {false};
     int mLoadDelayFrames {0};
+    int mPendingValidations {0};
+    LaunchPresets::ValidationOutcomes mOutcomes;
     std::string mModelError;
     std::shared_ptr<bool> mAlive;
     bool mActionQueued {false};

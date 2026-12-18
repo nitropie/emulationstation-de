@@ -11,19 +11,13 @@
 #include "profiles/ProfilePresetStore.h"
 
 #include <map>
+#include <set>
 #include <utility>
 #include <vector>
 
 namespace
 {
-    struct Candidate {
-        LaunchPresets::PresetSource source {LaunchPresets::PresetSource::DeviceSystemDefault};
-        bool isAdHoc {false};
-        std::string uuid;
-        std::string name;
-        std::string launcherLabel;
-        std::string optionSetJson;
-    };
+    using Candidate = LaunchPresets::ResolutionCandidate;
 
     struct PresetLookup {
         bool found {false};
@@ -213,6 +207,36 @@ namespace LaunchPresets
         return "unknown";
     }
 
+    ValidationOutcome interpretValidationResult(const Configurator::ValidationResult* validation,
+                                                const Configurator::Error& error)
+    {
+        ValidationOutcome outcome;
+        if (validation == nullptr) {
+            if (error.kind == Configurator::ErrorKind::ConfigError) {
+                outcome.ok = true;
+                outcome.classification = Configurator::Classification::Incompatible;
+                outcome.reason = error.message.empty() ? error.describe() : error.message;
+                return outcome;
+            }
+            outcome.ok = false;
+            outcome.error = "configurator validate failed: " + error.describe();
+            return outcome;
+        }
+        outcome.ok = true;
+        outcome.classification = validation->status;
+        if (outcome.classification == Configurator::Classification::Incompatible) {
+            for (const Configurator::Problem& problem : validation->problems) {
+                if (problem.rule.has_value() && !problem.rule->empty()) {
+                    outcome.reason = *problem.rule;
+                    break;
+                }
+                if (outcome.reason.empty())
+                    outcome.reason = Configurator::problemKindName(problem.kind);
+            }
+        }
+        return outcome;
+    }
+
     Resolver::Resolver(const Configurator::Client& client,
                        const DevicePresets& devices,
                        const ProfilePresets::Store* userStore)
@@ -231,18 +255,106 @@ namespace LaunchPresets
         error.clear();
         Configurator::ValidationResult validation;
         Configurator::Error clientError;
-        if (!mClient.validate(launcherPrefix, system, optionSetJson, validation, clientError)) {
-            if (clientError.kind == Configurator::ErrorKind::ConfigError) {
-                classification = Configurator::Classification::Incompatible;
-                error.clear();
-                return true;
-            }
-            error = "configurator validate failed: " + clientError.describe();
+        const bool validated {
+            mClient.validate(launcherPrefix, system, optionSetJson, validation, clientError)};
+        const ValidationOutcome outcome {
+            interpretValidationResult(validated ? &validation : nullptr, clientError)};
+        if (!outcome.ok) {
+            error = outcome.error;
             return false;
         }
-        classification = validation.status;
-        error.clear();
+        classification = outcome.classification;
         return true;
+    }
+
+    bool Resolver::collectCandidates(const std::string& system,
+                                     const std::string& gameKey,
+                                     std::vector<ResolutionCandidate>& candidates,
+                                     std::string& error) const
+    {
+        candidates.clear();
+        if (system.empty() || gameKey.empty()) {
+            error = "resolve needs a system and a game key";
+            return false;
+        }
+        if (!appendUserGameDefaultCandidates(mUserStore, mDevices, system, gameKey, candidates,
+                                             error))
+            return false;
+        appendDeviceGameDefaultCandidate(mDevices, system, gameKey, candidates);
+        if (!appendUserSystemDefaultCandidate(mUserStore, mDevices, system, candidates, error))
+            return false;
+        appendDeviceSystemCandidates(mDevices, system, candidates);
+        return true;
+    }
+
+    bool Resolver::validationKeys(const std::string& launcherPrefix,
+                                  const std::string& system,
+                                  const std::string& gameKey,
+                                  const std::vector<LaunchCommand>* commands,
+                                  std::vector<ValidationKey>& keys,
+                                  std::string& error) const
+    {
+        error.clear();
+        keys.clear();
+        std::vector<ResolutionCandidate> candidates;
+        if (!collectCandidates(system, gameKey, candidates, error))
+            return false;
+        std::set<ValidationKey> seen;
+        for (const ResolutionCandidate& candidate : candidates) {
+            ValidationKey key {launcherPrefix, candidate.optionSetJson};
+            if (!candidate.launcherLabel.empty() && commands != nullptr && !commands->empty()) {
+                if (const LaunchCommand* command {SystemCommands::findIntegratedCommand(
+                        *commands, system, candidate.launcherLabel)})
+                    key.first = command->command;
+            }
+            if (seen.insert(key).second)
+                keys.push_back(std::move(key));
+        }
+        return true;
+    }
+
+    bool Resolver::resolveWithOutcomes(const std::string& launcherPrefix,
+                                       const std::string& system,
+                                       const std::string& gameKey,
+                                       const ValidationOutcomes& outcomes,
+                                       ResolvedPreset& resolved,
+                                       std::string& error,
+                                       const std::vector<LaunchCommand>* commands) const
+    {
+        error.clear();
+        std::vector<ResolutionCandidate> candidates;
+        if (!collectCandidates(system, gameKey, candidates, error))
+            return false;
+        for (const ResolutionCandidate& candidate : candidates) {
+            std::string prefix {launcherPrefix};
+            if (!candidate.launcherLabel.empty() && commands != nullptr && !commands->empty()) {
+                if (const LaunchCommand* command {SystemCommands::findIntegratedCommand(
+                        *commands, system, candidate.launcherLabel)})
+                    prefix = command->command;
+            }
+            const ValidationKey key {prefix, candidate.optionSetJson};
+            const auto found {outcomes.find(key)};
+            if (found == outcomes.end()) {
+                error = "configurator validate failed: missing validation result";
+                return false;
+            }
+            if (!found->second.ok) {
+                error = found->second.error;
+                return false;
+            }
+            if (found->second.classification == Configurator::Classification::Incompatible)
+                continue;
+            resolved.source = candidate.source;
+            resolved.isAdHoc = candidate.isAdHoc;
+            resolved.presetUuid = candidate.uuid;
+            resolved.name = candidate.name;
+            resolved.launcherLabel = candidate.launcherLabel;
+            resolved.optionSetJson = candidate.optionSetJson;
+            resolved.classification = found->second.classification;
+            return true;
+        }
+        error = "no compatible preset exists for system \"" + system + "\"";
+        return false;
     }
 
     bool Resolver::resolve(const std::string& launcherPrefix,

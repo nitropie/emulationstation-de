@@ -79,6 +79,12 @@ namespace LaunchPresets
     // Kid and kiosk sessions (and Guest) may only launch existing compatible presets.
     bool pickerLaunchOnly(bool kidMode, const ProfileRbac::State& state);
 
+    struct PickerValidationRequest {
+        std::string launcherPrefix;
+        std::string system;
+        std::string presetJson;
+    };
+
     class Picker
     {
     public:
@@ -103,6 +109,19 @@ namespace LaunchPresets
                   const ProfilePresets::Store* store,
                   const Configurator::Client& client,
                   std::string& error);
+
+        // Async seam: after loadStructure(), lists the unique validate calls needed to classify
+        // every preset and resolve the effective default, then applies their outcomes.
+        bool validationRequests(const std::vector<LaunchCommand>& commands,
+                                const DevicePresets& devices,
+                                const ProfilePresets::Store* store,
+                                std::vector<PickerValidationRequest>& requests,
+                                std::string& error) const;
+        bool applyValidationResults(const std::vector<LaunchCommand>& commands,
+                                    const DevicePresets& devices,
+                                    const ProfilePresets::Store* store,
+                                    const ValidationOutcomes& outcomes,
+                                    std::string& error);
 
         const std::string& system() const { return mSystem; }
         const std::string& gameKey() const { return mGameKey; }

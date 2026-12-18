@@ -10,7 +10,7 @@ key return up
 wait-frames 5
 key return down
 key return up
-wait-text "launch-presets screen=presets" 300
+wait-text "launch-presets screen=presets" 3000
 assert-text "launch-presets screen=presets system=nes launchOnly=1"
 
 key return down
@@ -31,7 +31,7 @@ capture picker-kid-actions
 
 key backspace down
 key backspace up
-wait-text "launch-presets screen=presets" 300
+wait-text "launch-presets screen=presets" 3000
 key down down
 key down up
 key down down

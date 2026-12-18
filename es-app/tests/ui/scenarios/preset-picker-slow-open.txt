@@ -20,7 +20,7 @@ key return down
 key return up
 key return down
 key return up
-wait-text "launch-presets screen=presets" 600
+wait-text "launch-presets screen=presets" 12000
 assert-text "launch-presets screen=presets system=nes launchOnly=0"
 assert-absent "OPENING LAUNCH PRESETS"
 assert-absent "PRESET ACTIONS"

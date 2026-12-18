@@ -19,7 +19,7 @@ key return up
 wait-frames 5
 key return down
 key return up
-wait-text "launch-presets screen=presets" 300
+wait-text "launch-presets screen=presets" 3000
 key down down
 key down up
 key down down
@@ -39,7 +39,7 @@ key down up
 wait-frames 5
 key return down
 key return up
-wait-text "LAUNCH OPTIONS" 300
+wait-text "LAUNCH OPTIONS" 3000
 key down down
 key down up
 wait-frames 3
@@ -67,7 +67,7 @@ key return up
 wait-frames 5
 key return down
 key return up
-wait-text "launch-presets screen=presets" 300
+wait-text "launch-presets screen=presets" 3000
 assert-text "Upgradable Choice [USER] [EFFECTIVE: USER GAME] [AD-HOC]"
 
 # Upgradable Choice is row 6 (index 5).
@@ -94,7 +94,7 @@ key down up
 wait-frames 5
 key return down
 key return up
-wait-text "action[name=set-game-default,enabled=1,reason=]" 300
+wait-text "action[name=set-game-default,enabled=1,reason=]" 3000
 
 # Row 3 is now SET AS GAME DEFAULT: replace the ad-hoc default with the normal user preset.
 key down down
@@ -104,10 +104,10 @@ key down up
 wait-frames 5
 key return down
 key return up
-wait-text "action[name=unset-game-default,enabled=1,reason=]" 300
+wait-text "action[name=unset-game-default,enabled=1,reason=]" 3000
 key backspace down
 key backspace up
-wait-text "launch-presets screen=presets" 300
+wait-text "launch-presets screen=presets" 3000
 key backspace down
 key backspace up
 wait-frames 30

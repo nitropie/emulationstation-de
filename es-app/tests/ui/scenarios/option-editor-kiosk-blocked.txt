@@ -23,7 +23,7 @@ key return up
 wait-frames 5
 key return down
 key return up
-wait-text "launch-presets screen=presets" 300
+wait-text "launch-presets screen=presets" 3000
 assert-text "launch-presets screen=presets system=nes launchOnly=1"
 key return down
 key return up
@@ -33,7 +33,7 @@ assert-absent "action[name=configure"
 assert-absent "CONFIGURE"
 key backspace down
 key backspace up
-wait-text "launch-presets screen=presets" 300
+wait-text "launch-presets screen=presets" 3000
 assert-absent "LAUNCH OPTIONS"
 assert-absent "fceumm.game_genie["
 wait-frames 10

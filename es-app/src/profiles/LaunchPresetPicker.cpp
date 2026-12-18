@@ -32,27 +32,16 @@ namespace
         error.clear();
         Configurator::ValidationResult validation;
         Configurator::Error clientError;
-        if (!client.validate(launcherPrefix, system, optionSetJson, validation, clientError)) {
-            if (clientError.kind == Configurator::ErrorKind::ConfigError) {
-                classification = Configurator::Classification::Incompatible;
-                reason = clientError.message.empty() ? clientError.describe() : clientError.message;
-                return true;
-            }
-            error = "configurator validate failed: " + clientError.describe();
+        const bool validated {
+            client.validate(launcherPrefix, system, optionSetJson, validation, clientError)};
+        const LaunchPresets::ValidationOutcome outcome {LaunchPresets::interpretValidationResult(
+            validated ? &validation : nullptr, clientError)};
+        if (!outcome.ok) {
+            error = outcome.error;
             return false;
         }
-        classification = validation.status;
-        reason.clear();
-        if (classification == Configurator::Classification::Incompatible) {
-            for (const Configurator::Problem& problem : validation.problems) {
-                if (problem.rule.has_value() && !problem.rule->empty()) {
-                    reason = *problem.rule;
-                    break;
-                }
-                if (reason.empty())
-                    reason = Configurator::problemKindName(problem.kind);
-            }
-        }
+        classification = outcome.classification;
+        reason = outcome.reason;
         return true;
     }
 
@@ -380,6 +369,116 @@ namespace LaunchPresets
                     classifications.emplace(
                         key, std::make_pair(entry.classification, entry.classificationReason));
                 }
+            }
+            if (effectiveFound && resolved.presetUuid == entry.uuid) {
+                entry.effective = true;
+                entry.effectiveSourceSet = true;
+                entry.effectiveSource = resolved.source;
+                entry.adHocEffective = resolved.isAdHoc;
+            }
+        }
+        return true;
+    }
+
+    bool Picker::validationRequests(const std::vector<LaunchCommand>& commands,
+                                    const DevicePresets& devices,
+                                    const ProfilePresets::Store* store,
+                                    std::vector<PickerValidationRequest>& requests,
+                                    std::string& error) const
+    {
+        error.clear();
+        requests.clear();
+        if (mSystem.empty() || mGameKey.empty()) {
+            error = "the picker needs a system and a game key";
+            return false;
+        }
+        std::set<ValidationKey> seen;
+        const auto add = [&](const std::string& prefix, const std::string& presetJson) {
+            if (seen.insert({prefix, presetJson}).second)
+                requests.push_back(PickerValidationRequest {prefix, mSystem, presetJson});
+        };
+        const LaunchCommand* defaultIntegrated {
+            SystemCommands::findIntegratedCommand(commands, mSystem, "")};
+        if (defaultIntegrated != nullptr) {
+            Configurator::Client unusedClient;
+            Resolver resolver {unusedClient, devices, store};
+            std::vector<ValidationKey> keys;
+            if (!resolver.validationKeys(defaultIntegrated->command, mSystem, mGameKey, &commands,
+                                         keys, error))
+                return false;
+            for (const ValidationKey& key : keys)
+                add(key.first, key.second);
+        }
+        for (const PickerPreset& entry : mPresets) {
+            if (entry.kind == PickerPresetKind::Naked)
+                continue;
+            const LaunchCommand* integrated {
+                SystemCommands::findIntegratedCommand(commands, mSystem, entry.launcherLabel)};
+            if (integrated != nullptr)
+                add(integrated->command, entry.optionSetJson);
+        }
+        return true;
+    }
+
+    bool Picker::applyValidationResults(const std::vector<LaunchCommand>& commands,
+                                        const DevicePresets& devices,
+                                        const ProfilePresets::Store* store,
+                                        const ValidationOutcomes& outcomes,
+                                        std::string& error)
+    {
+        error.clear();
+        if (mSystem.empty() || mGameKey.empty()) {
+            error = "the picker needs a system and a game key";
+            return false;
+        }
+        const LaunchCommand* defaultIntegrated {
+            SystemCommands::findIntegratedCommand(commands, mSystem, "")};
+        mHasIntegratedLauncher = defaultIntegrated != nullptr;
+
+        ResolvedPreset resolved;
+        bool effectiveFound {false};
+        if (mHasIntegratedLauncher) {
+            Configurator::Client unusedClient;
+            Resolver resolver {unusedClient, devices, store};
+            std::string resolveError;
+            if (resolver.resolveWithOutcomes(defaultIntegrated->command, mSystem, mGameKey,
+                                             outcomes, resolved, resolveError, &commands)) {
+                effectiveFound = true;
+            }
+            else {
+                const std::string noCompatible {"no compatible preset exists for system \"" +
+                                                mSystem + "\""};
+                if (resolveError != noCompatible) {
+                    error = resolveError;
+                    return false;
+                }
+            }
+        }
+
+        for (PickerPreset& entry : mPresets) {
+            if (entry.kind == PickerPresetKind::Naked)
+                continue;
+            entry.classification = Configurator::Classification::Compatible;
+            entry.classificationReason.clear();
+            entry.effective = false;
+            entry.effectiveSourceSet = false;
+            entry.adHocEffective = false;
+            const LaunchCommand* integrated {
+                SystemCommands::findIntegratedCommand(commands, mSystem, entry.launcherLabel)};
+            entry.integrated = integrated != nullptr;
+            if (integrated != nullptr) {
+                const auto found {
+                    outcomes.find(ValidationKey {integrated->command, entry.optionSetJson})};
+                if (found == outcomes.end()) {
+                    error = "configurator validate failed: missing validation result";
+                    return false;
+                }
+                if (!found->second.ok) {
+                    error = found->second.error;
+                    return false;
+                }
+                entry.classification = found->second.classification;
+                entry.classificationReason = found->second.reason;
             }
             if (effectiveFound && resolved.presetUuid == entry.uuid) {
                 entry.effective = true;

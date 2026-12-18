@@ -11,7 +11,7 @@ key return up
 wait-frames 5
 key return down
 key return up
-wait-text "launch-presets screen=presets" 300
+wait-text "launch-presets screen=presets" 3000
 
 key return down
 key return up
@@ -21,7 +21,7 @@ key down up
 wait-frames 5
 key return down
 key return up
-wait-text "LAUNCH OPTIONS" 300
+wait-text "LAUNCH OPTIONS" 3000
 assert-text "option-editor system=nes source=aaaaaaaa-1111-4111-8111-111111111111"
 
 # Cursor starts on Core: three rows down reaches LAUNCH.

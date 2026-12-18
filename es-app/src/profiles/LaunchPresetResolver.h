@@ -17,7 +17,9 @@
 #include "profiles/ConfiguratorClient.h"
 #include "profiles/DevicePresets.h"
 
+#include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ProfilePresets
@@ -35,6 +37,31 @@ namespace LaunchPresets
     };
 
     const char* presetSourceName(PresetSource source);
+
+    struct ValidationOutcome {
+        bool ok {true};
+        Configurator::Classification classification {Configurator::Classification::Compatible};
+        std::string reason;
+        std::string error;
+    };
+
+    // Keyed by (launcher prefix, preset JSON), matching one validate invocation.
+    using ValidationKey = std::pair<std::string, std::string>;
+    using ValidationOutcomes = std::map<ValidationKey, ValidationOutcome>;
+
+    // Interprets one validate result with the protocol error rules: exit-78 ConfigError is an
+    // incompatible preset with its message as the reason; any other failure is fatal.
+    ValidationOutcome interpretValidationResult(const Configurator::ValidationResult* validation,
+                                                const Configurator::Error& error);
+
+    struct ResolutionCandidate {
+        PresetSource source {PresetSource::DeviceSystemDefault};
+        bool isAdHoc {false};
+        std::string uuid;
+        std::string name;
+        std::string launcherLabel;
+        std::string optionSetJson;
+    };
 
     struct ResolvedPreset {
         PresetSource source {PresetSource::DeviceSystemDefault};
@@ -71,7 +98,28 @@ namespace LaunchPresets
                      std::string& error,
                      const std::vector<LaunchCommand>* commands = nullptr) const;
 
+        // Async-planning seam: collects the unique validate keys needed to resolve the game,
+        // and resolves from results delivered by the runner without calling the client.
+        bool validationKeys(const std::string& launcherPrefix,
+                            const std::string& system,
+                            const std::string& gameKey,
+                            const std::vector<LaunchCommand>* commands,
+                            std::vector<ValidationKey>& keys,
+                            std::string& error) const;
+        bool resolveWithOutcomes(const std::string& launcherPrefix,
+                                 const std::string& system,
+                                 const std::string& gameKey,
+                                 const ValidationOutcomes& outcomes,
+                                 ResolvedPreset& resolved,
+                                 std::string& error,
+                                 const std::vector<LaunchCommand>* commands = nullptr) const;
+
     private:
+        bool collectCandidates(const std::string& system,
+                               const std::string& gameKey,
+                               std::vector<ResolutionCandidate>& candidates,
+                               std::string& error) const;
+
         const Configurator::Client& mClient;
         const DevicePresets& mDevices;
         const ProfilePresets::Store* mUserStore;

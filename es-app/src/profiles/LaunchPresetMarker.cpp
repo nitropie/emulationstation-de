@@ -106,20 +106,31 @@ namespace LaunchPresets
     void refreshAdHocMarkers(const ProfilePresets::Store* store,
                              const std::vector<IntegratedSystemCommands>& systems)
     {
-        for (auto it = markerCache().begin(); it != markerCache().end();) {
-            if (std::get<0>(it->first) == store)
-                it = markerCache().erase(it);
-            else
-                ++it;
-        }
-        if (store == nullptr)
+        if (store == nullptr) {
+            for (auto it = markerCache().begin(); it != markerCache().end();) {
+                if (std::get<0>(it->first) == store)
+                    it = markerCache().erase(it);
+                else
+                    ++it;
+            }
             return;
+        }
 
         std::vector<ProfilePresets::AdHocGameDefault> defaults;
         std::string error;
         if (!store->listAdHocGameDefaults(defaults, error)) {
             LOG(LogWarning) << "Cannot list the ad-hoc game defaults: " << error;
             return;
+        }
+        std::set<std::pair<std::string, std::string>> active;
+        for (const ProfilePresets::AdHocGameDefault& entry : defaults)
+            active.emplace(entry.system, entry.gameKey);
+        for (auto it = markerCache().begin(); it != markerCache().end();) {
+            if (std::get<0>(it->first) == store &&
+                active.find({std::get<1>(it->first), std::get<2>(it->first)}) == active.end())
+                it = markerCache().erase(it);
+            else
+                ++it;
         }
         if (defaults.empty())
             return;
@@ -130,6 +141,12 @@ namespace LaunchPresets
 
         Configurator::Client client;
         for (const ProfilePresets::AdHocGameDefault& entry : defaults) {
+            const MarkerKey key {store, entry.system, entry.gameKey};
+            // Store mutations update or clear the cached marker synchronously; a cached entry
+            // already reflects the current stored state, so refreshes from rendering/UI paths do
+            // not need to spawn the configurator again.
+            if (markerCache().find(key) != markerCache().end())
+                continue;
             const auto systemFound {systemsByName.find(entry.system)};
             if (systemFound == systemsByName.end())
                 continue;
@@ -143,11 +160,11 @@ namespace LaunchPresets
             Resolver resolver {client, devices, store};
             ResolvedPreset resolved;
             std::string resolveError;
-            if (resolver.resolve(integrated->command, entry.system, entry.gameKey, resolved,
-                                 resolveError, &systemFound->second->commands) &&
-                resolved.isAdHoc) {
-                markerCache()[{store, entry.system, entry.gameKey}] = true;
-            }
+            const bool resolvedAdHoc {resolver.resolve(integrated->command, entry.system,
+                                                       entry.gameKey, resolved, resolveError,
+                                                       &systemFound->second->commands) &&
+                                      resolved.isAdHoc};
+            markerCache()[key] = resolvedAdHoc;
         }
     }
 } // namespace LaunchPresets

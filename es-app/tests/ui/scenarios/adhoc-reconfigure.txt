@@ -11,7 +11,7 @@ key return up
 wait-frames 5
 key return down
 key return up
-wait-text "launch-presets screen=presets" 300
+wait-text "launch-presets screen=presets" 3000
 key down down
 key down up
 key down down
@@ -31,7 +31,7 @@ key down up
 wait-frames 5
 key return down
 key return up
-wait-text "LAUNCH OPTIONS" 300
+wait-text "LAUNCH OPTIONS" 3000
 key down down
 key down up
 wait-frames 3
@@ -53,7 +53,7 @@ key right down
 key right up
 key return down
 key return up
-wait-text "LAUNCH OPTIONS" 300
+wait-text "LAUNCH OPTIONS" 3000
 assert-text "option-editor system=nes source=22222222-2222-4222-8222-222222222222"
 assert-text "retroarch.video_threaded[visible=1,available=1,value=false]"
 assert-absent "AD-HOC LAUNCH FAILED"

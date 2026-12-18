@@ -84,15 +84,24 @@ namespace
         return false;
     }
 
-    bool createAndPushEditor(FileData* game,
-                             const std::string& sourceUuid,
-                             const std::string& sourceName,
+    struct EditorTarget {
+        SystemData* gameSystem {nullptr};
+        SystemEnvironmentData* envData {nullptr};
+        std::string system;
+        std::string launcherPrefix;
+        std::string resolvedLauncherLabel;
+    };
+
+    bool resolveEditorTarget(FileData* game,
                              const std::string& launcherLabel,
-                             const std::string& optionSetJson,
-                             std::string& error,
-                             std::function<void(const std::string&)> onLaunch,
-                             std::function<void()> onPresetSaved)
+                             EditorTarget& target,
+                             std::string& error)
     {
+        if (game == nullptr || game->getType() != GAME) {
+            error = "no game is selected for the option editor";
+            showMessage(_("OPTION EDITOR"), _("NO GAME IS SELECTED"));
+            return false;
+        }
         SystemData* gameSystem {game->getSourceFileData()->getSystem()};
         if (gameSystem == nullptr || gameSystem->getSystemEnvData() == nullptr) {
             error = "the game system is not available for the option editor";
@@ -109,77 +118,51 @@ namespace
                         _("NO INTEGRATED LAUNCHER IS CONFIGURED FOR THIS SYSTEM"));
             return false;
         }
-
-        Configurator::Client client;
-        Configurator::OptionsDocument options;
-        Configurator::Error clientError;
-        if (!client.optionsWithConfig(integrated->command, system, optionSetJson, options,
-                                      clientError)) {
-            error = "cannot load the option descriptor: " + clientError.describe();
-            showMessage(
-                _("OPTION EDITOR"),
-                withDetail(_("THE OPTION DESCRIPTOR COULD NOT BE LOADED"), clientError.describe()));
-            return false;
-        }
-
-        // The picker keeps an empty label for the default integrated launcher; resolve it here so
-        // the edited ad-hoc copy always carries a concrete launcher label for Save as preset.
-        const std::string resolvedLauncherLabel {launcherLabel.empty() ? integrated->label :
-                                                                         launcherLabel};
-        LaunchPresets::PresetEditor editor;
-        std::string loadError;
-        if (!editor.load(options, system, sourceUuid, sourceName, resolvedLauncherLabel,
-                         optionSetJson, loadError)) {
-            error = "cannot open the option set: " + loadError;
-            showMessage(_("OPTION EDITOR"),
-                        withDetail(_("THE OPTION SET COULD NOT BE OPENED"), loadError));
-            return false;
-        }
-
-        ProfilePresets::Store* store {ProfileMode::presetStore()};
-        const std::string sourceUuidCopy {editor.sourcePresetUuid()};
-        const std::string launcherLabelCopy {editor.launcherLabel()};
-        if (!onLaunch) {
-            onLaunch = [game, sourceUuidCopy,
-                        launcherLabelCopy](const std::string& editedOptionSetJson) {
-                FileData::LaunchSelection selection;
-                selection.adHoc = true;
-                selection.editedAdHoc = true;
-                selection.launcherLabel = launcherLabelCopy;
-                selection.presetUuid = sourceUuidCopy;
-                selection.optionSetJson = editedOptionSetJson;
-                ViewController::getInstance()->launchGameWithSelection(game, selection);
-            };
-        }
-        Window::getInstance()->pushGui(new GuiOptionEditor(
-            std::move(editor), store, std::move(onLaunch), std::move(onPresetSaved)));
+        target.gameSystem = gameSystem;
+        target.envData = envData;
+        target.system = system;
+        target.launcherPrefix = integrated->command;
+        target.resolvedLauncherLabel = launcherLabel.empty() ? integrated->label : launcherLabel;
         return true;
     }
 } // namespace
 
-GuiOptionEditor::GuiOptionEditor(LaunchPresets::PresetEditor editor,
+GuiOptionEditor::GuiOptionEditor(LoadRequest request,
                                  ProfilePresets::Store* store,
                                  std::function<void(const std::string&)> onLaunch,
                                  std::function<void()> onPresetSaved)
-    : mMenu {_("LAUNCH OPTIONS")}
+    : mMenu {_("OPENING OPTION EDITOR")}
     , mRows {mMenu}
-    , mEditor {std::move(editor)}
     , mStore {store}
     , mOnLaunch {std::move(onLaunch)}
     , mOnPresetSaved {std::move(onPresetSaved)}
     , mAlive {std::make_shared<bool>(true)}
+    , mLoading {true}
+    , mGame {request.game}
+    , mSystem {std::move(request.system)}
+    , mLauncherPrefix {std::move(request.launcherPrefix)}
+    , mResolvedLauncherLabel {std::move(request.resolvedLauncherLabel)}
+    , mSourceUuid {std::move(request.sourceUuid)}
+    , mSourceName {std::move(request.sourceName)}
+    , mLauncherLabel {std::move(request.launcherLabel)}
+    , mOptionSetJson {std::move(request.optionSetJson)}
+    , mPresetIdentifier {std::move(request.presetIdentifier)}
+    , mLookupDevicePreset {request.lookupDevicePreset}
+    , mLookupSourceName {request.lookupSourceName}
+    , mRunner {&Configurator::Runner::shared()}
+    , mConsumer {mRunner->createConsumer()}
 {
     addChild(&mMenu);
     mMenu.addButton(_("LAUNCH"), _("launch"), [this, alive = mAlive] {
-        if (alive == nullptr || !*alive)
+        if (alive == nullptr || !*alive || mLoading)
             return;
         launch();
     });
     mMenu.addButton(_("SAVE AS PRESET"), _("save preset"), [this, alive = mAlive] {
-        if (alive == nullptr || !*alive)
+        if (alive == nullptr || !*alive || mLoading)
             return;
         queueAction([this, alive] {
-            if (alive != nullptr && *alive)
+            if (alive != nullptr && *alive && !mLoading)
                 saveAsPreset();
         });
     });
@@ -188,6 +171,12 @@ GuiOptionEditor::GuiOptionEditor(LaunchPresets::PresetEditor editor,
             return;
         close();
     });
+    mTicket = mRunner->begin(mConsumer);
+    if (!mTicket) {
+        finishLoadError(_("OPTION EDITOR"), "the configurator runner is not available");
+        return;
+    }
+    startLoad();
     rebuildRows("");
 }
 
@@ -195,6 +184,170 @@ GuiOptionEditor::~GuiOptionEditor()
 {
     if (mAlive != nullptr)
         *mAlive = false;
+    cancelPending();
+    if (mRunner != nullptr && mConsumer != 0) {
+        mRunner->releaseConsumer(mConsumer);
+        mConsumer = 0;
+    }
+}
+
+void GuiOptionEditor::cancelPending()
+{
+    if (mRunner != nullptr && mConsumer != 0)
+        mRunner->cancel(mConsumer);
+    mTicket = Configurator::Runner::Ticket {};
+}
+
+void GuiOptionEditor::startLoad()
+{
+    if (mLookupDevicePreset || mLookupSourceName) {
+        Configurator::CallRequest request;
+        request.kind = Configurator::CallKind::Presets;
+        request.launcherPrefix = mLauncherPrefix;
+        request.system = mSystem;
+        const auto alive {mAlive};
+        const Configurator::Runner::Ticket ticket {mTicket};
+        const bool submitted {
+            mRunner->submit(ticket, std::move(request),
+                            [this, alive, ticket](const Configurator::CallResult& result) {
+                                if (alive == nullptr || !*alive || mTicket.epoch != ticket.epoch)
+                                    return;
+                                handlePresetsResult(result);
+                            })};
+        if (!submitted)
+            finishLoadError(_("OPTION EDITOR"),
+                            "the configurator runner could not start the presets call");
+        return;
+    }
+    startOptionsRequest();
+}
+
+void GuiOptionEditor::handlePresetsResult(const Configurator::CallResult& result)
+{
+    if (mLookupSourceName) {
+        if (result.kind == Configurator::CallKind::Presets && result.ok &&
+            result.presets.has_value()) {
+            LaunchPresets::DevicePresets devices;
+            std::string deviceError;
+            if (devices.setDocument(*result.presets, deviceError)) {
+                if (const Configurator::Preset* source {
+                        devices.findPreset(mSystem, mPresetIdentifier)}) {
+                    mSourceName = source->name;
+                }
+            }
+            else {
+                LOG(LogWarning) << "Cannot load device presets: " << deviceError;
+            }
+        }
+        else {
+            LOG(LogWarning) << "Cannot load device presets: " << result.error.describe();
+        }
+        startOptionsRequest();
+        return;
+    }
+    if (result.kind != Configurator::CallKind::Presets || !result.ok ||
+        !result.presets.has_value()) {
+        finishLoadError(_("OPTION EDITOR"), withDetail(_("THE LAUNCH PRESETS COULD NOT BE LOADED"),
+                                                       result.error.describe()));
+        return;
+    }
+    LaunchPresets::DevicePresets devices;
+    std::string deviceError;
+    if (!devices.setDocument(*result.presets, deviceError)) {
+        finishLoadError(_("OPTION EDITOR"),
+                        withDetail(_("THE LAUNCH PRESETS COULD NOT BE LOADED"), deviceError));
+        return;
+    }
+    const Configurator::Preset* devicePreset {devices.findPreset(mSystem, mPresetIdentifier)};
+    if (devicePreset == nullptr)
+        devicePreset = devices.resolveLaunchDefaultLabel(mSystem, mPresetIdentifier);
+    if (devicePreset == nullptr) {
+        finishLoadError(_("OPTION EDITOR"), _("THE LAUNCH PRESET WAS NOT FOUND"));
+        return;
+    }
+    mSourceUuid = devicePreset->uuid;
+    mSourceName = devicePreset->name;
+    mLauncherLabel.clear();
+    mOptionSetJson = Configurator::serializePreset(*devicePreset);
+    startOptionsRequest();
+}
+
+void GuiOptionEditor::startOptionsRequest()
+{
+    if (mLauncherPrefix.empty() || mSystem.empty()) {
+        finishLoadError(_("OPTION EDITOR"),
+                        "the game system is not available for the option editor");
+        return;
+    }
+    Configurator::CallRequest request;
+    request.kind = Configurator::CallKind::Options;
+    request.launcherPrefix = mLauncherPrefix;
+    request.system = mSystem;
+    request.configJson = mOptionSetJson;
+    const auto alive {mAlive};
+    const Configurator::Runner::Ticket ticket {mTicket};
+    const bool submitted {mRunner->submit(
+        ticket, std::move(request), [this, alive, ticket](const Configurator::CallResult& result) {
+            if (alive == nullptr || !*alive || mTicket.epoch != ticket.epoch)
+                return;
+            handleOptionsResult(result);
+        })};
+    if (!submitted)
+        finishLoadError(_("OPTION EDITOR"),
+                        "the configurator runner could not start the options call");
+}
+
+void GuiOptionEditor::handleOptionsResult(const Configurator::CallResult& result)
+{
+    if (result.kind != Configurator::CallKind::Options || !result.ok ||
+        !result.options.has_value()) {
+        finishLoadError(
+            _("OPTION EDITOR"),
+            withDetail(_("THE OPTION DESCRIPTOR COULD NOT BE LOADED"), result.error.describe()));
+        return;
+    }
+    LaunchPresets::PresetEditor editor;
+    std::string loadError;
+    if (!editor.load(*result.options, mSystem, mSourceUuid, mSourceName, mResolvedLauncherLabel,
+                     mOptionSetJson, loadError)) {
+        finishLoadError(_("OPTION EDITOR"),
+                        withDetail(_("THE OPTION SET COULD NOT BE OPENED"), loadError));
+        return;
+    }
+    mEditor = std::move(editor);
+    if (!mOnLaunch) {
+        FileData* game {mGame};
+        const std::string sourceUuid {mEditor.sourcePresetUuid()};
+        const std::string launcherLabel {mEditor.launcherLabel()};
+        mOnLaunch = [game, sourceUuid, launcherLabel](const std::string& editedJson) {
+            FileData::LaunchSelection selection;
+            selection.adHoc = true;
+            selection.editedAdHoc = true;
+            selection.launcherLabel = launcherLabel;
+            selection.presetUuid = sourceUuid;
+            selection.optionSetJson = editedJson;
+            ViewController::getInstance()->launchGameWithSelection(game, selection);
+        };
+    }
+    mLoading = false;
+    rebuildRows("");
+}
+
+void GuiOptionEditor::finishLoadError(const std::string& title, const std::string& detail)
+{
+    LOG(LogWarning) << "Could not open the option editor: " << detail;
+    mLoading = false;
+    cancelPending();
+    const auto alive {mAlive};
+    mWindow->defer([this, alive, title, detail] {
+        if (alive == nullptr || !*alive)
+            return;
+        Window* window {mWindow};
+        const std::string message {withDetail(title, detail)};
+        if (window->peekGui() == this)
+            delete this;
+        window->pushGui(new GuiMsgBox(message));
+    });
 }
 
 void GuiOptionEditor::queueAction(std::function<void()> action)
@@ -212,6 +365,7 @@ void GuiOptionEditor::queueAction(std::function<void()> action)
 
 void GuiOptionEditor::close()
 {
+    cancelPending();
     queueAction([this] {
         Window* window {mWindow};
         delete this;
@@ -222,7 +376,22 @@ void GuiOptionEditor::close()
 
 void GuiOptionEditor::rebuildRows(const std::string& focusKey)
 {
+    const std::shared_ptr<Font> titleFont {
+        Font::get(FONT_SIZE_LARGE * Utils::Localization::sMenuTitleScaleFactor)};
+    mMenu.setTitle(mLoading ? _("OPENING OPTION EDITOR") : _("LAUNCH OPTIONS"), titleFont);
     mRows.beginRebuild(focusKey);
+
+    if (mLoading) {
+        ComponentListRow row;
+        auto labelText {std::make_shared<TextComponent>(
+            _("LOADING..."), Font::get(FONT_SIZE_MEDIUM), mMenuColorPrimary, ALIGN_LEFT)};
+        labelText->setOpacity(DISABLED_OPACITY);
+        labelText->setEnabled(false);
+        row.addElement(labelText, true);
+        mRows.addRow(row, "loading");
+        mRows.finishRebuild(*this);
+        return;
+    }
 
     for (const LaunchPresets::EditorOption& option : mEditor.options()) {
         if (!option.visible)
@@ -359,6 +528,11 @@ void GuiOptionEditor::launch()
 
 bool GuiOptionEditor::input(InputConfig* config, Input input)
 {
+    if (mLoading) {
+        if (input.value != 0 && config->isMappedTo("b", input))
+            close();
+        return true;
+    }
     if (input.value != 0 && config->isMappedTo("b", input)) {
         close();
         return true;
@@ -375,6 +549,8 @@ std::vector<HelpPrompt> GuiOptionEditor::getHelpPrompts()
 
 std::string GuiOptionEditor::sceneState() const
 {
+    if (mLoading)
+        return "option-editor loading=1 system=" + mSystem + " source=" + mSourceUuid;
     std::string state {"option-editor system=" + mEditor.system() +
                        " source=" + mEditor.sourcePresetUuid()};
     for (const LaunchPresets::EditorOption& option : mEditor.options()) {
@@ -398,6 +574,36 @@ namespace OptionEditor
                               ProfileRbac::current());
     }
 
+    bool openPreset(FileData* game,
+                    const std::string& sourcePresetUuid,
+                    const std::string& sourcePresetName,
+                    const std::string& launcherLabel,
+                    const std::string& optionSetJson,
+                    std::string& error,
+                    std::function<void(const std::string&)> onLaunch,
+                    std::function<void()> onPresetSaved)
+    {
+        error.clear();
+        if (!editingAllowed())
+            return refuseUnavailableEditor(error);
+        EditorTarget target;
+        if (!resolveEditorTarget(game, launcherLabel, target, error))
+            return false;
+        GuiOptionEditor::LoadRequest request;
+        request.game = game;
+        request.system = target.system;
+        request.launcherPrefix = target.launcherPrefix;
+        request.resolvedLauncherLabel = target.resolvedLauncherLabel;
+        request.sourceUuid = sourcePresetUuid;
+        request.sourceName = sourcePresetName;
+        request.launcherLabel = target.resolvedLauncherLabel;
+        request.optionSetJson = optionSetJson;
+        Window::getInstance()->pushGui(
+            new GuiOptionEditor(std::move(request), ProfileMode::presetStore(), std::move(onLaunch),
+                                std::move(onPresetSaved)));
+        return true;
+    }
+
     bool open(FileData* game,
               const std::string& presetIdentifier,
               std::string& error,
@@ -412,44 +618,10 @@ namespace OptionEditor
             showMessage(_("OPTION EDITOR"), _("NO GAME IS SELECTED"));
             return false;
         }
-        SystemData* gameSystem {game->getSourceFileData()->getSystem()};
-        if (gameSystem == nullptr || gameSystem->getSystemEnvData() == nullptr) {
-            error = "the game system is not available for the option editor";
-            showMessage(_("OPTION EDITOR"), _("THE GAME SYSTEM IS NOT AVAILABLE"));
-            return false;
-        }
-        const std::string system {gameSystem->getName()};
-
-        Configurator::Client client;
-        LaunchPresets::DevicePresets devices;
-        std::string deviceError;
-        const LaunchCommand* integrated {SystemCommands::findIntegratedCommand(
-            gameSystem->getSystemEnvData()->mLaunchCommands, system)};
-        bool devicesLoaded {false};
-        if (integrated != nullptr)
-            devicesLoaded = devices.loadSystem(client, integrated->command, system, deviceError);
-        else
-            deviceError = "system \"" + system + "\" has no integrated launcher";
-        std::string sourceUuid;
-        std::string sourceName;
-        std::string launcherLabel;
-        std::string optionSetJson;
-        if (devicesLoaded) {
-            const Configurator::Preset* devicePreset {devices.findPreset(system, presetIdentifier)};
-            if (devicePreset == nullptr)
-                devicePreset = devices.resolveLaunchDefaultLabel(system, presetIdentifier);
-            if (devicePreset != nullptr) {
-                sourceUuid = devicePreset->uuid;
-                sourceName = devicePreset->name;
-                launcherLabel.clear();
-                optionSetJson = Configurator::serializePreset(*devicePreset);
-            }
-        }
-
         ProfilePresets::Store* store {ProfileMode::presetStore()};
-        if (sourceUuid.empty() && store != nullptr) {
-            ProfilePresets::UserPreset userPreset;
-            bool found {false};
+        ProfilePresets::UserPreset userPreset;
+        bool found {false};
+        if (store != nullptr) {
             std::string storeError;
             if (!store->getUserPreset(presetIdentifier, userPreset, found, storeError)) {
                 error = "cannot read the user preset: " + storeError;
@@ -457,26 +629,25 @@ namespace OptionEditor
                 showMessage(_("OPTION EDITOR"), _("THE USER PRESET COULD NOT BE READ"));
                 return false;
             }
-            if (found) {
-                sourceUuid = userPreset.uuid;
-                sourceName = userPreset.name;
-                launcherLabel = userPreset.launcherLabel;
-                optionSetJson = userPreset.optionSetJson;
-            }
         }
-        if (sourceUuid.empty()) {
-            error = devicesLoaded ? "no launch preset \"" + presetIdentifier + "\" for system \"" +
-                                        system + "\"" :
-                                    "cannot load launch presets: " + deviceError;
-            LOG(LogWarning) << "Could not open the launch preset: " << error;
-            showMessage(_("OPTION EDITOR"), devicesLoaded ? _("THE LAUNCH PRESET WAS NOT FOUND") :
-                                                            _("THE LAUNCH PRESETS COULD NOT BE "
-                                                              "LOADED"));
+        if (found) {
+            return openPreset(game, userPreset.uuid, userPreset.name, userPreset.launcherLabel,
+                              userPreset.optionSetJson, error, std::move(onLaunch),
+                              std::move(onPresetSaved));
+        }
+        EditorTarget target;
+        if (!resolveEditorTarget(game, "", target, error))
             return false;
-        }
-
-        return createAndPushEditor(game, sourceUuid, sourceName, launcherLabel, optionSetJson,
-                                   error, std::move(onLaunch), std::move(onPresetSaved));
+        GuiOptionEditor::LoadRequest request;
+        request.game = game;
+        request.system = target.system;
+        request.launcherPrefix = target.launcherPrefix;
+        request.resolvedLauncherLabel = target.resolvedLauncherLabel;
+        request.presetIdentifier = presetIdentifier;
+        request.lookupDevicePreset = true;
+        Window::getInstance()->pushGui(new GuiOptionEditor(
+            std::move(request), store, std::move(onLaunch), std::move(onPresetSaved)));
+        return true;
     }
 
     bool openAdHoc(FileData* game,
@@ -490,45 +661,34 @@ namespace OptionEditor
         error.clear();
         if (!editingAllowed())
             return refuseUnavailableEditor(error);
-        if (game == nullptr || game->getType() != GAME) {
-            error = "no game is selected for the option editor";
-            showMessage(_("OPTION EDITOR"), _("NO GAME IS SELECTED"));
+        EditorTarget target;
+        if (!resolveEditorTarget(game, launcherLabel, target, error))
             return false;
-        }
-        SystemData* gameSystem {game->getSourceFileData()->getSystem()};
-        if (gameSystem == nullptr || gameSystem->getSystemEnvData() == nullptr) {
-            error = "the game system is not available for the option editor";
-            showMessage(_("OPTION EDITOR"), _("THE GAME SYSTEM IS NOT AVAILABLE"));
-            return false;
-        }
-        const std::string system {gameSystem->getName()};
         std::string sourceName;
-        const LaunchCommand* integrated {SystemCommands::findIntegratedCommand(
-            gameSystem->getSystemEnvData()->mLaunchCommands, system)};
-        if (integrated != nullptr) {
-            Configurator::Client client;
-            LaunchPresets::DevicePresets devices;
-            std::string deviceError;
-            if (!devices.loadSystem(client, integrated->command, system, deviceError)) {
-                LOG(LogWarning) << "Cannot load device presets: " << deviceError;
-            }
-            else if (const Configurator::Preset* devicePreset {
-                         devices.findPreset(system, sourcePresetUuid)}) {
-                sourceName = devicePreset->name;
-            }
+        if (ProfilePresets::Store * store {ProfileMode::presetStore()}) {
+            ProfilePresets::UserPreset preset;
+            bool found {false};
+            std::string storeError;
+            if (store->getUserPreset(sourcePresetUuid, preset, found, storeError) && found)
+                sourceName = preset.name;
         }
-        if (sourceName.empty()) {
-            if (ProfilePresets::Store * store {ProfileMode::presetStore()}) {
-                ProfilePresets::UserPreset preset;
-                bool found {false};
-                std::string storeError;
-                if (store->getUserPreset(sourcePresetUuid, preset, found, storeError) && found)
-                    sourceName = preset.name;
-            }
-        }
+        const bool lookupSourceName {sourceName.empty()};
         if (sourceName.empty())
             sourceName = sourcePresetUuid;
-        return createAndPushEditor(game, sourcePresetUuid, sourceName, launcherLabel, optionSetJson,
-                                   error, std::move(onLaunch), std::move(onPresetSaved));
+        GuiOptionEditor::LoadRequest request;
+        request.game = game;
+        request.system = target.system;
+        request.launcherPrefix = target.launcherPrefix;
+        request.resolvedLauncherLabel = target.resolvedLauncherLabel;
+        request.sourceUuid = sourcePresetUuid;
+        request.sourceName = sourceName;
+        request.presetIdentifier = sourcePresetUuid;
+        request.lookupSourceName = lookupSourceName;
+        request.launcherLabel = target.resolvedLauncherLabel;
+        request.optionSetJson = optionSetJson;
+        Window::getInstance()->pushGui(
+            new GuiOptionEditor(std::move(request), ProfileMode::presetStore(), std::move(onLaunch),
+                                std::move(onPresetSaved)));
+        return true;
     }
 } // namespace OptionEditor

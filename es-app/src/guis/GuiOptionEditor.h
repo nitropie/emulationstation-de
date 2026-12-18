@@ -3,9 +3,10 @@
 //  ES-DE Frontend
 //  GuiOptionEditor.h
 //
-//  Option editor rendered from a configurator option descriptor. It edits an ad-hoc copy of a
-//  chosen preset, refreshes visibleWhen rows dynamically, disables unavailable options with their
-//  reason, and offers Launch and Save as preset. Kid, kiosk and Guest sessions cannot open it.
+//  Option editor driven by the protocol v2 options document. It loads the document and its
+//  preset lookup asynchronously through Configurator::Runner, edits an ad-hoc copy of a chosen
+//  preset, disables unavailable options with their reason, and offers Launch and Save as preset.
+//  Kid, kiosk and Guest sessions cannot open it.
 //
 
 #ifndef ES_APP_GUIS_GUI_OPTION_EDITOR_H
@@ -14,6 +15,7 @@
 #include "GuiComponent.h"
 #include "components/MenuComponent.h"
 #include "guis/LaunchMenuLayout.h"
+#include "profiles/ConfiguratorRunner.h"
 #include "profiles/LaunchPresetEditor.h"
 #include "profiles/ProfileRbac.h"
 
@@ -32,7 +34,21 @@ namespace ProfilePresets
 class GuiOptionEditor : public GuiComponent
 {
 public:
-    GuiOptionEditor(LaunchPresets::PresetEditor editor,
+    struct LoadRequest {
+        FileData* game {nullptr};
+        std::string system;
+        std::string launcherPrefix;
+        std::string resolvedLauncherLabel;
+        std::string sourceUuid;
+        std::string sourceName;
+        std::string launcherLabel;
+        std::string optionSetJson;
+        std::string presetIdentifier;
+        bool lookupDevicePreset {false};
+        bool lookupSourceName {false};
+    };
+
+    GuiOptionEditor(LoadRequest request,
                     ProfilePresets::Store* store,
                     std::function<void(const std::string&)> onLaunch = nullptr,
                     std::function<void()> onPresetSaved = nullptr);
@@ -46,6 +62,12 @@ public:
     std::vector<HelpPrompt> getHelpPrompts() override;
 
 private:
+    void startLoad();
+    void startOptionsRequest();
+    void handlePresetsResult(const Configurator::CallResult& result);
+    void handleOptionsResult(const Configurator::CallResult& result);
+    void finishLoadError(const std::string& title, const std::string& detail);
+    void cancelPending();
     void rebuildRows(const std::string& focusKey);
     void queueAction(std::function<void()> action);
     void close();
@@ -60,6 +82,21 @@ private:
     std::function<void()> mOnPresetSaved;
     std::shared_ptr<bool> mAlive;
     bool mActionQueued {false};
+    bool mLoading {true};
+    FileData* mGame {nullptr};
+    std::string mSystem;
+    std::string mLauncherPrefix;
+    std::string mResolvedLauncherLabel;
+    std::string mSourceUuid;
+    std::string mSourceName;
+    std::string mLauncherLabel;
+    std::string mOptionSetJson;
+    std::string mPresetIdentifier;
+    bool mLookupDevicePreset {false};
+    bool mLookupSourceName {false};
+    Configurator::Runner* mRunner {nullptr};
+    Configurator::Runner::Consumer mConsumer {0};
+    Configurator::Runner::Ticket mTicket;
 };
 
 namespace OptionEditor
@@ -75,6 +112,16 @@ namespace OptionEditor
               std::string& error,
               std::function<void(const std::string&)> onLaunch = nullptr,
               std::function<void()> onPresetSaved = nullptr);
+
+    // Opens the editor for a source preset already resolved by the picker or caller.
+    bool openPreset(FileData* game,
+                    const std::string& sourcePresetUuid,
+                    const std::string& sourcePresetName,
+                    const std::string& launcherLabel,
+                    const std::string& optionSetJson,
+                    std::string& error,
+                    std::function<void(const std::string&)> onLaunch = nullptr,
+                    std::function<void()> onPresetSaved = nullptr);
 
     // Reopens the editor with the ad-hoc values kept after a failed ad-hoc launch.
     bool openAdHoc(FileData* game,

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gameList>
+    <game>
+        <path>./Test Game.nes</path>
+        <name>Test Game</name>
+        <desc>Option editor fixture game.</desc>
+        <kidgame>true</kidgame>
+        <favorite>false</favorite>
+    </game>
+</gameList>

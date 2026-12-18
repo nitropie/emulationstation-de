@@ -104,19 +104,6 @@ namespace
         return label;
     }
 
-    // Discard key and controller press events queued while the blocking configurator
-    // classification ran. Pump first so events that arrived in the OS/evdev queue while the main
-    // thread was blocked are pulled into SDL's queue before flushing; SDL only delivers events on
-    // the next poll, which would otherwise activate a picker row that was not yet presented when
-    // the press was made. Release events are kept so a held input still produces its matching
-    // release once the picker is presented.
-    void dropPendingInputEvents()
-    {
-        SDL_PumpEvents();
-        SDL_FlushEvent(SDL_KEYDOWN);
-        SDL_FlushEvents(SDL_JOYAXISMOTION, SDL_JOYBUTTONDOWN);
-        SDL_FlushEvents(SDL_CONTROLLERAXISMOTION, SDL_CONTROLLERBUTTONDOWN);
-    }
 } // namespace
 
 GuiLaunchPresets::GuiLaunchPresets(FileData* game)
@@ -153,40 +140,35 @@ GuiLaunchPresets::GuiLaunchPresets(FileData* game)
     mStore = ProfileMode::presetStore();
     mLaunchOnly = LaunchPresets::pickerLaunchOnly(UIModeController::getInstance()->isUIModeKid(),
                                                   ProfileRbac::current());
-
-    const LaunchCommand* integrated {
-        gameSystem != nullptr && envData != nullptr ?
-            SystemCommands::findIntegratedCommand(envData->mLaunchCommands, mSystem) :
-            nullptr};
-    if (integrated != nullptr) {
-        std::string deviceError;
-        if (!mDevices.loadSystem(mClient, integrated->command, mSystem, deviceError)) {
-            LOG(LogWarning) << "Cannot load device presets: " << deviceError;
-        }
-    }
+    mRunner = &Configurator::Runner::shared();
+    mConsumer = mRunner->createConsumer();
     std::string defaultsError;
     if (!mDevices.loadLaunchDefaultsFile(LaunchPresets::DevicePresets::defaultLaunchDefaultsPath(),
                                          defaultsError)) {
         LOG(LogWarning) << "Cannot load launch defaults: " << defaultsError;
     }
     ViewController::getInstance()->refreshAdHocMarkers();
-
-    if (!loadStructure()) {
-        mLoading = false;
-        LOG(LogWarning) << "Could not load launch presets: " << mModelError;
-        deferMessage(_("THE LAUNCH PRESETS COULD NOT BE LOADED"));
-    }
-    else {
-        mLoading = true;
-        mLoadDelayFrames = 1;
-    }
-    rebuildRows();
+    startLoad(true);
 }
 
 GuiLaunchPresets::~GuiLaunchPresets()
 {
     if (mAlive != nullptr)
         *mAlive = false;
+    cancelPending();
+    if (mRunner != nullptr && mConsumer != 0) {
+        mRunner->releaseConsumer(mConsumer);
+        mConsumer = 0;
+    }
+}
+
+void GuiLaunchPresets::cancelPending()
+{
+    if (mRunner != nullptr && mConsumer != 0)
+        mRunner->cancel(mConsumer);
+    mTicket = Configurator::Runner::Ticket {};
+    mPendingValidations = 0;
+    mOutcomes.clear();
 }
 
 void GuiLaunchPresets::showMessage(const std::string& title, const std::string& detail)
@@ -224,50 +206,164 @@ bool GuiLaunchPresets::loadStructure()
 
 bool GuiLaunchPresets::reloadModel()
 {
-    std::string error;
     if (mSystem.empty() || mGameKey.empty()) {
         mModelError = "the game system or game key is not available";
         return false;
     }
-    const bool loaded {
-        mPicker.load(mSystem, mGameKey, mCommands, mDevices, mStore, mClient, error)};
-    // Classification blocks on the configurator; discard presses that queued in the meantime so
-    // they cannot activate a row or action after the rebuilt menu is presented.
-    dropPendingInputEvents();
-    if (!loaded) {
-        mModelError = error;
-        return false;
-    }
-    mModelError.clear();
+    startLoad(false);
     return true;
 }
 
-void GuiLaunchPresets::finishLoading()
+void GuiLaunchPresets::startLoad(const bool loadDevicePresets)
 {
-    std::string error;
-    const bool classified {mPicker.classify(mCommands, mDevices, mStore, mClient, error)};
-    dropPendingInputEvents();
-    mLoading = false;
-    if (!classified) {
-        mModelError = error;
-        LOG(LogWarning) << "Could not classify launch presets: " << mModelError;
-        showMessage(_("THE LAUNCH PRESETS COULD NOT BE CLASSIFIED"), mModelError);
+    if (mRunner == nullptr || mConsumer == 0) {
+        mLoading = false;
+        return;
+    }
+    mLoading = true;
+    mLoadStarted = false;
+    mLoadDevicePresets = loadDevicePresets;
+    mLoadDelayFrames = 1;
+    mPendingValidations = 0;
+    mOutcomes.clear();
+    mModelError.clear();
+    mTicket = mRunner->begin(mConsumer);
+    rebuildRows();
+}
+
+void GuiLaunchPresets::beginLoadRequest()
+{
+    mLoadStarted = true;
+    if (!mTicket || mSystem.empty() || mGameKey.empty()) {
+        failLoad(_("THE LAUNCH PRESETS COULD NOT BE LOADED"),
+                 mSystem.empty() || mGameKey.empty() ?
+                     "the game system or game key is not available" :
+                     "the configurator runner is not available");
+        return;
+    }
+    const LaunchCommand* integrated {SystemCommands::findIntegratedCommand(mCommands, mSystem, "")};
+    if (!mLoadDevicePresets || integrated == nullptr) {
+        afterDevicePresets();
+        return;
+    }
+    Configurator::CallRequest request;
+    request.kind = Configurator::CallKind::Presets;
+    request.launcherPrefix = integrated->command;
+    request.system = mSystem;
+    const auto alive {mAlive};
+    const Configurator::Runner::Ticket ticket {mTicket};
+    const bool submitted {mRunner->submit(
+        ticket, std::move(request), [this, alive, ticket](const Configurator::CallResult& result) {
+            if (alive == nullptr || !*alive || mTicket.epoch != ticket.epoch)
+                return;
+            handlePresetsResult(result);
+        })};
+    if (!submitted)
+        failLoad(_("THE LAUNCH PRESETS COULD NOT BE LOADED"),
+                 "the configurator runner could not start the presets call");
+}
+
+void GuiLaunchPresets::handlePresetsResult(const Configurator::CallResult& result)
+{
+    if (result.kind == Configurator::CallKind::Presets && result.ok && result.presets.has_value()) {
+        std::string deviceError;
+        if (!mDevices.setDocument(*result.presets, deviceError))
+            LOG(LogWarning) << "Cannot load device presets: " << deviceError;
     }
     else {
-        mModelError.clear();
+        LOG(LogWarning) << "Cannot load device presets: " << result.error.describe();
     }
+    afterDevicePresets();
+}
+
+void GuiLaunchPresets::afterDevicePresets()
+{
+    if (!loadStructure()) {
+        failLoad(_("THE LAUNCH PRESETS COULD NOT BE LOADED"), mModelError);
+        return;
+    }
+    startValidation();
+}
+
+void GuiLaunchPresets::startValidation()
+{
+    std::vector<LaunchPresets::PickerValidationRequest> requests;
+    std::string error;
+    if (!mPicker.validationRequests(mCommands, mDevices, mStore, requests, error)) {
+        failLoad(_("THE LAUNCH PRESETS COULD NOT BE CLASSIFIED"), error);
+        return;
+    }
+    if (requests.empty()) {
+        finishValidation();
+        return;
+    }
+    mOutcomes.clear();
+    mPendingValidations = static_cast<int>(requests.size());
+    const auto alive {mAlive};
+    const Configurator::Runner::Ticket ticket {mTicket};
+    for (const LaunchPresets::PickerValidationRequest& pendingRequest : requests) {
+        Configurator::CallRequest request;
+        request.kind = Configurator::CallKind::Validate;
+        request.launcherPrefix = pendingRequest.launcherPrefix;
+        request.system = pendingRequest.system;
+        request.configJson = pendingRequest.presetJson;
+        const LaunchPresets::ValidationKey key {pendingRequest.launcherPrefix,
+                                                pendingRequest.presetJson};
+        const bool submitted {mRunner->submit(
+            ticket, std::move(request),
+            [this, alive, ticket, key](const Configurator::CallResult& result) {
+                if (alive == nullptr || !*alive || mTicket.epoch != ticket.epoch)
+                    return;
+                const Configurator::ValidationResult* validation {
+                    result.kind == Configurator::CallKind::Validate &&
+                            result.validation.has_value() ?
+                        &*result.validation :
+                        nullptr};
+                mOutcomes[key] = LaunchPresets::interpretValidationResult(validation, result.error);
+                if (mPendingValidations > 0)
+                    --mPendingValidations;
+                if (mPendingValidations == 0)
+                    finishValidation();
+            })};
+        if (!submitted) {
+            cancelPending();
+            failLoad(_("THE LAUNCH PRESETS COULD NOT BE CLASSIFIED"),
+                     "the configurator runner could not start a validation call");
+            return;
+        }
+    }
+}
+
+void GuiLaunchPresets::finishValidation()
+{
+    if (!mLoading)
+        return;
+    std::string error;
+    if (!mPicker.applyValidationResults(mCommands, mDevices, mStore, mOutcomes, error)) {
+        failLoad(_("THE LAUNCH PRESETS COULD NOT BE CLASSIFIED"), error);
+        return;
+    }
+    mModelError.clear();
+    mLoading = false;
+    rebuildRows();
+}
+
+void GuiLaunchPresets::failLoad(const std::string& title, const std::string& detail)
+{
+    LOG(LogWarning) << title << ": " << detail;
+    mModelError = detail;
+    mLoading = false;
+    deferMessage(title, detail);
     rebuildRows();
 }
 
 void GuiLaunchPresets::update(int deltaTime)
 {
-    if (mLoading) {
-        if (mLoadDelayFrames > 0) {
+    if (mLoading && !mLoadStarted) {
+        if (mLoadDelayFrames > 0)
             --mLoadDelayFrames;
-        }
-        else {
-            finishLoading();
-        }
+        else
+            beginLoadRequest();
     }
     GuiComponent::update(deltaTime);
 }
@@ -299,8 +395,14 @@ void GuiLaunchPresets::rebuildRows(const std::string& focusKey)
 
     const std::shared_ptr<Font> titleFont {
         Font::get(FONT_SIZE_LARGE * Utils::Localization::sMenuTitleScaleFactor)};
+    if (mLoading) {
+        mMenu.setTitle(_("OPENING LAUNCH PRESETS"), titleFont);
+        addTextRow(_("LOADING..."), false, "loading", nullptr);
+        mRows.finishRebuild(*this);
+        return;
+    }
     if (mScreen == Screen::Presets) {
-        mMenu.setTitle(mLoading ? _("OPENING LAUNCH PRESETS") : _("LAUNCH PRESETS"), titleFont);
+        mMenu.setTitle(_("LAUNCH PRESETS"), titleFont);
         if (mPicker.presets().empty()) {
             addTextRow(ViewController::EXCLAMATION_CHAR + " " +
                            std::string {_("NO LAUNCH PRESETS DEFINED")},
@@ -394,6 +496,7 @@ void GuiLaunchPresets::queueAction(std::function<void()> action)
 
 void GuiLaunchPresets::close()
 {
+    cancelPending();
     queueAction([this] {
         Window* window {mWindow};
         delete this;
@@ -454,11 +557,12 @@ void GuiLaunchPresets::configurePreset(const LaunchPresets::PickerPreset& preset
         });
     }};
     std::string error;
-    const bool opened {preset.adHocDefault ?
-                           OptionEditor::openAdHoc(mGame, preset.uuid, preset.launcherLabel,
-                                                   preset.optionSetJson, error, nullptr,
-                                                   onPresetSaved) :
-                           OptionEditor::open(mGame, preset.uuid, error, nullptr, onPresetSaved)};
+    const bool opened {
+        preset.adHocDefault ?
+            OptionEditor::openAdHoc(mGame, preset.uuid, preset.launcherLabel, preset.optionSetJson,
+                                    error, nullptr, onPresetSaved) :
+            OptionEditor::openPreset(mGame, preset.uuid, preset.name, preset.launcherLabel,
+                                     preset.optionSetJson, error, nullptr, onPresetSaved)};
     if (!opened && !error.empty()) {
         LOG(LogWarning) << "Could not open the option editor: " << error;
     }
@@ -599,8 +703,11 @@ void GuiLaunchPresets::executeAction(const LaunchPresets::PickerActionKind kind,
 
 bool GuiLaunchPresets::input(InputConfig* config, Input input)
 {
-    if (mLoading)
+    if (mLoading) {
+        if (input.value != 0 && config->isMappedTo("b", input))
+            close();
         return true;
+    }
 
     if (input.value != 0 && config->isMappedTo("b", input)) {
         if (mScreen == Screen::Actions) {
@@ -630,26 +737,30 @@ std::string GuiLaunchPresets::sceneState() const
              " system=" + mSystem + " launchOnly=" + (mLaunchOnly ? "1" : "0");
     if (mScreen == Screen::Actions)
         state += " selected=" + mSelectedUuid;
-    for (const LaunchPresets::PickerPreset& preset : mPicker.presets()) {
-        state += " preset[uuid=" + preset.uuid + ",name=" + preset.name +
-                 ",kind=" + LaunchPresets::pickerPresetKindName(preset.kind) + ",classification=" +
-                 std::string {Configurator::classificationName(preset.classification)} +
-                 ",effective=" + (preset.effective ? "1" : "0") + ",source=" +
-                 (preset.effective && preset.effectiveSourceSet ?
-                      LaunchPresets::presetSourceName(preset.effectiveSource) :
-                      "none") +
-                 ",userGameDefault=" + (preset.userGameDefault ? "1" : "0") +
-                 ",userSystemDefault=" + (preset.userSystemDefault ? "1" : "0") +
-                 ",integrated=" + (preset.integrated ? "1" : "0") +
-                 ",reason=" + preset.classificationReason + "]";
-    }
-    if (mScreen == Screen::Actions) {
-        if (const LaunchPresets::PickerPreset* selected {mPicker.findPreset(mSelectedUuid)}) {
-            for (const LaunchPresets::PickerAction& action :
-                 mPicker.actions(*selected, mLaunchOnly)) {
-                state +=
-                    " action[name=" + std::string {LaunchPresets::pickerActionName(action.kind)} +
-                    ",enabled=" + (action.enabled ? "1" : "0") + ",reason=" + action.reason + "]";
+    if (!mLoading) {
+        for (const LaunchPresets::PickerPreset& preset : mPicker.presets()) {
+            state += " preset[uuid=" + preset.uuid + ",name=" + preset.name +
+                     ",kind=" + LaunchPresets::pickerPresetKindName(preset.kind) +
+                     ",classification=" +
+                     std::string {Configurator::classificationName(preset.classification)} +
+                     ",effective=" + (preset.effective ? "1" : "0") + ",source=" +
+                     (preset.effective && preset.effectiveSourceSet ?
+                          LaunchPresets::presetSourceName(preset.effectiveSource) :
+                          "none") +
+                     ",userGameDefault=" + (preset.userGameDefault ? "1" : "0") +
+                     ",userSystemDefault=" + (preset.userSystemDefault ? "1" : "0") +
+                     ",integrated=" + (preset.integrated ? "1" : "0") +
+                     ",reason=" + preset.classificationReason + "]";
+        }
+        if (mScreen == Screen::Actions) {
+            if (const LaunchPresets::PickerPreset* selected {mPicker.findPreset(mSelectedUuid)}) {
+                for (const LaunchPresets::PickerAction& action :
+                     mPicker.actions(*selected, mLaunchOnly)) {
+                    state += " action[name=" +
+                             std::string {LaunchPresets::pickerActionName(action.kind)} +
+                             ",enabled=" + (action.enabled ? "1" : "0") +
+                             ",reason=" + action.reason + "]";
+                }
             }
         }
     }

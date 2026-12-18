@@ -41,6 +41,7 @@
 #include "utils/StringUtil.h"
 #include "views/ViewController.h"
 
+#include "profiles/ConfiguratorRunner.h"
 #include "profiles/ProfileChooserModel.h"
 #include "profiles/DeviceSettingsStore.h"
 #include "profiles/GuestExit.h"
@@ -606,6 +607,7 @@ void applicationLoop()
             }
         }
 #endif
+        Configurator::Runner::shared().pump();
 #if defined(ES_DE_CODEC_UI_TESTS)
         window->update(UiTest::adjustDeltaTime(deltaTime));
 #else

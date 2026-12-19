@@ -15,10 +15,13 @@
 
 #include "rapidjson/document.h"
 #include "rapidjson/error/en.h"
+#include "rapidjson/memorystream.h"
+#include "rapidjson/reader.h"
 #include "rapidjson/writer.h"
 
 #include <algorithm>
 #include <filesystem>
+#include <limits>
 #include <set>
 #include <utility>
 
@@ -510,15 +513,13 @@ namespace
 
     bool parsePreset(const rapidjson::Value& value,
                      Configurator::Preset& preset,
-                     Configurator::Error& error)
+                     Configurator::Error& error,
+                     const bool allowFutureVersion = false)
     {
         const std::string context {"preset"};
         std::string parseError;
-        if (!ProfileJson::onlyAllowedKeys(
-                value,
-                {"schema", "version", "uuid", "name", "origin", "aliases", "template", "selection"},
-                parseError, context))
-            return failParse(error, parseError);
+        if (!value.IsObject())
+            return failParse(error, "preset is not an object");
         std::string schema;
         if (!ProfileJson::readStringMember(value, "schema", schema, parseError, context))
             return failParse(error, parseError);
@@ -527,8 +528,19 @@ namespace
         int version {0};
         if (!ProfileJson::readIntMember(value, "version", version, parseError, context, 1))
             return failParse(error, parseError);
-        if (version != 1)
-            return failParse(error, "preset has an unsupported version");
+        if (version != 1) {
+            if (!allowFutureVersion)
+                return failParse(error, "preset has an unsupported version");
+            std::string existingName;
+            if (!ProfileJson::readStringMember(value, "name", existingName, parseError, context))
+                return failParse(error, parseError);
+            return true;
+        }
+        if (!ProfileJson::onlyAllowedKeys(
+                value,
+                {"schema", "version", "uuid", "name", "origin", "aliases", "template", "selection"},
+                parseError, context))
+            return failParse(error, parseError);
         std::string origin;
         if (!ProfileJson::readStringMember(value, "uuid", preset.uuid, parseError, context) ||
             !ProfileJson::readStringMember(value, "name", preset.name, parseError, context) ||
@@ -1059,6 +1071,65 @@ namespace Configurator
         return found == presets.cend() ? nullptr : &*found;
     }
 
+    using PresetWriter = rapidjson::Writer<rapidjson::StringBuffer,
+                                           rapidjson::UTF8<>,
+                                           rapidjson::UTF8<>,
+                                           rapidjson::CrtAllocator,
+                                           rapidjson::kWriteValidateEncodingFlag>;
+
+    struct PresetRenameHandler : PresetWriter {
+        const std::string& name;
+        int objectDepth {0};
+        bool replaceValue {false};
+
+        PresetRenameHandler(rapidjson::StringBuffer& output, const std::string& replacement)
+            : PresetWriter {output}
+            , name {replacement}
+        {
+        }
+
+        bool StartObject()
+        {
+            const bool result {PresetWriter::StartObject()};
+            if (result)
+                ++objectDepth;
+            return result;
+        }
+
+        bool EndObject(const rapidjson::SizeType memberCount = 0)
+        {
+            const bool result {PresetWriter::EndObject(memberCount)};
+            if (objectDepth > 0)
+                --objectDepth;
+            return result;
+        }
+
+        bool Key(const char* str, const rapidjson::SizeType length, const bool copy = false)
+        {
+            if (objectDepth == 1 && std::string {str, length} == "name") {
+                replaceValue = true;
+                return PresetWriter::Key("name");
+            }
+            return PresetWriter::Key(str, length, copy);
+        }
+
+        bool String(const char* str, const rapidjson::SizeType length, const bool copy = false)
+        {
+            if (replaceValue) {
+                replaceValue = false;
+                return PresetWriter::String(name.data(),
+                                            static_cast<rapidjson::SizeType>(name.size()));
+            }
+            return PresetWriter::String(str, length, copy);
+        }
+
+        bool RawNumber(const char* str, const rapidjson::SizeType length, const bool copy = false)
+        {
+            (void)copy;
+            return PresetWriter::RawValue(str, length, rapidjson::kNumberType);
+        }
+    };
+
     bool parsePresetText(const std::string& text, Preset& preset, Error& error)
     {
         error = Error {};
@@ -1071,6 +1142,40 @@ namespace Configurator
         if (!parsePreset(document, parsed, error))
             return false;
         preset = std::move(parsed);
+        return true;
+    }
+
+    bool renamePresetText(const std::string& text,
+                          const std::string& name,
+                          std::string& renamedText,
+                          Error& error)
+    {
+        error = Error {};
+        if (name.empty())
+            return failParse(error, "the preset name is empty");
+        if (name.size() > std::numeric_limits<rapidjson::SizeType>::max())
+            return failParse(error, "the preset name is too long");
+        if (text.empty())
+            return failParse(error, "the preset is empty");
+        rapidjson::Document document;
+        if (!parseJsonObject(text, document, error, "preset"))
+            return false;
+        Preset parsed;
+        if (!parsePreset(document, parsed, error, true))
+            return false;
+        auto nameMember {document.FindMember("name")};
+        if (nameMember == document.MemberEnd() || !nameMember->value.IsString())
+            return failParse(error, "preset has an invalid \"name\"");
+        rapidjson::StringBuffer buffer;
+        PresetRenameHandler handler {buffer, name};
+        rapidjson::MemoryStream stream {text.data(), text.size()};
+        rapidjson::Reader reader;
+        const rapidjson::ParseResult parseResult {
+            reader.Parse<rapidjson::kParseNumbersAsStringsFlag |
+                         rapidjson::kParseValidateEncodingFlag>(stream, handler)};
+        if (parseResult.IsError() || !handler.IsComplete())
+            return failParse(error, "preset could not be rewritten");
+        renamedText.assign(buffer.GetString(), buffer.GetSize());
         return true;
     }
 

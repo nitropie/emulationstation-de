@@ -33,8 +33,10 @@ assert-text "selected=command:Naked Beta"
 assert-text "action[name=launch,enabled=1,reason=]"
 assert-text "action[name=back,enabled=1,reason=]"
 assert-absent "action[name=configure"
+assert-absent "action[name=rename"
 assert-absent "action[name=delete"
 assert-absent "action[name=set-game-default"
+assert-absent "RENAME PRESET"
 capture picker-naked-actions
 key return down
 key return up

@@ -128,6 +128,47 @@ TEST_CASE(userPresetCrudRoundTripsAndKeepsOpaqueOptionSets)
         EXPECT(listed[0].uuid == alpha.uuid);
 }
 
+TEST_CASE(userPresetUpdateCompareAndSwapRejectsConcurrentChange)
+{
+    ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-preset-store"};
+    const fs::path directory {tempDirectory.path()};
+    ProfileDatabase database {(directory / "profile.db").string()};
+    EXPECT(database.isResolved());
+    if (!database.isResolved())
+        return;
+    ProfilePresets::Store store {database};
+    std::string error;
+    const ProfilePresets::UserPreset original {"cas-uuid", "Original", "nes", "RetroArch",
+                                               "{\"original\":true}"};
+    EXPECT(store.createUserPreset(original, error));
+
+    ProfilePresets::UserPreset expected;
+    bool found {false};
+    EXPECT(store.getUserPreset("cas-uuid", expected, found, error));
+    EXPECT(found && samePreset(expected, original));
+
+    ProfilePresets::UserPreset concurrent {original};
+    concurrent.name = "Concurrent";
+    concurrent.optionSetJson = "{\"concurrent\":true}";
+    EXPECT(store.updateUserPreset(concurrent, error));
+
+    ProfilePresets::UserPreset stale {original};
+    stale.name = "Stale";
+    stale.optionSetJson = "{\"stale\":true}";
+    EXPECT(!store.updateUserPreset(stale, original, error));
+    EXPECT(error.find("changed") != std::string::npos);
+    ProfilePresets::UserPreset read;
+    EXPECT(store.getUserPreset("cas-uuid", read, found, error));
+    EXPECT(found && samePreset(read, concurrent));
+
+    ProfilePresets::UserPreset updated {concurrent};
+    updated.name = "Updated";
+    updated.optionSetJson = "{\"updated\":true}";
+    EXPECT(store.updateUserPreset(updated, concurrent, error));
+    EXPECT(store.getUserPreset("cas-uuid", read, found, error));
+    EXPECT(found && samePreset(read, updated));
+}
+
 TEST_CASE(duplicateEquivalentPresetsKeepDistinctUuids)
 {
     ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-preset-store"};

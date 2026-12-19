@@ -45,7 +45,7 @@ wait-frames 10
 key return down
 key return up
 wait-text "PRESET NAME" 300
-text "Saved Preset"
+assert-text "fceumm [copy]"
 wait-frames 3
 key return down
 key return up

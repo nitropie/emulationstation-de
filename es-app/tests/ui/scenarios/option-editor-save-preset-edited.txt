@@ -1,0 +1,86 @@
+# Editing the prefilled clone name saves the edited name as a new user preset.
+wait-text "Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+
+# Open the picker from the launch splash, choose fceumm and open its option editor.
+key return down
+key return up
+wait-frames 5
+key return down
+key return up
+wait-text "launch-presets screen=presets" 3000
+key return down
+key return up
+wait-text "PRESET ACTIONS: fceumm" 300
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "LAUNCH OPTIONS" 3000
+wait-text "Threaded video" 300
+
+# Threaded video is the second row; A toggles it from true to false.
+key down down
+key down up
+wait-frames 10
+key return down
+key return up
+wait-text "retroarch.video_threaded[explicit=1,available=1,value=false,default=true,problems=]" 3000
+capture editor-edited
+
+# Cursor is on Threaded video: down -> Lock-on Game Genie, down -> LAUNCH footer button,
+# right -> SAVE AS PRESET footer button.
+key down down
+key down up
+key down down
+key down up
+key right down
+key right up
+wait-frames 10
+key return down
+key return up
+wait-text "PRESET NAME" 300
+assert-text "fceumm [copy]"
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+wait-frames 10
+assert-absent "fceumm [copy]"
+text "Edited Preset"
+wait-text "Edited Preset" 300
+key return down
+key return up
+wait-text "PRESET SAVED" 300
+capture preset-saved
+key return down
+key return up
+wait-frames 20
+assert-text "LAUNCH OPTIONS"
+quit

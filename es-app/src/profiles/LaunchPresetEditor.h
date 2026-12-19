@@ -44,6 +44,9 @@ namespace LaunchPresets
 
     std::string generatePresetUuidV4();
 
+    bool normalizePresetName(const std::string& raw, std::string& name, std::string& error);
+    std::string defaultClonePresetName(const std::string& sourcePresetName);
+
     class PresetEditor
     {
     public:

@@ -26,7 +26,6 @@
 #include "profiles/ProfileRecordKey.h"
 #include "resources/Font.h"
 #include "utils/LocalizationUtil.h"
-#include "utils/StringUtil.h"
 #include "views/ViewController.h"
 
 #include <algorithm>
@@ -894,8 +893,9 @@ void GuiOptionEditor::saveAsPreset()
     const auto saveWithName = [this, alive = mAlive](const std::string& value) {
         if (alive == nullptr || !*alive)
             return;
-        const std::string name {Utils::String::trim(value)};
-        if (name.empty()) {
+        std::string name;
+        std::string nameError;
+        if (!LaunchPresets::normalizePresetName(value, name, nameError)) {
             showMessage(_("A PRESET NAME IS REQUIRED"));
             return;
         }
@@ -914,12 +914,13 @@ void GuiOptionEditor::saveAsPreset()
             mOnPresetSaved();
         mWindow->pushGui(new GuiMsgBox(_("PRESET SAVED")));
     };
+    const std::string prefill {LaunchPresets::defaultClonePresetName(mEditor.sourcePresetName())};
     if (Settings::getInstance()->getBool("VirtualKeyboard"))
-        mWindow->pushGui(new GuiTextEditKeyboardPopup(0.0f, _("PRESET NAME"), "", saveWithName,
+        mWindow->pushGui(new GuiTextEditKeyboardPopup(0.0f, _("PRESET NAME"), prefill, saveWithName,
                                                       false, _("SAVE"), _("SAVE CHANGES?")));
     else
-        mWindow->pushGui(new GuiTextEditPopup(_("PRESET NAME"), "", saveWithName, false, _("SAVE"),
-                                              _("SAVE CHANGES?")));
+        mWindow->pushGui(new GuiTextEditPopup(_("PRESET NAME"), prefill, saveWithName, false,
+                                              _("SAVE"), _("SAVE CHANGES?")));
 }
 
 void GuiOptionEditor::launch()
@@ -1125,8 +1126,6 @@ namespace OptionEditor
                 sourceName = preset.name;
         }
         const bool lookupSourceName {sourceName.empty()};
-        if (sourceName.empty())
-            sourceName = sourcePresetUuid;
         GuiOptionEditor::LoadRequest request;
         request.game = game;
         request.system = target.system;

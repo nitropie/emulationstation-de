@@ -74,6 +74,8 @@ private:
     bool mutatePreset(LaunchPresets::PickerActionKind kind,
                       const LaunchPresets::PickerPreset& preset,
                       std::string& error);
+    void promptRenamePreset(const LaunchPresets::PickerPreset& preset);
+    void renamePreset(const std::string& presetUuid, const std::string& name);
     void confirmDeletePreset(const LaunchPresets::PickerPreset& preset);
     void deletePreset(const LaunchPresets::PickerPreset& preset);
     void refreshGamelist();

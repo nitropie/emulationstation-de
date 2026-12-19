@@ -1,0 +1,55 @@
+# Discarding a changed rename name writes nothing and leaves the preset unchanged.
+wait-text "Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+key return down
+key return up
+wait-frames 5
+key return down
+key return up
+wait-text "launch-presets screen=presets" 3000
+
+# Broken Choice is row 4 (index 3).
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "PRESET ACTIONS: Broken Choice" 300
+
+# RENAME PRESET is row 5.
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-frames 10
+assert-absent "PRESET ACTIONS:"
+assert-text "RENAME PRESET"
+assert-text "Broken Choice"
+text "x"
+wait-text "Broken Choicex" 300
+key escape down
+key escape up
+wait-text "SAVE CHANGES?" 300
+key right down
+key right up
+key return down
+key return up
+wait-text "PRESET ACTIONS: Broken Choice" 300
+assert-absent "SAVE CHANGES?"
+assert-absent "Broken Choicex"
+capture picker-rename-cancelled
+quit

@@ -23,10 +23,13 @@ wait-frames 5
 key return down
 key return up
 wait-text "PRESET ACTIONS: Broken Choice" 300
+assert-text "action[name=rename,enabled=1,reason=]"
 assert-text "action[name=delete,enabled=1,reason=]"
 assert-text "action[name=launch,enabled=0,reason=INCOMPATIBLE]"
 
-# Row 5 is DELETE PRESET.
+# Row 6 is DELETE PRESET.
+key down down
+key down up
 key down down
 key down up
 key down down

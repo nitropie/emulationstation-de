@@ -125,6 +125,20 @@ namespace ProfilePresets
 
     bool Store::updateUserPreset(const UserPreset& preset, std::string& error)
     {
+        return updateUserPresetWithExpected(preset, nullptr, error);
+    }
+
+    bool Store::updateUserPreset(const UserPreset& preset,
+                                 const UserPreset& expected,
+                                 std::string& error)
+    {
+        return updateUserPresetWithExpected(preset, &expected, error);
+    }
+
+    bool Store::updateUserPresetWithExpected(const UserPreset& preset,
+                                             const UserPreset* expected,
+                                             std::string& error)
+    {
         error.clear();
         if (!ensureDatabase(true, error))
             return false;
@@ -136,7 +150,9 @@ namespace ProfilePresets
         {
             ProfileSqlite::Statement existing;
             if (!existing.prepare(mDatabase.handle(),
-                                  "SELECT system FROM user_presets WHERE uuid = ?", error)) {
+                                  "SELECT uuid, name, system, launcher_label, option_set_json "
+                                  "FROM user_presets WHERE uuid = ?",
+                                  error)) {
                 transaction.rollback();
                 return false;
             }
@@ -151,9 +167,20 @@ namespace ProfilePresets
                 transaction.rollback();
                 return false;
             }
-            const std::string existingSystem {existing.columnText(0)};
-            if (existingSystem != preset.system) {
+            const ProfilePresets::UserPreset current {
+                existing.columnText(0), existing.columnText(1), existing.columnText(2),
+                existing.columnText(3), existing.columnText(4)};
+            if (current.system != preset.system) {
                 error = "cannot change the system of the user preset \"" + preset.uuid + "\"";
+                transaction.rollback();
+                return false;
+            }
+            if (expected != nullptr &&
+                (current.uuid != expected->uuid || current.name != expected->name ||
+                 current.system != expected->system ||
+                 current.launcherLabel != expected->launcherLabel ||
+                 current.optionSetJson != expected->optionSetJson)) {
+                error = "the user preset \"" + preset.uuid + "\" changed during the update";
                 transaction.rollback();
                 return false;
             }

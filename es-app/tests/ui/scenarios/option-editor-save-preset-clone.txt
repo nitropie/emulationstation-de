@@ -1,0 +1,98 @@
+# Cloning a newly saved user preset appends the localized copy suffix again in the prefill.
+wait-text "Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+
+# Open the picker from the launch splash, choose fceumm and open its option editor.
+key return down
+key return up
+wait-frames 5
+key return down
+key return up
+wait-text "launch-presets screen=presets" 3000
+key return down
+key return up
+wait-text "PRESET ACTIONS: fceumm" 300
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "LAUNCH OPTIONS" 3000
+wait-text "Threaded video" 300
+
+# From the first option row, down -> Threaded video, down -> Lock-on Game Genie,
+# down -> LAUNCH footer button, right -> SAVE AS PRESET footer button.
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key right down
+key right up
+wait-frames 10
+key return down
+key return up
+wait-text "PRESET NAME" 300
+assert-text "fceumm [copy]"
+wait-frames 3
+key return down
+key return up
+wait-text "PRESET SAVED" 300
+capture first-preset-saved
+key return down
+key return up
+wait-frames 20
+assert-text "LAUNCH OPTIONS"
+
+# Back out of the editor and the fceumm actions to the picker list.
+key backspace down
+key backspace up
+wait-text "PRESET ACTIONS: fceumm" 3000
+key backspace down
+key backspace up
+wait-text "launch-presets screen=presets" 3000
+wait-text "name=fceumm [copy]" 3000
+
+# The newly saved user preset follows the three device presets.
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "PRESET ACTIONS: fceumm [copy]" 300
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "LAUNCH OPTIONS" 3000
+wait-text "Threaded video" 300
+
+# Save as again from the new clone: the prefill appends the copy suffix again.
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key right down
+key right up
+wait-frames 10
+key return down
+key return up
+wait-text "PRESET NAME" 300
+assert-text "fceumm [copy] [copy]"
+capture clone-prefill
+key escape down
+key escape up
+wait-text "LAUNCH OPTIONS" 3000
+assert-absent "PRESET SAVED"
+quit

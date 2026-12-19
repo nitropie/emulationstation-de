@@ -1,0 +1,93 @@
+# A greyed incompatible user preset can be renamed; both name fields change, its order moves,
+# the actions title follows it, and list focus remains on its UUID.
+wait-text "Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+key return down
+key return up
+wait-frames 5
+key return down
+key return up
+wait-text "launch-presets screen=presets" 3000
+
+# Broken Choice is row 4 (index 3).
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "PRESET ACTIONS: Broken Choice" 300
+assert-text "action[name=rename,enabled=1,reason=]"
+assert-text "action[name=delete,enabled=1,reason=]"
+assert-text "] RENAME PRESET"
+assert-text "] DELETE PRESET"
+
+# RENAME PRESET is row 5.
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-frames 10
+assert-absent "PRESET ACTIONS:"
+assert-text "RENAME PRESET"
+assert-text "Broken Choice"
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+wait-frames 10
+assert-absent "Broken Choice"
+text "Renamed Choice"
+wait-text "Renamed Choice" 300
+key return down
+key return up
+wait-text "PRESET ACTIONS: Renamed Choice" 3000
+assert-text "launch-presets screen=actions system=nes launchOnly=0 selected=33333333-3333-4333-8333-333333333333"
+assert-text "order=fceumm>nestopia>broken-device>Player Choice>Renamed Choice>Upgradable Choice"
+assert-text "preset[uuid=33333333-3333-4333-8333-333333333333,name=Renamed Choice,kind=user,classification=incompatible,effective=0,source=none,userGameDefault=0,userSystemDefault=0,integrated=1,reason=fake incompatible]"
+capture picker-renamed-actions
+
+key backspace down
+key backspace up
+wait-text "launch-presets screen=presets" 3000
+assert-text "] Renamed Choice [INCOMPATIBLE: fake incompatible]"
+assert-absent "Broken Choice"
+key return down
+key return up
+wait-text "PRESET ACTIONS: Renamed Choice" 300
+quit

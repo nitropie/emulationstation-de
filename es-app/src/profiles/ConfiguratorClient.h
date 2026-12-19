@@ -177,6 +177,11 @@ namespace Configurator
     // understands the document shape.
     bool parsePresetText(const std::string& text, Preset& preset, Error& error);
 
+    bool renamePresetText(const std::string& text,
+                          const std::string& name,
+                          std::string& renamedText,
+                          Error& error);
+
     // Compact nitropod.preset JSON for a preset (selection ordered by path).
     std::string serializePreset(const Preset& preset);
 

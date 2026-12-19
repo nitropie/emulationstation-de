@@ -61,6 +61,9 @@ namespace ProfilePresets
 
         bool createUserPreset(const UserPreset& preset, std::string& error);
         bool updateUserPreset(const UserPreset& preset, std::string& error);
+        bool updateUserPreset(const UserPreset& preset,
+                              const UserPreset& expected,
+                              std::string& error);
         bool deleteUserPreset(const std::string& uuid, std::string& error);
         // `found` is false and the remaining outputs are untouched when the row is absent.
         bool getUserPreset(const std::string& uuid,
@@ -113,6 +116,9 @@ namespace ProfilePresets
 
     private:
         bool ensureDatabase(bool mutating, std::string& error) const;
+        bool updateUserPresetWithExpected(const UserPreset& preset,
+                                          const UserPreset* expected,
+                                          std::string& error);
 
         ProfileDatabase& mDatabase;
     };

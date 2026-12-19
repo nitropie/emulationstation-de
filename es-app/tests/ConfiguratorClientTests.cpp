@@ -487,6 +487,62 @@ TEST_CASE(configuratorOptionsInvocationLogsEveryCallAndRecoversAfterFailure)
 }
 #endif
 
+TEST_CASE(configuratorPresetRenamePreservesDocumentRepresentation)
+{
+    const std::string original {
+        R"({"schema":"nitropod.preset","version":1,"uuid":"p1","name":"Old","origin":"user","aliases":[],"template":"nes-retroarch","selection":{"z":"last","core":"fceumm","nullValue":null}})"};
+    std::string renamed;
+    Configurator::Error error;
+    EXPECT(Configurator::renamePresetText(original, "New Name", renamed, error));
+    EXPECT(error.message.empty());
+    EXPECT(
+        renamed ==
+        R"({"schema":"nitropod.preset","version":1,"uuid":"p1","name":"New Name","origin":"user","aliases":[],"template":"nes-retroarch","selection":{"z":"last","core":"fceumm","nullValue":null}})");
+    Configurator::Preset parsed;
+    EXPECT(Configurator::parsePresetText(renamed, parsed, error));
+    EXPECT(parsed.uuid == "p1");
+    EXPECT(parsed.name == "New Name");
+    EXPECT(parsed.origin == Configurator::PresetOrigin::User);
+    EXPECT(parsed.aliases.empty());
+    EXPECT(parsed.templateId == "nes-retroarch");
+    EXPECT(parsed.selection.size() == 3);
+    const auto nullValue {parsed.selection.find("nullValue")};
+    EXPECT(nullValue != parsed.selection.end() && !nullValue->second.has_value());
+
+    const std::string future {
+        R"({"schema":"nitropod.preset","version":2,"uuid":"p2","name":"Future","futureField":{"x":123456789012345678901234567890,"precise":1.0000000000000000000000001},"nested":[{"name":"Keep","n":42}],"selection":{"future":"value"}})"};
+    EXPECT(Configurator::renamePresetText(future, "Renamed Future", renamed, error));
+    EXPECT(
+        renamed ==
+        R"({"schema":"nitropod.preset","version":2,"uuid":"p2","name":"Renamed Future","futureField":{"x":123456789012345678901234567890,"precise":1.0000000000000000000000001},"nested":[{"name":"Keep","n":42}],"selection":{"future":"value"}})");
+
+    renamed = "unchanged";
+    EXPECT(!Configurator::renamePresetText(original, "", renamed, error));
+    EXPECT(error.message.find("empty") != std::string::npos);
+    EXPECT(renamed == "unchanged");
+    EXPECT(!Configurator::renamePresetText("", "Name", renamed, error));
+    EXPECT(!Configurator::renamePresetText("not json", "Name", renamed, error));
+    EXPECT(!Configurator::renamePresetText(
+        R"({"schema":"nitropod.preset","version":1,"uuid":"p1","name":"A","name":"B","origin":"user","template":"t","selection":{}})",
+        "Name", renamed, error));
+    EXPECT(!Configurator::renamePresetText(
+        R"({"schema":"nitropie.preset","version":1,"uuid":"p1","name":"A","origin":"user","template":"t","selection":{}})",
+        "Name", renamed, error));
+    EXPECT(!Configurator::renamePresetText(
+        R"({"schema":"nitropod.preset","version":0,"uuid":"p1","name":"A","origin":"user","template":"t","selection":{}})",
+        "Name", renamed, error));
+    EXPECT(!Configurator::renamePresetText(
+        R"({"schema":"nitropod.preset","version":1,"uuid":"p1","name":"A","origin":"user","selection":{}})",
+        "Name", renamed, error));
+    EXPECT(!Configurator::renamePresetText(
+        R"({"schema":"nitropod.preset","version":2,"uuid":"p1","origin":"user"})", "Name", renamed,
+        error));
+    const std::string invalidName {"Bad\xff"};
+    EXPECT(!Configurator::renamePresetText(original, invalidName, renamed, error));
+    EXPECT(!error.message.empty());
+    EXPECT(renamed == "unchanged");
+}
+
 TEST_CASE(configuratorClientClassifiesNonFixableValidationAsRepairUnavailable)
 {
     Configurator::ValidationResult schemaTooNew;

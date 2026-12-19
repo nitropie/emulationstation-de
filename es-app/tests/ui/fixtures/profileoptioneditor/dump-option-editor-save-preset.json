@@ -38,8 +38,8 @@
   "user_presets": [
     {
       "launcher_label": "RetroArch",
-      "name": "Saved Preset",
-      "option_set_json": "{\"schema\":\"nitropod.preset\",\"version\":1,\"uuid\":\"8fb89615-83e3-4063-9c10-4f2489c13f8a\",\"name\":\"Saved Preset\",\"origin\":\"user\",\"template\":\"nes-retroarch\",\"selection\":{\"core\":\"fceumm\",\"fake_status\":\"compatible\",\"fceumm.game_genie\":\"false\",\"retroarch.video_threaded\":\"false\"}}",
+      "name": "fceumm [copy]",
+      "option_set_json": "{\"schema\":\"nitropod.preset\",\"version\":1,\"uuid\":\"8fb89615-83e3-4063-9c10-4f2489c13f8a\",\"name\":\"fceumm [copy]\",\"origin\":\"user\",\"template\":\"nes-retroarch\",\"selection\":{\"core\":\"fceumm\",\"fake_status\":\"compatible\",\"fceumm.game_genie\":\"false\",\"retroarch.video_threaded\":\"false\"}}",
       "system": "nes",
       "uuid": "8fb89615-83e3-4063-9c10-4f2489c13f8a"
     }

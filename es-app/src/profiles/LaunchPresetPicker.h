@@ -44,6 +44,7 @@ namespace LaunchPresets
         UnsetGameDefault,
         SetSystemDefault,
         UnsetSystemDefault,
+        rename,
         Delete,
         Back
     };
@@ -142,6 +143,11 @@ namespace LaunchPresets
                               const PickerPreset& preset,
                               std::string& error) const;
         bool unsetSystemDefault(ProfilePresets::Store& store, std::string& error) const;
+        bool renameUserPreset(ProfilePresets::Store& store,
+                              const PickerPreset& preset,
+                              const std::string& newName,
+                              std::string& error,
+                              bool* changed = nullptr) const;
         bool deleteUserPreset(ProfilePresets::Store& store,
                               const PickerPreset& preset,
                               std::string& error) const;

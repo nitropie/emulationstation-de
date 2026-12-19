@@ -24,8 +24,10 @@ assert-absent "action[name=set-game-default"
 assert-absent "action[name=unset-game-default"
 assert-absent "action[name=set-system-default"
 assert-absent "action[name=unset-system-default"
+assert-absent "action[name=rename"
 assert-absent "action[name=delete"
 assert-absent "CONFIGURE"
+assert-absent "RENAME PRESET"
 assert-absent "DELETE PRESET"
 capture picker-kid-actions
 
@@ -44,8 +46,10 @@ key return up
 wait-text "PRESET ACTIONS: Broken Choice" 300
 assert-text "action[name=launch,enabled=0,reason=INCOMPATIBLE]"
 assert-absent "action[name=configure"
+assert-absent "action[name=rename"
 assert-absent "action[name=delete"
 assert-absent "CONFIGURE"
+assert-absent "RENAME PRESET"
 assert-absent "DELETE PRESET"
 capture picker-kid-incompatible
 quit

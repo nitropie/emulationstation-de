@@ -11,6 +11,7 @@
 
 #include "FileData.h"
 #include "Log.h"
+#include "Settings.h"
 #include "SystemCommand.h"
 #include "SystemData.h"
 #include "UIModeController.h"
@@ -19,7 +20,10 @@
 #include "components/TextComponent.h"
 #include "guis/GuiMsgBox.h"
 #include "guis/GuiOptionEditor.h"
+#include "guis/GuiTextEditKeyboardPopup.h"
+#include "guis/GuiTextEditPopup.h"
 #include "profiles/IntegratedLaunch.h"
+#include "profiles/LaunchPresetEditor.h"
 #include "profiles/ProfileMode.h"
 #include "profiles/ProfilePresetStore.h"
 #include "profiles/ProfileRbac.h"
@@ -113,6 +117,8 @@ namespace
                 return _("SET AS SYSTEM DEFAULT");
             case LaunchPresets::PickerActionKind::UnsetSystemDefault:
                 return _("UNSET SYSTEM DEFAULT");
+            case LaunchPresets::PickerActionKind::rename:
+                return _("RENAME PRESET");
             case LaunchPresets::PickerActionKind::Delete:
                 return _("DELETE PRESET");
             case LaunchPresets::PickerActionKind::Back:
@@ -135,6 +141,7 @@ namespace
                 return presetKind == LaunchPresets::PickerPresetKind::Device ?
                            &ViewController::SHIELD_CHAR :
                            nullptr;
+            case LaunchPresets::PickerActionKind::rename:
             case LaunchPresets::PickerActionKind::Launch:
             case LaunchPresets::PickerActionKind::Configure:
             case LaunchPresets::PickerActionKind::Back:
@@ -667,11 +674,66 @@ bool GuiLaunchPresets::mutatePreset(const LaunchPresets::PickerActionKind kind,
             return mPicker.unsetSystemDefault(*mStore, error);
         case LaunchPresets::PickerActionKind::Launch:
         case LaunchPresets::PickerActionKind::Configure:
+        case LaunchPresets::PickerActionKind::rename:
         case LaunchPresets::PickerActionKind::Delete:
         case LaunchPresets::PickerActionKind::Back:
             return false;
     }
     return false;
+}
+
+void GuiLaunchPresets::promptRenamePreset(const LaunchPresets::PickerPreset& preset)
+{
+    const auto alive {mAlive};
+    const std::string presetUuid {preset.uuid};
+    const std::string currentName {preset.name};
+    const auto renameWithName = [this, alive, presetUuid](const std::string& value) {
+        if (alive == nullptr || !*alive)
+            return;
+        std::string name;
+        std::string nameError;
+        if (!LaunchPresets::normalizePresetName(value, name, nameError)) {
+            showMessage(_("A PRESET NAME IS REQUIRED"));
+            return;
+        }
+        queueAction([this, presetUuid, name] { renamePreset(presetUuid, name); });
+    };
+    if (Settings::getInstance()->getBool("VirtualKeyboard"))
+        mWindow->pushGui(new GuiTextEditKeyboardPopup(0.0f, _("RENAME PRESET"), currentName,
+                                                      renameWithName, false, _("RENAME"),
+                                                      _("SAVE CHANGES?")));
+    else
+        mWindow->pushGui(new GuiTextEditPopup(_("RENAME PRESET"), currentName, renameWithName,
+                                              false, _("RENAME"), _("SAVE CHANGES?")));
+}
+
+void GuiLaunchPresets::renamePreset(const std::string& presetUuid, const std::string& name)
+{
+    if (!canManagePresets())
+        return;
+    if (mStore == nullptr) {
+        showMessage(_("THE PROFILE PRESET STORE IS NOT AVAILABLE"));
+        return;
+    }
+    const LaunchPresets::PickerPreset* preset {mPicker.findPreset(presetUuid)};
+    if (preset == nullptr)
+        return;
+    const LaunchPresets::PickerPreset selected {*preset};
+    std::string error;
+    bool changed {false};
+    if (!mPicker.renameUserPreset(*mStore, selected, name, error, &changed)) {
+        LOG(LogWarning) << "Could not rename the user preset: " << error;
+        showMessage(_("THE PRESET COULD NOT BE RENAMED"), error);
+        return;
+    }
+    if (!changed)
+        return;
+    if (!reloadModel()) {
+        LOG(LogWarning) << "Could not reload launch presets: " << mModelError;
+        showMessage(_("THE LAUNCH PRESETS COULD NOT BE RELOADED"), mModelError);
+        return;
+    }
+    rebuildRows();
 }
 
 void GuiLaunchPresets::confirmDeletePreset(const LaunchPresets::PickerPreset& preset)
@@ -752,6 +814,14 @@ void GuiLaunchPresets::executeAction(const LaunchPresets::PickerActionKind kind,
         return;
     if (kind == LaunchPresets::PickerActionKind::Delete) {
         confirmDeletePreset(selected);
+        return;
+    }
+    if (kind == LaunchPresets::PickerActionKind::rename) {
+        if (mStore == nullptr) {
+            showMessage(_("THE PROFILE PRESET STORE IS NOT AVAILABLE"));
+            return;
+        }
+        promptRenamePreset(selected);
         return;
     }
     if (mStore == nullptr) {

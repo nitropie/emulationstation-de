@@ -22,12 +22,13 @@ assert-text "action[name=launch,enabled=0,reason=INCOMPATIBLE]"
 assert-text "action[name=configure,enabled=0,reason=INCOMPATIBLE]"
 assert-text "action[name=set-game-default,enabled=0,reason=INCOMPATIBLE]"
 assert-text "action[name=set-system-default,enabled=0,reason=INCOMPATIBLE]"
+assert-text "action[name=rename,enabled=1,reason=]"
 assert-text "action[name=delete,enabled=1,reason=]"
 assert-text "CONFIGURE [INCOMPATIBLE]"
 assert-absent "action[name=unset-game-default"
 assert-absent "action[name=unset-system-default"
 capture option-editor-repair-schema-actions
-# Disabled CONFIGURE is inert; only DELETE PRESET is offered as an enabled action.
+# Disabled CONFIGURE is inert; RENAME and DELETE PRESET remain offered.
 key down down
 key down up
 wait-frames 5
@@ -37,6 +38,8 @@ wait-frames 10
 assert-text "PRESET ACTIONS: Future Choice"
 assert-absent "REPAIR OPTIONS"
 # Delete the schema-too-new user preset.
+key down down
+key down up
 key down down
 key down up
 key down down

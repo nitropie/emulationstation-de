@@ -6,6 +6,7 @@
 
 #include "profiles/LaunchPresetEditor.h"
 
+#include "utils/LocalizationUtil.h"
 #include "utils/StringUtil.h"
 
 #include <algorithm>
@@ -15,6 +16,25 @@
 
 namespace LaunchPresets
 {
+    bool normalizePresetName(const std::string& raw, std::string& name, std::string& error)
+    {
+        error.clear();
+        name = Utils::String::trim(raw);
+        if (name.empty()) {
+            error = "a preset name is required";
+            return false;
+        }
+        return true;
+    }
+
+    std::string defaultClonePresetName(const std::string& sourcePresetName)
+    {
+        const std::string trimmed {Utils::String::trim(sourcePresetName)};
+        if (trimmed.empty())
+            return {};
+        return trimmed + " " + std::string {_("[copy]")};
+    }
+
     std::string generatePresetUuidV4()
     {
         std::random_device device;
@@ -93,7 +113,7 @@ namespace LaunchPresets
 
         mSystem = system;
         mSourcePresetUuid = sourcePresetUuid.empty() ? parsed.uuid : sourcePresetUuid;
-        mSourcePresetName = sourcePresetName.empty() ? parsed.name : sourcePresetName;
+        mSourcePresetName = sourcePresetName;
         mLauncherLabel = launcherLabel;
         mSourceOptionSetJson = sourcePresetJson;
         mPreset = std::move(parsed);
@@ -279,17 +299,16 @@ namespace LaunchPresets
                                     std::string& error) const
     {
         error.clear();
-        if (Utils::String::trim(name).empty()) {
-            error = "a preset name is required";
+        std::string normalizedName;
+        if (!normalizePresetName(name, normalizedName, error))
             return false;
-        }
         const std::string uuid {generatePresetUuidV4()};
         Configurator::Preset saved {mPreset};
         saved.uuid = uuid;
-        saved.name = name;
+        saved.name = normalizedName;
         saved.origin = Configurator::PresetOrigin::User;
         saved.aliases.clear();
-        ProfilePresets::UserPreset preset {uuid, name, mSystem, mLauncherLabel,
+        ProfilePresets::UserPreset preset {uuid, normalizedName, mSystem, mLauncherLabel,
                                            Configurator::serializePreset(saved)};
         if (!store.createUserPreset(preset, error))
             return false;

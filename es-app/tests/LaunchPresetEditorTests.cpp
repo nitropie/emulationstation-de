@@ -487,6 +487,30 @@ TEST_CASE(optionEditorRepairUpdatesExistingUserPresetAndRejectsMissingSource)
     EXPECT(error.find("does not exist") != std::string::npos);
 }
 
+TEST_CASE(presetNamesTrimValidateAndBuildCloneDefaults)
+{
+    std::string name;
+    std::string error {"stale"};
+    EXPECT(LaunchPresets::normalizePresetName("  fceumm  ", name, error));
+    EXPECT(error.empty());
+    EXPECT(name == "fceumm");
+    EXPECT(!LaunchPresets::normalizePresetName("", name, error));
+    EXPECT(error.find("name is required") != std::string::npos);
+    error = "stale";
+    EXPECT(!LaunchPresets::normalizePresetName(" \t ", name, error));
+    EXPECT(error.find("name is required") != std::string::npos);
+    EXPECT(LaunchPresets::defaultClonePresetName(" fceumm ") == "fceumm [copy]");
+    EXPECT(LaunchPresets::defaultClonePresetName("fceumm [copy]") == "fceumm [copy] [copy]");
+    EXPECT(LaunchPresets::defaultClonePresetName("").empty());
+    EXPECT(LaunchPresets::defaultClonePresetName("   ").empty());
+
+    LaunchPresets::PresetEditor editor;
+    EXPECT(
+        editor.load(testOptions(), "nes", "source-uuid", "", "RetroArch", sourcePreset(), error));
+    EXPECT(editor.sourcePresetName().empty());
+    EXPECT(editor.preset().name == "Source");
+}
+
 TEST_CASE(optionEditorSavesStrictlySparseNitropodPresetDocument)
 {
     ProfileDatabaseTestSupport::TempDirectory tempDirectory {"es-de-option-editor"};

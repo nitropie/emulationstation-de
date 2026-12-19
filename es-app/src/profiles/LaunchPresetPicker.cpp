@@ -6,6 +6,7 @@
 
 #include "profiles/LaunchPresetPicker.h"
 
+#include "profiles/LaunchPresetEditor.h"
 #include "profiles/ProfilePresetStore.h"
 #include "utils/LocalizationUtil.h"
 
@@ -286,6 +287,8 @@ namespace LaunchPresets
                 return "set-system-default";
             case PickerActionKind::UnsetSystemDefault:
                 return "unset-system-default";
+            case PickerActionKind::rename:
+                return "rename";
             case PickerActionKind::Delete:
                 return "delete";
             case PickerActionKind::Back:
@@ -595,8 +598,10 @@ namespace LaunchPresets
                 else
                     add(PickerActionKind::SetSystemDefault, compatible, incompatibleReason);
             }
-            if (preset.kind == PickerPresetKind::User)
+            if (preset.kind == PickerPresetKind::User) {
+                add(PickerActionKind::rename, true, "");
                 add(PickerActionKind::Delete, true, "");
+            }
             else if (preset.kind == PickerPresetKind::Device)
                 add(PickerActionKind::Delete, false, "");
         }
@@ -659,6 +664,58 @@ namespace LaunchPresets
     {
         error.clear();
         return store.clearUserSystemDefault(mSystem, error);
+    }
+
+    bool Picker::renameUserPreset(ProfilePresets::Store& store,
+                                  const PickerPreset& preset,
+                                  const std::string& newName,
+                                  std::string& error,
+                                  bool* changed) const
+    {
+        error.clear();
+        if (changed != nullptr)
+            *changed = false;
+        if (preset.kind != PickerPresetKind::User) {
+            if (preset.kind == PickerPresetKind::Device)
+                error = "device presets cannot be renamed";
+            else if (preset.kind == PickerPresetKind::AdHoc)
+                error = "ad-hoc presets cannot be renamed";
+            else
+                error = "command presets cannot be renamed";
+            return false;
+        }
+        std::string name;
+        if (!normalizePresetName(newName, name, error))
+            return false;
+        ProfilePresets::UserPreset existing;
+        bool found {false};
+        if (!store.getUserPreset(preset.uuid, existing, found, error))
+            return false;
+        if (!found) {
+            error = "the user preset \"" + preset.uuid + "\" does not exist";
+            return false;
+        }
+        std::string existingName;
+        std::string existingNameError;
+        if (!normalizePresetName(existing.name, existingName, existingNameError))
+            existingName = existing.name;
+        if (name == existingName)
+            return true;
+        std::string document;
+        Configurator::Error documentError;
+        if (!Configurator::renamePresetText(existing.optionSetJson, name, document,
+                                            documentError)) {
+            error = "cannot rename the preset document: " + documentError.describe();
+            return false;
+        }
+        ProfilePresets::UserPreset updated {existing};
+        updated.name = name;
+        updated.optionSetJson = std::move(document);
+        if (!store.updateUserPreset(updated, existing, error))
+            return false;
+        if (changed != nullptr)
+            *changed = true;
+        return true;
     }
 
     bool Picker::deleteUserPreset(ProfilePresets::Store& store,

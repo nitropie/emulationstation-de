@@ -1,8 +1,9 @@
 # Native UI test scenarios
 
 Runs the `es-de-ui-test` build of the frontend headless, drives it with injected SDL input, and
-asserts the rendered scene and the persisted data. The derivation runs `es-ui-tests` and
-`es-codec-ui-tests` through CTest.
+asserts the rendered scene and the persisted data. The check phase runs `es-ui-tests-baseline`,
+twelve legacy shards `es-ui-tests-1` through `es-ui-tests-12`, and two codec shards
+`es-codec-ui-tests-1` and `es-codec-ui-tests-2` through CTest.
 
 ## How it runs
 
@@ -15,34 +16,43 @@ driver compiled into the binary then:
 - captures the frame with `glReadPixels` for hashes;
 - fails the scenario, prints the reason and quits.
 
-Without `ES_DE_UI_TEST_SCRIPT` the driver does nothing. The scenario language has no shell,
-file-write or network primitive; it can only inject input, inspect the scene and quit.
+Without `ES_DE_UI_TEST_SCRIPT` the driver does nothing. The scenario language has no shell or
+network primitive; it can inject input, inspect the scene, read the confined harness completion
+log, create a confined release marker under `fake-configurator` and quit.
 
 The runner (`run_ui_tests.py`) stages a fresh `HOME` and `ESDE_APPDATA_DIR` from a fixture for
 every run, starts the binary with the SDL `offscreen` video driver on Mesa `llvmpipe`, checks the
-scenario result and the persisted gamelist, and runs each scenario twice to compare the asserted
-scene text and persisted values. Independent scenarios run on bounded workers (`--jobs N`,
-default `min(4, cpu_count)`): `chooser-boot` runs first and the rest overlap. Every `wifi-*`
-scenario starts its own mock `nitropied.sock` under its run directory, so the Wi-Fi scenarios do
-not share a bus name. Each `PASS` line and `results.json` carries the scenario's
-`elapsedSeconds`.
+scenario result and the persisted gamelist, and defaults to one run. When a scenario declares
+`runs` greater than one (the eight determinism sentinels below), every run is compared with run 1
+for scene text, persisted values, files, databases, snapshots, requests, Wi-Fi state, settings,
+logs and supervised state. Independent scenarios run on bounded workers (`--jobs N`, default
+`max(1, cpu_count // 2)` -> four on the eight-vCPU builder): the chooser baseline producer runs
+first and its cached scene baseline is consumed by the other workers. For parallel CTest runs,
+set `LP_NUM_THREADS=2` and round half the available CPU count up for the job limit (`-j 4` on
+eight cores). This keeps the software rasterizer threads within the CPU budget on the eight-core
+builder. Every `wifi-*` scenario starts its own mock
+`nitropied.sock` under its run directory, so the Wi-Fi scenarios do not share a bus name. Each
+`PASS` line and `results.json` carries the scenario's `elapsedSeconds`.
 
 ## Running
 
 Inside the es-de build directory:
 
-```
-ctest -R '^es-(codec-)?ui-tests$' --output-on-failure
+```sh
+ctest -R '^es-(ui-tests-baseline|ui-tests-[0-9]+|codec-ui-tests-[0-9]+)$' --output-on-failure
 ```
 
-The package build's check phase runs this suite together with `es-core-tests` and
-`es-app-tests`.
+The `es-ui-tests-baseline` target runs `chooser-boot` once, writes its scene baseline under the
+build's `ui-tests/baselines` directory, and the twelve legacy shards require that fixture target.
+The package build's check phase runs the suite together with `es-core-tests`, `es-app-tests`,
+`es-ui-runner-check`, `es-hygiene-check` and `es-migration-tests`; the per-shard timeouts remain
+300 seconds for legacy shards, 240 seconds for codec shards and 120 seconds for the baseline.
 
 The check phase builds `es-de-ui-test`, the same frontend linked with the real
 `UiTestDriver`; the shipped `es-de` links a no-op stub and carries no test hook.
 To run a single scenario by hand, point the binary at a fixture and a scenario:
 
-```
+```sh
 export ES_DE_UI_EGL_VENDOR_DIR=/run/opengl-driver/share/glvnd/egl_vendor.d
 export ES_DE_UI_MESA_DRIVERS=/run/opengl-driver/lib/dri
 export ES_DE_UI_LIBGLVND_DIR=/run/opengl-driver/lib
@@ -67,28 +77,38 @@ One step per line, `#` starts a comment. Arguments that contain spaces are quote
 are the only escapes.
 
 | Step | Meaning |
-|---|---|
+| --- | --- |
 | `wait-frames N` | Wait `N` rendered frames. |
 | `wait-view system-view\|gamelist N` | Wait up to `N` frames for that view. |
 | `wait-text "TEXT" N` | Wait up to `N` frames until the scene shows `TEXT`. |
+| `wait-file "PATH" "TEXT" N` | Wait up to `N` frames for `TEXT` in the confined harness completion log. |
+| `release "NAME"` | Create exclusive `fake-configurator/release-NAME` marker directory; safe name characters only. |
 | `assert-text "TEXT"` | Fail unless the scene shows `TEXT`. |
 | `assert-absent "TEXT"` | Fail if the scene shows `TEXT`. |
 | `assert-cursor "NAME"` | Fail unless the active gamelist cursor is the named entry. |
 | `assert-gui-stack N` | Fail unless the Window GUI stack has exactly `N` entries. |
 | `capture NAME` | Print the frame hashes and the scene text under `NAME`. |
-| `key NAME down\|up` | Push an SDL keyboard event. Names: `escape`, `return`, `backspace`, `insert`, `delete`, `up`, `down`, `left`, `right`, `pageup`, `pagedown`, `home`, `end`, or any SDL key name. |
-| `controller NAME down\|up` | Push an SDL controller event from an attached virtual controller. Names: `a`, `b`, `x`, `y`, `start`, `back`, `up`, `down`, `left`, `right`, `leftshoulder`, `rightshoulder`, `lefttrigger`, `righttrigger` (the triggers are axis events). |
+| `key NAME down\|up` | Push an SDL keyboard event. |
+| `controller NAME down\|up` | Push an SDL controller event from an attached virtual controller. |
 | `text "TEXT"` | Push an SDL text input event. |
 | `passcode-verify` | Open the real `GuiPasscodePrompt` in verify mode against the scenario's `passcode.hash`. |
 | `passcode-verify-nocancel` | The same, with cancellation disabled. |
-| `passcode-set DIGITS` | Open the real prompt in set+confirm mode; `DIGITS` is the code the scenario types and the runner expects to verify. |
+| `passcode-set DIGITS` | Open the real prompt in set+confirm mode. |
 | `passcode-set-nocancel DIGITS` | The same, with cancellation disabled. |
-| `expect-exit` | Declare that the application is expected to exit on its own, for example through a dialog that quits. The runner then accepts a clean exit instead of a `PASS` line. |
+| `expect-exit` | Declare the application exits on its own; the runner accepts a clean exit. |
 | `quit` | Quit through an SDL quit event. |
 
+`wait-file` only reads `fake-configurator/invocations.log`, a regular file confined to the
+private run directory, with a 64 KiB read cap. `release` creates an exclusive empty marker directory confined to the staged
+`fake-configurator` path; an existing destination fails without opening it. Keyboard names are `escape`, `return`, `backspace`,
+`insert`, `delete`, `up`, `down`, `left`, `right`, `pageup`, `pagedown`, `home`, `end`, or any SDL
+key name. Controller names are `a`, `b`, `x`, `y`, `start`, `back`, `up`, `down`, `left`, `right`,
+`leftshoulder`, `rightshoulder`, `lefttrigger` and `righttrigger` (the triggers are axis events).
+`passcode-set DIGITS` types `DIGITS` as the passcode the runner expects to verify.
+
 Frame budgets are bounded (1 to 100000). The parser rejects unknown verbs, missing arguments, bad
-frame budgets, an unterminated quote and an empty script; the parser unit tests are in
-`es-app/tests/UiTestScriptTests.cpp`.
+frame budgets, escaping paths in `wait-file`, an unterminated quote and an empty script; the
+parser unit tests are in `es-app/tests/UiTestScriptTests.cpp`.
 
 The passcode verbs exist because the production flows that open the prompt land in later slices.
 They push the real modal, so every digit, delete, cancel and submit step travels the same input
@@ -102,7 +122,7 @@ stored hash through its `passcode.hash` expectation, which the runner validates 
 `capture` prints every non-empty `GuiComponent::getValue()` of the visible component tree with its
 logical position and size:
 
-```
+```text
 [ui-test] capture menu-open text [674,376 687x90] MAIN MENU
 ```
 
@@ -118,7 +138,7 @@ scenes that do not animate.
 
 A fixture owns one scenario and is staged into the run directory:
 
-```
+```text
 fixtures/<scenario>/
   custom_systems/es_systems.xml
   gamelists/<system>/gamelist.xml
@@ -130,11 +150,11 @@ The fixture sets `SaveGamelistsMode` to `on exit` so the persisted result is ass
 quit. The runner copies with `copyfile` and makes the gamelist writable, because the source fixture files
 are read-only.
 
-`scenarios/<scenario>.json` declares the number of runs and the persisted values to check:
+`scenarios/<scenario>.json` declares the number of runs and the persisted values to check. The
+default is one run; `runs` must be a positive integer and is rejected otherwise:
 
 ```json
 {
-  "runs": 2,
   "persisted": {
     "./F-Zero (USA).sfc": {"name": "F-Zero", "favorite": "false"},
     "./Super Mario World (USA).sfc": {"name": "Super Mario World", "favorite": "true"}
@@ -143,9 +163,13 @@ are read-only.
 }
 ```
 
+Only eight determinism sentinels declare `"runs": 2`: `chooser-boot`, `favourite`, `profilesave`,
+`profilelaunch`, `preset-picker-list`, `wifi-connect-forget`, `supervised-switch-roundtrip` and
+`gif-replacement`. Every other scenario uses the one-run default.
+
 A run fails if the process does not exit 0, does not print `[ui-test] PASS`, prints
-`[ui-test] FAIL`, writes a different gamelist than declared, or if the two runs differ in scene
-text or persisted values.
+`[ui-test] FAIL`, writes a different gamelist than declared, or when a scenario runs more than
+once, if any later run differs from run 1 in scene text or any persisted state or file.
 
 ### Masking a value that cannot be deterministic
 
@@ -153,7 +177,8 @@ A few persisted values come from the clock rather than from input, for example `
 which the game-end path stamps with the wall clock. A declared file may carry a `mask` list: each
 entry is a `pattern` (a regular expression) and a `replace` (the token that stands in for every
 match). The rules are applied to the actual file and to the golden, and the masked text is what
-the runner compares between the two runs, so both runs must agree after masking.
+the runner compares across the runs when a scenario declares more than one, so all runs must
+agree after masking.
 
 ```json
 {
@@ -231,7 +256,7 @@ first Down selects the first key. The grid is a hardcoded unshifted US layout, a
 scenario paths depend on it:
 
 | Key | Grid cells |
-|---|---|
+| --- | --- |
 | `1` | row 0, column 0 (the selected key after the first Down) |
 | `2` | row 0, column 1 |
 | `3` | row 0, column 2 |
@@ -268,7 +293,7 @@ and `extraProfiles`, a list of display names appended as further catalog entries
 canonical ids. `chooser-rows` uses three extras for a six-entry, rows-of-four catalog without a
 second fixture. The runner stages the chooser contract, not a library:
 
-```
+```text
 R/                          session root
   chooser-home/             HOME, empty
   last-profile.json         strict nitropie.profile-last v1
@@ -301,14 +326,14 @@ the controller scenarios exercise the same default path as the appliance.
 `expect-exit` in its script. `request` checks the switch request: `{"expect": "absent"}` requires
 no file, while `{"expect": "bytes", "golden": "..."}` compares the whole file after substituting
 only the random `requestId` (32 hex) and the run's `sessionNonce` with the placeholders
-`<requestId>` and `<nonce>`, so the two runs stay comparable. The runner also asserts that the
+`<requestId>` and `<nonce>`, so multiple runs stay comparable. The runner also asserts that the
 chooser left no gamelist, collection or input file under its HOME.
 
 Every chooser run is checked by default against a path/type/mode/size/sha256 manifest of the
 staged `P` tree and the committed session files (`last-profile.json`, and the notice when
 staged): they must be identical before and after the launches, so the chooser never writes
 profile state. Set `"unchanged": false` to opt out. Captures are compared by frame hash across
-the two runs for chooser scenarios, and `sameFrames` (a list of `[before, after]` capture names)
+runs for chooser scenarios when more than one run is requested, and `sameFrames` (a list of `[before, after]` capture names)
 proves one launch did not change the screen.
 
 `logAbsent` lists substrings that must not occur in the frontend's `logs/es_log.txt`;

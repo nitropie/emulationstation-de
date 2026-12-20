@@ -1,6 +1,8 @@
 # A delayed configurator never blocks the UI thread: the picker and option editor render their
 # busy state while the call is pending, unrelated input keeps working, and closing while a call
 # is pending cancels the consumer so the late response is dropped without touching freed state.
+# Button presses while the picker is still opening are dropped and cannot activate a row or leak
+# into Preset Actions or the option editor.
 wait-text "Nintendo Entertainment System" 600
 key return down
 key return up
@@ -26,6 +28,16 @@ assert-text "OPENING LAUNCH PRESETS"
 assert-text "LOADING..."
 capture picker-async-still-opening
 
+# Return presses made while the picker is still opening must be dropped.
+key return down
+key return up
+key return down
+key return up
+wait-frames 5
+assert-text "launch-presets loading=1 screen=presets system=nes launchOnly=0"
+assert-absent "PRESET ACTIONS"
+assert-absent "LAUNCH OPTIONS"
+
 # Close while the presets call is still pending; the deferred close must not be reentered by the
 # input handler and the late response must be dropped silently.
 key backspace down
@@ -35,15 +47,17 @@ assert-absent "OPENING LAUNCH PRESETS"
 assert-absent "LAUNCH PRESETS"
 assert-absent "LAUNCH OPTIONS"
 assert-gui-stack 1
-# Wait past the delayed response so the stale worker result is pumped and dropped.
-wait-frames 400
+# Wait for the delayed presets response to finish, then pump the stale completion.
+release "presets"
+wait-file "fake-configurator/invocations.log" "done presets nes" 600
+wait-frames 200
 assert-text "Nintendo Entertainment System"
 assert-absent "LAUNCH PRESETS"
 assert-absent "THE LAUNCH PRESETS COULD NOT BE LOADED"
 assert-absent "THE LAUNCH PRESETS COULD NOT BE CLASSIFIED"
 
-# Reopen the picker, wait for its delayed load to finish, then open the option editor and close it
-# while its delayed options call is pending.
+# Reopen the picker, wait for its delayed load to finish, and prove normal input works once
+# presented: Return opens Preset Actions for fceumm.
 key return down
 key return up
 wait-frames 5
@@ -53,9 +67,19 @@ wait-text "OPENING LAUNCH PRESETS" 300
 assert-text "launch-presets loading=1 screen=presets system=nes launchOnly=0"
 wait-text "launch-presets screen=presets" 6000
 assert-text "launch-presets screen=presets system=nes launchOnly=0"
+assert-absent "OPENING LAUNCH PRESETS"
+assert-absent "PRESET ACTIONS"
+assert-absent "LAUNCH OPTIONS"
+assert-gui-stack 2
+assert-cursor "Test Game"
+capture picker-async-presented
 key return down
 key return up
 wait-text "PRESET ACTIONS: fceumm" 300
+assert-text "action[name=launch,enabled=1,reason=]"
+capture picker-presented-actions
+
+# Open the option editor and close it while its delayed options call is pending.
 key down down
 key down up
 wait-frames 5
@@ -75,8 +99,10 @@ wait-text "launch-presets screen=actions" 3000
 assert-absent "OPENING OPTION EDITOR"
 assert-absent "LAUNCH OPTIONS"
 assert-gui-stack 2
-# Wait past the delayed options response and confirm it was dropped without a dialog.
-wait-frames 400
+# Wait for the delayed options response to finish, then pump the stale completion.
+release "options"
+wait-file "fake-configurator/invocations.log" "done options nes" 600
+wait-frames 200
 assert-text "launch-presets screen=actions system=nes launchOnly=0 selected=aaaaaaaa-1111-4111-8111-111111111111"
 assert-absent "THE OPTION DESCRIPTOR COULD NOT BE LOADED"
 assert-absent "THE OPTION SET COULD NOT BE OPENED"

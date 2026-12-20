@@ -1,5 +1,4 @@
 {
-  "runs": 2,
   "profile": {
     "fixture": "profilepresetlaunchreturnfail",
     "id": "bbb35f7a-a579-4721-8510-2f777c27225a",
@@ -18,9 +17,7 @@
       ]
     }
   ],
-  "launch": [
-    "preset-picker-editor-launch-failure-return.txt"
-  ],
+  "launch": ["preset-picker-editor-launch-failure-return.txt"],
   "sceneTextMasks": {
     "picker-editor-launch-failure-reset": [
       {

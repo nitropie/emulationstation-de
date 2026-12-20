@@ -1,5 +1,4 @@
 {
-  "runs": 2,
   "profile": {
     "fixture": "profileempty",
     "id": "bbb35f7a-a579-4721-8510-2f777c27225a",
@@ -11,7 +10,14 @@
   "daemonRequest": {
     "golden": "session-request-enforce-default-rpc.golden.json",
     "refusal": "Policy change refused",
-    "defaults": [{"name": "ThemeFontSize", "type": "string", "value": "medium", "enforced": false}]
+    "defaults": [
+      {
+        "name": "ThemeFontSize",
+        "type": "string",
+        "value": "medium",
+        "enforced": false
+      }
+    ]
   },
-  "switch": {"singleProfile": true}
+  "switch": { "singleProfile": true }
 }

@@ -1,7 +1,4 @@
 {
-  "runs": 2,
   "fixture": "noprofile",
-  "launch": [
-    "passcode-gamepad.txt"
-  ]
+  "launch": ["passcode-gamepad.txt"]
 }

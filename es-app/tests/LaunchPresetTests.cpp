@@ -29,7 +29,9 @@ namespace
     namespace fs = std::filesystem;
     using LaunchPresetTestSupport::fixturePath;
     using LaunchPresetTestSupport::loadDevices;
+    using LaunchPresetTestSupport::loadDevicesFromFixture;
     using LaunchPresetTestSupport::presetJson;
+    using LaunchPresetTestSupport::resolveWithCachedValidation;
     using LaunchPresetTestSupport::scriptPrefix;
     using LaunchPresetTestSupport::shellQuote;
 
@@ -123,7 +125,7 @@ TEST_CASE(devicePresetsKeepStateOnLaunchDefaultErrors)
 {
     LaunchPresets::DevicePresets devices;
     std::string error;
-    EXPECT(loadDevices(devices, error));
+    EXPECT(loadDevicesFromFixture(devices, error));
     EXPECT(error.empty());
     const Configurator::Preset* preset {devices.findPreset("nes", "dev-default")};
     EXPECT(preset != nullptr);
@@ -186,7 +188,7 @@ TEST_CASE(presetResolutionFollowsQ3Precedence)
                             "compatible", error));
 
     LaunchPresets::DevicePresets devices;
-    EXPECT(loadDevices(devices, error));
+    EXPECT(loadDevicesFromFixture(devices, error));
     Configurator::Client client {std::chrono::milliseconds {3000}};
     LaunchPresets::Resolver resolver {client, devices, &userStore};
 
@@ -251,7 +253,7 @@ TEST_CASE(presetResolutionSkipsIncompatibleDefaultsAtEveryLevel)
                             "incompatible", error));
 
     LaunchPresets::DevicePresets devices;
-    EXPECT(loadDevices(devices, error));
+    EXPECT(loadDevicesFromFixture(devices, error));
     Configurator::Client client {std::chrono::milliseconds {3000}};
     LaunchPresets::Resolver resolver {client, devices, &userStore};
     LaunchPresets::ResolvedPreset resolved;
@@ -263,24 +265,28 @@ TEST_CASE(presetResolutionSkipsIncompatibleDefaultsAtEveryLevel)
                                          "user-game-bad"},
         error));
     EXPECT(userStore.setUserSystemDefault("nes", "user-system-ok", error));
-    EXPECT(resolver.resolve(scriptPrefix(), "nes", "Device Game (USA).nes", resolved, error));
+    EXPECT(resolveWithCachedValidation(resolver, client, scriptPrefix(), "nes",
+                                       "Device Game (USA).nes", resolved, error));
     EXPECT(resolved.source == LaunchPresets::PresetSource::DeviceGameDefault);
     EXPECT(resolved.presetUuid == "dev-game");
 
     // Incompatible device game default falls through to the user system default.
     EXPECT(userStore.clearUserGameDefault("nes", "Device Game (USA).nes", error));
-    EXPECT(resolver.resolve(scriptPrefix(), "nes", "Broken Device Game.nes", resolved, error));
+    EXPECT(resolveWithCachedValidation(resolver, client, scriptPrefix(), "nes",
+                                       "Broken Device Game.nes", resolved, error));
     EXPECT(resolved.source == LaunchPresets::PresetSource::UserSystemDefault);
     EXPECT(resolved.presetUuid == "user-system-ok");
 
     // Incompatible user system default falls through to the device system default.
     EXPECT(userStore.setUserSystemDefault("nes", "user-system-bad", error));
-    EXPECT(resolver.resolve(scriptPrefix(), "nes", "Precedence Game.nes", resolved, error));
+    EXPECT(resolveWithCachedValidation(resolver, client, scriptPrefix(), "nes",
+                                       "Precedence Game.nes", resolved, error));
     EXPECT(resolved.source == LaunchPresets::PresetSource::DeviceSystemDefault);
     EXPECT(resolved.presetUuid == "dev-default");
 
     // An incompatible device system default is skipped for a compatible device preset.
-    EXPECT(resolver.resolve(scriptPrefix(), "snes", "Any Game.sfc", resolved, error));
+    EXPECT(resolveWithCachedValidation(resolver, client, scriptPrefix(), "snes", "Any Game.sfc",
+                                       resolved, error));
     EXPECT(resolved.source == LaunchPresets::PresetSource::DeviceSystemDefault);
     EXPECT(resolved.presetUuid == "snes-fallback");
     EXPECT(resolved.classification == Configurator::Classification::Compatible);
@@ -293,7 +299,8 @@ TEST_CASE(presetResolutionSkipsIncompatibleDefaultsAtEveryLevel)
     EXPECT(userStore.setUserGameDefault(
         "nes", "Ad Hoc Game.nes",
         ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::adHoc, ""}, error));
-    EXPECT(resolver.resolve(scriptPrefix(), "nes", "Ad Hoc Game.nes", resolved, error));
+    EXPECT(resolveWithCachedValidation(resolver, client, scriptPrefix(), "nes", "Ad Hoc Game.nes",
+                                       resolved, error));
     EXPECT(resolved.source == LaunchPresets::PresetSource::UserGameDefault);
     EXPECT(resolved.isAdHoc);
     EXPECT(resolved.presetUuid == "user-system-ok");
@@ -318,7 +325,7 @@ TEST_CASE(storedV1OptionSetRowsResolveIncompatibleAndAreSkipped)
         {"legacy-user-system", "Legacy System", "nes", "RetroArch", v1Row}, error));
 
     LaunchPresets::DevicePresets devices;
-    EXPECT(loadDevices(devices, error));
+    EXPECT(loadDevicesFromFixture(devices, error));
     Configurator::Client client {std::chrono::milliseconds {3000}};
     LaunchPresets::Resolver resolver {client, devices, &userStore};
     LaunchPresets::ResolvedPreset resolved;
@@ -330,14 +337,16 @@ TEST_CASE(storedV1OptionSetRowsResolveIncompatibleAndAreSkipped)
                                          "legacy-user-game"},
         error));
     EXPECT(userStore.setUserSystemDefault("nes", "legacy-user-system", error));
-    EXPECT(resolver.resolve(scriptPrefix(), "nes", "Device Game (USA).nes", resolved, error));
+    EXPECT(resolveWithCachedValidation(resolver, client, scriptPrefix(), "nes",
+                                       "Device Game (USA).nes", resolved, error));
     EXPECT(resolved.source == LaunchPresets::PresetSource::DeviceGameDefault);
     EXPECT(resolved.presetUuid == "dev-game");
     EXPECT(resolved.optionSetJson.find("nitropod.preset") != std::string::npos);
     EXPECT(resolved.optionSetJson.find("nitropie.option-set") == std::string::npos);
 
     EXPECT(userStore.clearUserGameDefault("nes", "Device Game (USA).nes", error));
-    EXPECT(resolver.resolve(scriptPrefix(), "nes", "Precedence Game.nes", resolved, error));
+    EXPECT(resolveWithCachedValidation(resolver, client, scriptPrefix(), "nes",
+                                       "Precedence Game.nes", resolved, error));
     EXPECT(resolved.source == LaunchPresets::PresetSource::DeviceSystemDefault);
     EXPECT(resolved.presetUuid == "dev-default");
 }
@@ -353,7 +362,7 @@ TEST_CASE(resolverResolvesDevicePresetUuidsAndSkipsDanglingDefaults)
     ProfilePresets::Store userStore {database};
     std::string error;
     LaunchPresets::DevicePresets devices;
-    EXPECT(loadDevices(devices, error));
+    EXPECT(loadDevicesFromFixture(devices, error));
     Configurator::Client client {std::chrono::milliseconds {3000}};
     LaunchPresets::Resolver resolver {client, devices, &userStore};
     LaunchPresets::ResolvedPreset resolved;
@@ -363,7 +372,8 @@ TEST_CASE(resolverResolvesDevicePresetUuidsAndSkipsDanglingDefaults)
         "nes", "Precedence Game.nes",
         ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::preset, "dev-other"},
         error));
-    EXPECT(resolver.resolve(scriptPrefix(), "nes", "Precedence Game.nes", resolved, error));
+    EXPECT(resolveWithCachedValidation(resolver, client, scriptPrefix(), "nes",
+                                       "Precedence Game.nes", resolved, error));
     EXPECT(resolved.source == LaunchPresets::PresetSource::UserGameDefault);
     EXPECT(!resolved.isAdHoc);
     EXPECT(resolved.presetUuid == "dev-other");
@@ -375,7 +385,8 @@ TEST_CASE(resolverResolvesDevicePresetUuidsAndSkipsDanglingDefaults)
     // A device preset UUID stored as the user system default resolves at the user-system level.
     EXPECT(userStore.clearUserGameDefault("nes", "Precedence Game.nes", error));
     EXPECT(userStore.setUserSystemDefault("nes", "dev-default", error));
-    EXPECT(resolver.resolve(scriptPrefix(), "nes", "Precedence Game.nes", resolved, error));
+    EXPECT(resolveWithCachedValidation(resolver, client, scriptPrefix(), "nes",
+                                       "Precedence Game.nes", resolved, error));
     EXPECT(resolved.source == LaunchPresets::PresetSource::UserSystemDefault);
     EXPECT(!resolved.isAdHoc);
     EXPECT(resolved.presetUuid == "dev-default");
@@ -389,7 +400,8 @@ TEST_CASE(resolverResolvesDevicePresetUuidsAndSkipsDanglingDefaults)
         ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::preset,
                                          "removed-device-uuid"},
         error));
-    EXPECT(resolver.resolve(scriptPrefix(), "nes", "Device Game (USA).nes", resolved, error));
+    EXPECT(resolveWithCachedValidation(resolver, client, scriptPrefix(), "nes",
+                                       "Device Game (USA).nes", resolved, error));
     EXPECT(resolved.source == LaunchPresets::PresetSource::DeviceGameDefault);
     EXPECT(resolved.presetUuid == "dev-game");
     EXPECT(resolved.optionSetJson.find("device-game") != std::string::npos);
@@ -397,7 +409,8 @@ TEST_CASE(resolverResolvesDevicePresetUuidsAndSkipsDanglingDefaults)
     // A dangling user system default UUID falls through to the device system default.
     EXPECT(userStore.clearUserGameDefault("nes", "Device Game (USA).nes", error));
     EXPECT(userStore.setUserSystemDefault("nes", "removed-device-uuid", error));
-    EXPECT(resolver.resolve(scriptPrefix(), "nes", "Precedence Game.nes", resolved, error));
+    EXPECT(resolveWithCachedValidation(resolver, client, scriptPrefix(), "nes",
+                                       "Precedence Game.nes", resolved, error));
     EXPECT(resolved.source == LaunchPresets::PresetSource::DeviceSystemDefault);
     EXPECT(resolved.presetUuid == "dev-default");
     EXPECT(userStore.clearUserSystemDefault("nes", error));
@@ -417,7 +430,8 @@ TEST_CASE(resolverResolvesDevicePresetUuidsAndSkipsDanglingDefaults)
     EXPECT(userStore.setUserGameDefault(
         "nes", "Ad Hoc Device.nes",
         ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::adHoc, ""}, error));
-    EXPECT(resolver.resolve(scriptPrefix(), "nes", "Ad Hoc Device.nes", resolved, error));
+    EXPECT(resolveWithCachedValidation(resolver, client, scriptPrefix(), "nes", "Ad Hoc Device.nes",
+                                       resolved, error));
     EXPECT(resolved.source == LaunchPresets::PresetSource::UserGameDefault);
     EXPECT(resolved.isAdHoc);
     EXPECT(resolved.presetUuid == "dev-other");
@@ -433,7 +447,8 @@ TEST_CASE(resolverResolvesDevicePresetUuidsAndSkipsDanglingDefaults)
     EXPECT(userStore.setUserGameDefault(
         "nes", "Ad Hoc Gone.nes",
         ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::adHoc, ""}, error));
-    EXPECT(resolver.resolve(scriptPrefix(), "nes", "Ad Hoc Gone.nes", resolved, error));
+    EXPECT(resolveWithCachedValidation(resolver, client, scriptPrefix(), "nes", "Ad Hoc Gone.nes",
+                                       resolved, error));
     EXPECT(resolved.source == LaunchPresets::PresetSource::UserGameDefault);
     EXPECT(resolved.isAdHoc);
     EXPECT(resolved.presetUuid == "removed-device-uuid");
@@ -448,7 +463,8 @@ TEST_CASE(resolverResolvesDevicePresetUuidsAndSkipsDanglingDefaults)
     EXPECT(userStore.setUserGameDefault(
         "nes", "Ad Hoc Gone Bad.nes",
         ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::adHoc, ""}, error));
-    EXPECT(resolver.resolve(scriptPrefix(), "nes", "Ad Hoc Gone Bad.nes", resolved, error));
+    EXPECT(resolveWithCachedValidation(resolver, client, scriptPrefix(), "nes",
+                                       "Ad Hoc Gone Bad.nes", resolved, error));
     EXPECT(resolved.source == LaunchPresets::PresetSource::DeviceSystemDefault);
     EXPECT(resolved.presetUuid == "dev-default");
     EXPECT(!resolved.isAdHoc);
@@ -466,7 +482,7 @@ TEST_CASE(resolverClassifyAndResolveReportErrorsAndSkipExit78)
     ProfilePresets::Store userStore {database};
     LaunchPresets::DevicePresets devices;
     std::string error;
-    EXPECT(loadDevices(devices, error));
+    EXPECT(loadDevicesFromFixture(devices, error));
     Configurator::Client client {std::chrono::milliseconds {3000}};
     LaunchPresets::Resolver resolver {client, devices, &userStore};
     LaunchPresets::ResolvedPreset resolved;
@@ -535,7 +551,7 @@ TEST_CASE(resolverIsolatesCrossSystemPresetUuids)
          presetJson("snes", "snes-user", "compatible", "snes-user", "Snes User")},
         error));
     LaunchPresets::DevicePresets devices;
-    EXPECT(loadDevices(devices, error));
+    EXPECT(loadDevicesFromFixture(devices, error));
     Configurator::Client client {std::chrono::milliseconds {3000}};
     LaunchPresets::Resolver resolver {client, devices, &userStore};
     LaunchPresets::ResolvedPreset resolved;
@@ -545,7 +561,8 @@ TEST_CASE(resolverIsolatesCrossSystemPresetUuids)
         "nes", "Device Game (USA).nes",
         ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::preset, "snes-user"},
         error));
-    EXPECT(resolver.resolve(scriptPrefix(), "nes", "Device Game (USA).nes", resolved, error));
+    EXPECT(resolveWithCachedValidation(resolver, client, scriptPrefix(), "nes",
+                                       "Device Game (USA).nes", resolved, error));
     EXPECT(resolved.source == LaunchPresets::PresetSource::DeviceGameDefault);
     EXPECT(resolved.presetUuid == "dev-game");
 
@@ -555,18 +572,21 @@ TEST_CASE(resolverIsolatesCrossSystemPresetUuids)
         ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::preset,
                                          "snes-fallback"},
         error));
-    EXPECT(resolver.resolve(scriptPrefix(), "nes", "Device Game (USA).nes", resolved, error));
+    EXPECT(resolveWithCachedValidation(resolver, client, scriptPrefix(), "nes",
+                                       "Device Game (USA).nes", resolved, error));
     EXPECT(resolved.source == LaunchPresets::PresetSource::DeviceGameDefault);
     EXPECT(resolved.presetUuid == "dev-game");
 
     // The same isolation applies to a system default.
     EXPECT(userStore.clearUserGameDefault("nes", "Device Game (USA).nes", error));
     EXPECT(userStore.setUserSystemDefault("nes", "snes-user", error));
-    EXPECT(resolver.resolve(scriptPrefix(), "nes", "Precedence Game.nes", resolved, error));
+    EXPECT(resolveWithCachedValidation(resolver, client, scriptPrefix(), "nes",
+                                       "Precedence Game.nes", resolved, error));
     EXPECT(resolved.source == LaunchPresets::PresetSource::DeviceSystemDefault);
     EXPECT(resolved.presetUuid == "dev-default");
     EXPECT(userStore.setUserSystemDefault("nes", "snes-fallback", error));
-    EXPECT(resolver.resolve(scriptPrefix(), "nes", "Precedence Game.nes", resolved, error));
+    EXPECT(resolveWithCachedValidation(resolver, client, scriptPrefix(), "nes",
+                                       "Precedence Game.nes", resolved, error));
     EXPECT(resolved.source == LaunchPresets::PresetSource::DeviceSystemDefault);
     EXPECT(resolved.presetUuid == "dev-default");
 }

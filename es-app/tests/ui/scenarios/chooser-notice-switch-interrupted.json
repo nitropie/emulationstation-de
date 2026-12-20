@@ -1,5 +1,4 @@
 {
-  "runs": 2,
   "chooser": {
     "fixture": "chooser-boot",
     "lastProfile": "david",
@@ -8,9 +7,7 @@
       "message": "the switch was interrupted after the old child exited"
     }
   },
-  "launch": [
-    "chooser-notice-switch-interrupted.txt"
-  ],
+  "launch": ["chooser-notice-switch-interrupted.txt"],
   "exitStatus": 0,
   "request": {
     "expect": "absent"

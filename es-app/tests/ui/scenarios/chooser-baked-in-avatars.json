@@ -1,19 +1,14 @@
 {
-  "runs": 2,
   "chooser": {
     "lastProfile": "david",
     "bakedInAvatars": true,
     "fixture": "chooser-boot"
   },
-  "launch": [
-    "chooser-boot.txt"
-  ],
+  "launch": ["chooser-boot.txt"],
   "exitStatus": 0,
   "request": {
     "expect": "absent"
   },
   "unchanged": true,
-  "logAbsent": [
-    "avatar manifest unusable"
-  ]
+  "logAbsent": ["avatar manifest unusable"]
 }

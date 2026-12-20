@@ -119,6 +119,48 @@ TEST_CASE(badFrameBudgetIsRejected)
     EXPECT(parseError("wait-text \"MAIN MENU\" many\n").find("not a number") != std::string::npos);
 }
 
+TEST_CASE(waitFileParsesAndRejectsEscapingPaths)
+{
+    std::vector<UiTest::Step> steps;
+    EXPECT(parses("wait-file \"fake-configurator/invocations.log\" \"done options\" 600\nquit\n",
+                  steps));
+    EXPECT(steps.size() == 2);
+    EXPECT(steps[0].verb == UiTest::Verb::waitFile);
+    EXPECT(steps[0].text == "fake-configurator/invocations.log");
+    EXPECT(steps[0].name == "done options");
+    EXPECT(steps[0].frames == 600);
+    for (const std::string& script :
+         {std::string {"wait-file fake-configurator/log done 10\n"},
+          std::string {"wait-file \"\" \"x\" 10\n"},
+          std::string {"wait-file \"/etc/passwd\" \"root\" 10\n"},
+          std::string {"wait-file \"../outside\" \"x\" 10\n"},
+          std::string {"wait-file \"a/../b\" \"x\" 10\n"},
+          std::string {"wait-file \"sub/..\" \"x\" 10\n"},
+          std::string {"wait-file \"fake-configurator/other.log\" \"x\" 10\n"},
+          std::string {"wait-file \"appdata/logs/es_log.txt\" \"x\" 10\n"},
+          std::string {"wait-file \"fake-configurator/invocations.log\" \"\" 10\n"},
+          std::string {"wait-file \"fake-configurator/invocations.log\" \"x\" 0\n"},
+          std::string {"wait-file \"fake-configurator/invocations.log\" \"x\"\n"}})
+        EXPECT(!parseError(script).empty());
+    EXPECT(parseError("wait-file \"fake-configurator/other.log\" \"x\" 10\n").find("only reads") !=
+           std::string::npos);
+}
+
+TEST_CASE(releaseParsesAndRejectsUnsafeNames)
+{
+    std::vector<UiTest::Step> steps;
+    EXPECT(parses("release \"slow-options\"\nquit\n", steps));
+    EXPECT(steps.size() == 2);
+    EXPECT(steps[0].verb == UiTest::Verb::release);
+    EXPECT(steps[0].text == "slow-options");
+    for (const std::string& script :
+         {std::string {"release\n"}, std::string {"release \"\"\n"},
+          std::string {"release slow-options\n"}, std::string {"release \"../escape\"\n"},
+          std::string {"release \"sub/file\"\n"}, std::string {"release \"..\"\n"},
+          std::string {"release \"a b\"\n"}, std::string {"release \"a\" extra\n"}})
+        EXPECT(!parseError(script).empty());
+}
+
 TEST_CASE(badViewNameIsRejected)
 {
     EXPECT(parseError("wait-view menu 30\n").find("system-view or gamelist") != std::string::npos);

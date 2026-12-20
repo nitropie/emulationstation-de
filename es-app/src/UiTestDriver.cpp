@@ -687,6 +687,101 @@ void UiTest::frame()
                 }
                 return;
             }
+            case Verb::waitFile: {
+                std::error_code pathError;
+                const std::filesystem::path root {
+                    std::filesystem::canonical(std::filesystem::current_path(), pathError)};
+                if (pathError) {
+                    fail(step, "wait-file cannot resolve the run directory");
+                    return;
+                }
+                const std::filesystem::path candidate {root / step.text};
+                std::error_code statusError;
+                const auto status {std::filesystem::status(candidate, statusError)};
+                if (!statusError && std::filesystem::exists(status)) {
+                    if (!std::filesystem::is_regular_file(status)) {
+                        fail(step, "wait-file only reads a regular harness log");
+                        return;
+                    }
+                    const auto target {std::filesystem::canonical(candidate, pathError)};
+                    const auto relative {std::filesystem::relative(target, root, pathError)};
+                    if (pathError || relative.empty() || *relative.begin() == "..") {
+                        fail(step, "wait-file path escaped the run directory");
+                        return;
+                    }
+                    const auto size {std::filesystem::file_size(target, pathError)};
+                    if (pathError || size > 64U * 1024U) {
+                        fail(step, "wait-file harness log exceeds 64 KiB");
+                        return;
+                    }
+                    std::ifstream file {target, std::ios::binary};
+                    std::string contents(static_cast<std::size_t>(size), '\0');
+                    if (file && !contents.empty()) {
+                        file.read(contents.data(), static_cast<std::streamsize>(contents.size()));
+                        contents.resize(static_cast<std::size_t>(file.gcount()));
+                        std::size_t position {contents.find(step.name)};
+                        if (position != std::string::npos) {
+                            if (contents.find(step.name, position + 1) != std::string::npos) {
+                                fail(step, "wait-file matched more than one harness log line");
+                                return;
+                            }
+                            const std::size_t lineStart {
+                                position == 0 ? 0 : contents.rfind('\n', position - 1) + 1};
+                            const std::size_t lineEnd {contents.find('\n', position)};
+                            std::string line {contents.substr(
+                                lineStart, lineEnd == std::string::npos ? std::string::npos :
+                                                                          lineEnd - lineStart)};
+                            while (!line.empty() && line.back() == '\r')
+                                line.pop_back();
+                            std::printf("[ui-test] wait-file matched: %s\n", line.c_str());
+                            ++sIndex;
+                            break;
+                        }
+                    }
+                }
+                if (--step.frames <= 0) {
+                    fail(step, "timed out waiting for the file \"" + step.text +
+                                   "\" to contain \"" + step.name + "\"");
+                    return;
+                }
+                return;
+            }
+            case Verb::release: {
+                std::error_code pathError;
+                const std::filesystem::path root {
+                    std::filesystem::canonical(std::filesystem::current_path(), pathError)};
+                if (pathError) {
+                    fail(step, "release cannot resolve the run directory");
+                    return;
+                }
+                const auto directory {
+                    std::filesystem::canonical(root / "fake-configurator", pathError)};
+                std::error_code statusError;
+                if (pathError || directory != root / "fake-configurator" ||
+                    !std::filesystem::is_directory(
+                        std::filesystem::status(directory, statusError))) {
+                    fail(step, "release needs the staged fake-configurator directory");
+                    return;
+                }
+                const auto target {directory / ("release-" + step.text)};
+                if (target.parent_path() != directory) {
+                    fail(step, "release marker escaped the fake-configurator directory");
+                    return;
+                }
+                const auto existing {std::filesystem::symlink_status(target, statusError)};
+                if (!statusError && std::filesystem::exists(existing)) {
+                    fail(step, "release marker already exists");
+                    return;
+                }
+                std::error_code createError;
+                if (!std::filesystem::create_directory(target, createError) || createError) {
+                    fail(step, "could not create the release marker directory");
+                    return;
+                }
+                std::printf("[ui-test] release %s\n", step.text.c_str());
+                ++sIndex;
+                break;
+            }
             case Verb::waitText: {
                 if (sceneHasText(step.text)) {
                     ++sIndex;

@@ -10,11 +10,11 @@ assert-absent "SCRAPER"
 capture profile-menu
 key escape down
 key escape up
-wait-frames 30
+wait-frames 10
 key return down
 key return up
 wait-view gamelist 300
-wait-frames 60
+wait-frames 20
 controller back down
 controller back up
 wait-text "GAMELIST OPTIONS" 300
@@ -50,14 +50,14 @@ key down down
 key down up
 key down down
 key down up
-wait-frames 20
+wait-frames 5
 # Open the field and type something that is not a number.
 key return down
 key return up
-wait-frames 30
+wait-frames 10
 capture before-text
 text "abc"
-wait-frames 10
+wait-frames 5
 key return down
 key return up
 wait-text "IS NOT A VALID VALUE" 300
@@ -65,18 +65,18 @@ capture rejected
 # The refusal is modal: acknowledge it and the editor keeps the previous value.
 controller a down
 controller a up
-wait-frames 30
+wait-frames 10
 # Reopening the field shows the previous value, not the rejected text.
 key return down
 key return up
-wait-frames 30
+wait-frames 10
 capture reopened
 # Typing appends to the kept value, so the field holds "04", which is the integer 4.
 text "4"
-wait-frames 10
+wait-frames 5
 key return down
 key return up
-wait-frames 30
+wait-frames 10
 capture accepted
 # Close the editor and save.
 key backspace down
@@ -84,6 +84,6 @@ key backspace up
 wait-text "SAVE CHANGES?" 300
 controller a down
 controller a up
-wait-frames 60
+wait-frames 20
 capture saved
 quit

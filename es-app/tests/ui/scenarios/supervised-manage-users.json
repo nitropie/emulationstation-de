@@ -1,5 +1,4 @@
 {
-  "runs": 2,
   "supervised": {
     "fixture": "supervisedroundtrip",
     "default": "david",
@@ -153,9 +152,7 @@
           }
         ],
         "exit": 0,
-        "deletedProfiles": [
-          "second"
-        ]
+        "deletedProfiles": ["second"]
       },
       {
         "exit": 0,
@@ -189,9 +186,7 @@
           }
         },
         "phase": "stopped",
-        "deletedProfiles": [
-          "second"
-        ]
+        "deletedProfiles": ["second"]
       }
     ]
   }

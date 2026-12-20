@@ -8,7 +8,7 @@ wait-text "Super Nintendo Entertainment System" 600
 key escape down
 key escape up
 wait-text "MAIN MENU" 120
-wait-frames 300
+wait-frames 60
 capture main-menu-default
 
 # Close and reopen the menu so the cursor starts at the first row again.
@@ -37,9 +37,9 @@ key right up
 wait-frames 20
 controller b down
 controller b up
-wait-frames 60
+wait-frames 20
 wait-text "MAIN MENU" 300
-wait-frames 300
+wait-frames 60
 capture main-menu-changed
 
 # The menu kept the UI SETTINGS cursor; Up returns to PROFILE, which owns RESET.
@@ -67,7 +67,7 @@ wait-text "RESET TO DEVICE DEFAULTS" 300
 # reload now. The main menu is closed and reopened so the comparison starts from the gamelist.
 key return down
 key return up
-wait-frames 10
+wait-frames 5
 key backspace down
 key backspace up
 wait-text "MAIN MENU" 300
@@ -77,7 +77,7 @@ wait-text "Super Nintendo Entertainment System" 300
 key escape down
 key escape up
 wait-text "MAIN MENU" 120
-wait-frames 300
+wait-frames 60
 capture main-menu-restored
 
 # Prove the metadata survived: open PROFILE and then PROFILE INFO.

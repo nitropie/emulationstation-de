@@ -1,5 +1,4 @@
 {
-  "runs": 2,
   "profile": {
     "fixture": "profileupgrade",
     "id": "c4a1e8d2-7b39-4c05-9f61-8d2a5e0b7c43",
@@ -20,9 +19,7 @@
     {
       "launch": 1,
       "when": "after",
-      "remove": [
-        "profile/profile.db.pre-upgrade-wal"
-      ]
+      "remove": ["profile/profile.db.pre-upgrade-wal"]
     }
   ],
   "database": [

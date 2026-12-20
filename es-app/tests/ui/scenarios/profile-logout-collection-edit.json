@@ -1,5 +1,4 @@
 {
-  "runs": 2,
   "profile": {
     "fixture": "profileswitchcollection",
     "id": "bbb35f7a-a579-4721-8510-2f777c27225a",
@@ -11,9 +10,7 @@
       "metadata": "second-profile.json"
     }
   },
-  "launch": [
-    "profile-logout-collection-edit.txt"
-  ],
+  "launch": ["profile-logout-collection-edit.txt"],
   "exitStatus": 0,
   "request": {
     "expect": "absent"

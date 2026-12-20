@@ -31,7 +31,8 @@ namespace
 {
     namespace fs = std::filesystem;
     using LaunchPresetTestSupport::fixturePath;
-    using LaunchPresetTestSupport::loadDevices;
+    using LaunchPresetTestSupport::loadDevicesFromFixture;
+    using LaunchPresetTestSupport::loadPickerWithCachedValidation;
     using LaunchPresetTestSupport::presetJson;
     using LaunchPresetTestSupport::scriptPrefix;
     using ProfileDatabaseTestSupport::closeCleanly;
@@ -78,13 +79,13 @@ TEST_CASE(pickerListsPresetsMarksEffectiveAndClassifies)
                                   error));
 
     LaunchPresets::DevicePresets devices;
-    EXPECT(loadDevices(devices, error));
+    EXPECT(loadDevicesFromFixture(devices, error));
     Configurator::Client client {std::chrono::milliseconds {3000}};
     LaunchPresets::Picker picker;
 
     // A device game default from launch_defaults.json is the effective preset and source level.
-    EXPECT(picker.load("nes", "Device Game (USA).nes", integratedCommands(), devices, &store,
-                       client, error));
+    EXPECT(loadPickerWithCachedValidation(picker, "nes", "Device Game (USA).nes",
+                                          integratedCommands(), devices, &store, client, error));
     EXPECT(error.empty());
     EXPECT(picker.presets().size() == 7);
     const LaunchPresets::PickerPreset* deviceGame {picker.findPreset("dev-game")};
@@ -122,8 +123,8 @@ TEST_CASE(pickerListsPresetsMarksEffectiveAndClassifies)
         "nes", "Device Game (USA).nes",
         ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::preset, "user-ok"},
         error));
-    EXPECT(picker.load("nes", "Device Game (USA).nes", integratedCommands(), devices, &store,
-                       client, error));
+    EXPECT(loadPickerWithCachedValidation(picker, "nes", "Device Game (USA).nes",
+                                          integratedCommands(), devices, &store, client, error));
     const LaunchPresets::PickerPreset* userEffective {picker.findPreset("user-ok")};
     const LaunchPresets::PickerPreset* deviceNotEffective {picker.findPreset("dev-game")};
     EXPECT(userEffective != nullptr && userEffective->effective && userEffective->userGameDefault);
@@ -135,8 +136,8 @@ TEST_CASE(pickerListsPresetsMarksEffectiveAndClassifies)
     // User system default is used for a game without a game default.
     EXPECT(store.clearUserGameDefault("nes", "Device Game (USA).nes", error));
     EXPECT(store.setUserSystemDefault("nes", "user-ok", error));
-    EXPECT(picker.load("nes", "Precedence Game.nes", integratedCommands(), devices, &store, client,
-                       error));
+    EXPECT(loadPickerWithCachedValidation(picker, "nes", "Precedence Game.nes",
+                                          integratedCommands(), devices, &store, client, error));
     const LaunchPresets::PickerPreset* systemEffective {picker.findPreset("user-ok")};
     EXPECT(systemEffective != nullptr && systemEffective->effective &&
            systemEffective->userSystemDefault);
@@ -145,8 +146,8 @@ TEST_CASE(pickerListsPresetsMarksEffectiveAndClassifies)
 
     // Without user defaults the device system default is effective.
     EXPECT(store.clearUserSystemDefault("nes", error));
-    EXPECT(picker.load("nes", "Precedence Game.nes", integratedCommands(), devices, &store, client,
-                       error));
+    EXPECT(loadPickerWithCachedValidation(picker, "nes", "Precedence Game.nes",
+                                          integratedCommands(), devices, &store, client, error));
     const LaunchPresets::PickerPreset* deviceSystem {picker.findPreset("dev-default")};
     EXPECT(deviceSystem != nullptr && deviceSystem->effective);
     if (deviceSystem != nullptr)
@@ -157,8 +158,8 @@ TEST_CASE(pickerListsPresetsMarksEffectiveAndClassifies)
         "nes", "Precedence Game.nes",
         ProfilePresets::UserGameDefault {ProfilePresets::UserGameDefaultKind::preset, "dev-other"},
         error));
-    EXPECT(picker.load("nes", "Precedence Game.nes", integratedCommands(), devices, &store, client,
-                       error));
+    EXPECT(loadPickerWithCachedValidation(picker, "nes", "Precedence Game.nes",
+                                          integratedCommands(), devices, &store, client, error));
     const LaunchPresets::PickerPreset* deviceUserGame {picker.findPreset("dev-other")};
     EXPECT(deviceUserGame != nullptr && deviceUserGame->effective &&
            deviceUserGame->userGameDefault);
@@ -166,8 +167,8 @@ TEST_CASE(pickerListsPresetsMarksEffectiveAndClassifies)
         EXPECT(deviceUserGame->effectiveSource == LaunchPresets::PresetSource::UserGameDefault);
     EXPECT(store.clearUserGameDefault("nes", "Precedence Game.nes", error));
     EXPECT(store.setUserSystemDefault("nes", "dev-default", error));
-    EXPECT(picker.load("nes", "Precedence Game.nes", integratedCommands(), devices, &store, client,
-                       error));
+    EXPECT(loadPickerWithCachedValidation(picker, "nes", "Precedence Game.nes",
+                                          integratedCommands(), devices, &store, client, error));
     const LaunchPresets::PickerPreset* deviceUserSystem {picker.findPreset("dev-default")};
     EXPECT(deviceUserSystem != nullptr && deviceUserSystem->effective &&
            deviceUserSystem->userSystemDefault);
@@ -201,11 +202,11 @@ TEST_CASE(pickerOrdersEffectiveThenDefaultsByPrecedence)
     EXPECT(store.setUserSystemDefault("nes", "dev-other", error));
 
     LaunchPresets::DevicePresets devices;
-    EXPECT(loadDevices(devices, error));
+    EXPECT(loadDevicesFromFixture(devices, error));
     Configurator::Client client {std::chrono::milliseconds {3000}};
     LaunchPresets::Picker picker;
-    EXPECT(picker.load("nes", "Device Game (USA).nes", integratedCommands(), devices, &store,
-                       client, error));
+    EXPECT(loadPickerWithCachedValidation(picker, "nes", "Device Game (USA).nes",
+                                          integratedCommands(), devices, &store, client, error));
     EXPECT(error.empty());
 
     const std::vector<std::string> expectedOrder {"user-ok", "dev-game", "dev-other", "dev-default",
@@ -252,7 +253,7 @@ TEST_CASE(pickerStructureLoadsBeforeClassification)
                                   error));
 
     LaunchPresets::DevicePresets devices;
-    EXPECT(loadDevices(devices, error));
+    EXPECT(loadDevicesFromFixture(devices, error));
     Configurator::Client client {std::chrono::milliseconds {3000}};
     LaunchPresets::Picker picker;
 
@@ -304,11 +305,11 @@ TEST_CASE(pickerActionPermissionsFollowModeAndClassification)
                                   error));
 
     LaunchPresets::DevicePresets devices;
-    EXPECT(loadDevices(devices, error));
+    EXPECT(loadDevicesFromFixture(devices, error));
     Configurator::Client client {std::chrono::milliseconds {3000}};
     LaunchPresets::Picker picker;
-    EXPECT(picker.load("nes", "Precedence Game.nes", integratedCommands(), devices, &store, client,
-                       error));
+    EXPECT(loadPickerWithCachedValidation(picker, "nes", "Precedence Game.nes",
+                                          integratedCommands(), devices, &store, client, error));
 
     const LaunchPresets::PickerPreset* userOk {picker.findPreset("user-ok")};
     const LaunchPresets::PickerPreset* userBad {picker.findPreset("user-bad")};
@@ -431,11 +432,11 @@ TEST_CASE(pickerMutationsPersistAndNakedSystemsStayCompatible)
                                   error));
 
     LaunchPresets::DevicePresets devices;
-    EXPECT(loadDevices(devices, error));
+    EXPECT(loadDevicesFromFixture(devices, error));
     Configurator::Client client {std::chrono::milliseconds {3000}};
     LaunchPresets::Picker picker;
-    EXPECT(picker.load("nes", "Precedence Game.nes", integratedCommands(), devices, &store, client,
-                       error));
+    EXPECT(loadPickerWithCachedValidation(picker, "nes", "Precedence Game.nes",
+                                          integratedCommands(), devices, &store, client, error));
     const LaunchPresets::PickerPreset* userOk {picker.findPreset("user-ok")};
     const LaunchPresets::PickerPreset* userBad {picker.findPreset("user-bad")};
     const LaunchPresets::PickerPreset* device {picker.findPreset("dev-default")};
@@ -531,7 +532,7 @@ TEST_CASE(pickerRejectsInvalidLoadsAndActions)
     ProfilePresets::Store store {database};
     LaunchPresets::DevicePresets devices;
     std::string error;
-    EXPECT(loadDevices(devices, error));
+    EXPECT(loadDevicesFromFixture(devices, error));
     Configurator::Client client {std::chrono::milliseconds {3000}};
 
     LaunchPresets::Picker picker;
@@ -603,11 +604,11 @@ TEST_CASE(pickerHidesRepairForSchemaTooNewUserPreset)
         error));
 
     LaunchPresets::DevicePresets devices;
-    EXPECT(loadDevices(devices, error));
+    EXPECT(loadDevicesFromFixture(devices, error));
     Configurator::Client client {std::chrono::milliseconds {3000}};
     LaunchPresets::Picker picker;
-    EXPECT(picker.load("nes", "Precedence Game.nes", integratedCommands(), devices, &store, client,
-                       error));
+    EXPECT(loadPickerWithCachedValidation(picker, "nes", "Precedence Game.nes",
+                                          integratedCommands(), devices, &store, client, error));
     EXPECT(error.empty());
     const LaunchPresets::PickerPreset* future {picker.findPreset(uuid)};
     EXPECT(future != nullptr);
@@ -664,18 +665,13 @@ TEST_CASE(pickerClassifiesConfiguratorExit78AsIncompatible)
                                    presetJson("nes", "user-ok", "compatible")},
                                   error));
     LaunchPresets::DevicePresets devices;
-    EXPECT(loadDevices(devices, error));
+    EXPECT(loadDevicesFromFixture(devices, error));
     Configurator::Client client {std::chrono::milliseconds {3000}};
     LaunchPresets::Picker picker;
-    EXPECT(picker.loadStructure(
-        "nes", "Precedence Game.nes",
-        {LaunchCommand {LaunchPresetTestSupport::configErrorPrefix("incompatible"), "RetroArch",
-                        true, "nes"}},
-        devices, &store, error));
-    EXPECT(
-        picker.classify({LaunchCommand {LaunchPresetTestSupport::configErrorPrefix("incompatible"),
-                                        "RetroArch", true, "nes"}},
-                        devices, &store, client, error));
+    const std::vector<LaunchCommand> commands {LaunchCommand {
+        LaunchPresetTestSupport::configErrorPrefix("incompatible"), "RetroArch", true, "nes"}};
+    EXPECT(loadPickerWithCachedValidation(picker, "nes", "Precedence Game.nes", commands, devices,
+                                          &store, client, error));
     EXPECT(error.empty());
     const LaunchPresets::PickerPreset* user {picker.findPreset("user-ok")};
     const LaunchPresets::PickerPreset* deviceDefault {picker.findPreset("dev-default")};

@@ -1,5 +1,4 @@
 {
-  "runs": 2,
   "profile": {
     "fixture": "profiled",
     "id": "bbb35f7a-a579-4721-8510-2f777c27225a",
@@ -40,9 +39,7 @@
       }
     ]
   },
-  "launch": [
-    "config-history-filters.txt"
-  ],
+  "launch": ["config-history-filters.txt"],
   "database": [
     {
       "path": "profile/profile.db",

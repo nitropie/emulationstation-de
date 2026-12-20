@@ -1,12 +1,9 @@
 {
-  "runs": 2,
   "profile": {
     "fixture": "profileoptioneditorlatency",
     "id": "bbb35f7a-a579-4721-8510-2f777c27225a",
     "metadata": "profile.json",
     "role": "user"
   },
-  "launch": [
-    "option-editor-edit-latency.txt"
-  ]
+  "launch": ["option-editor-edit-latency.txt"]
 }

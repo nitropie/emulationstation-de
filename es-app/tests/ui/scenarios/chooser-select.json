@@ -1,12 +1,9 @@
 {
-  "runs": 2,
   "chooser": {
     "fixture": "chooser-boot",
     "lastProfile": "david"
   },
-  "launch": [
-    "chooser-select.txt"
-  ],
+  "launch": ["chooser-select.txt"],
   "exitStatus": 42,
   "request": {
     "expect": "bytes",

@@ -1,11 +1,8 @@
 {
-  "runs": 2,
   "chooser": {
     "fixture": "chooser-boot"
   },
-  "launch": [
-    "chooser-power-shutdown.txt"
-  ],
+  "launch": ["chooser-power-shutdown.txt"],
   "exitStatus": 42,
   "shutdownCommand": "none",
   "request": {

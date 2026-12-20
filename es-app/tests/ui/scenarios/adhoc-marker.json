@@ -1,14 +1,11 @@
 {
-  "runs": 2,
   "profile": {
     "fixture": "profileadhocmarker",
     "id": "bbb35f7a-a579-4721-8510-2f777c27225a",
     "metadata": "profile.json",
     "role": "user"
   },
-  "launch": [
-    "adhoc-marker.txt"
-  ],
+  "launch": ["adhoc-marker.txt"],
   "files": [
     {
       "path": "library/gamelists/nes/gamelist.xml",

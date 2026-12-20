@@ -1,12 +1,9 @@
 {
-  "runs": 2,
   "fixture": "wifi",
   "wifiBackend": "required",
   "wifi": {
     "mock": "wifi-switch-mock.json",
-    "rpc": [
-      {"action": "wifi-connect", "ssid": "Cafe"}
-    ],
+    "rpc": [{ "action": "wifi-connect", "ssid": "Cafe" }],
     "saved": ["Cafe", "Home"],
     "connected": "Cafe"
   }

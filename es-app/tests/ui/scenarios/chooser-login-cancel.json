@@ -1,5 +1,4 @@
 {
-  "runs": 2,
   "chooser": {
     "fixture": "chooser-boot",
     "loginFacts": {
@@ -9,9 +8,7 @@
     },
     "powerMenu": false
   },
-  "launch": [
-    "chooser-login-cancel.txt"
-  ],
+  "launch": ["chooser-login-cancel.txt"],
   "exitStatus": 0,
   "request": {
     "expect": "absent"

@@ -1,5 +1,4 @@
 {
-  "runs": 2,
   "chooser": {
     "fixture": "chooser-boot",
     "lastProfile": "david",
@@ -8,9 +7,7 @@
       "message": "the last profile was removed from the catalog"
     }
   },
-  "launch": [
-    "chooser-notice-last-profile-unknown.txt"
-  ],
+  "launch": ["chooser-notice-last-profile-unknown.txt"],
   "exitStatus": 0,
   "request": {
     "expect": "absent"

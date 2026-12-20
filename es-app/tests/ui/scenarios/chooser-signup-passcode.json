@@ -1,5 +1,4 @@
 {
-  "runs": 2,
   "chooser": {
     "fixture": "chooser-boot",
     "toggles": {
@@ -10,9 +9,7 @@
       "VirtualKeyboard": false
     }
   },
-  "launch": [
-    "chooser-signup-passcode.txt"
-  ],
+  "launch": ["chooser-signup-passcode.txt"],
   "exitStatus": 42,
   "request": {
     "expect": "bytes",

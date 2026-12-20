@@ -1,12 +1,9 @@
 {
-  "runs": 2,
   "chooser": {
     "fixture": "chooser-boot",
     "lastProfile": "david"
   },
-  "launch": [
-    "chooser-navigate.txt"
-  ],
+  "launch": ["chooser-navigate.txt"],
   "exitStatus": 0,
   "request": {
     "expect": "absent"

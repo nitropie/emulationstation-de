@@ -1,14 +1,11 @@
 {
-  "runs": 2,
   "profile": {
     "fixture": "profileoptioneditor",
     "id": "bbb35f7a-a579-4721-8510-2f777c27225a",
     "metadata": "profile.json",
     "role": "user"
   },
-  "launch": [
-    "option-editor-save-preset.txt"
-  ],
+  "launch": ["option-editor-save-preset.txt"],
   "database": [
     {
       "path": "profile/profile.db",

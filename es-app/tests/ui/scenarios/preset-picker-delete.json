@@ -1,14 +1,11 @@
 {
-  "runs": 2,
   "profile": {
     "fixture": "profilepresetpicker",
     "id": "bbb35f7a-a579-4721-8510-2f777c27225a",
     "metadata": "profile.json",
     "role": "user"
   },
-  "launch": [
-    "preset-picker-delete.txt"
-  ],
+  "launch": ["preset-picker-delete.txt"],
   "database": [
     {
       "path": "profile/profile.db",

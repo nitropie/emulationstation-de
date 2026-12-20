@@ -1,5 +1,4 @@
 {
-  "runs": 2,
   "profile": {
     "fixture": "profileoptioneditorrepairdrop",
     "id": "bbb35f7a-a579-4721-8510-2f777c27225a",
@@ -7,12 +6,18 @@
     "role": "user"
   },
   "launch": [
-    "option-editor-repair-no-autosave.txt"
+    "option-editor-repair-no-autosave.txt",
+    "option-editor-repair-drop.txt"
   ],
   "database": [
     {
       "path": "profile/profile.db",
-      "golden": "dump-repair-unchanged.json"
+      "golden": "dump-repair-unchanged.json",
+      "afterLaunch": 1
+    },
+    {
+      "path": "profile/profile.db",
+      "golden": "dump-repair-saved.json"
     }
   ]
 }

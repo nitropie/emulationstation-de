@@ -11,7 +11,6 @@
 #include "TestHarness.h"
 
 #include "profiles/KioskExit.h"
-#include "profiles/PasscodeHash.h"
 
 #include <cstdlib>
 #include <string>
@@ -36,20 +35,14 @@ namespace
         }
     };
 
-    std::string validHash()
-    {
-        std::string stored;
-        std::string error;
-        if (!PasscodeHash::hash("123456", stored, error))
-            return "";
-        return stored;
-    }
+    constexpr const char* sValidHash {"pbkdf2_sha256$100000$MDEyMzQ1Njc4OWFiY2RlZg==$"
+                                      "ZvY2g3BT4Rs2j8QIg274jQD+LnFlIp5h6UMZSXGwMCI="};
 } // namespace
 
 TEST_CASE(kioskExitHoldsAValidHashAndRemovesIt)
 {
     KioskEnvironment environment;
-    const std::string stored {validHash()};
+    const std::string stored {sValidHash};
     EXPECT(!stored.empty());
     setenv("NITROPIE_REQUIRE_KIOSK", "1", 1);
     setenv("NITROPIE_PASSCODE_HASH", stored.c_str(), 1);

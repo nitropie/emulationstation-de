@@ -1,14 +1,11 @@
 {
-  "runs": 2,
   "profile": {
     "fixture": "profileoptioneditorrepairreset",
     "id": "bbb35f7a-a579-4721-8510-2f777c27225a",
     "metadata": "profile.json",
     "role": "user"
   },
-  "launch": [
-    "option-editor-repair-reset.txt"
-  ],
+  "launch": ["option-editor-repair-reset.txt"],
   "database": [
     {
       "path": "profile/profile.db",

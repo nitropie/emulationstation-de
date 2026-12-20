@@ -244,7 +244,7 @@ TEST_CASE(configuratorClientTurnsTimeoutAndGarbageIntoNamedErrors)
     const std::string prefix {scriptPrefix()};
     Configurator::Error error;
 
-    Configurator::Client shortClient {std::chrono::milliseconds {150}};
+    Configurator::Client shortClient {std::chrono::milliseconds {100}};
     Configurator::OptionsDocument options;
     EXPECT(!shortClient.options(prefix, "slow", options, error));
     EXPECT(error.kind == Configurator::ErrorKind::Timeout);
@@ -294,6 +294,36 @@ TEST_CASE(configuratorClientTurnsTimeoutAndGarbageIntoNamedErrors)
 
     EXPECT(!emptyPrefix.presets(prefix, "", presets, error));
     EXPECT(error.kind == Configurator::ErrorKind::InvalidRequest);
+}
+
+TEST_CASE(configuratorClientHandlesChildExitWithOpenOutputPipes)
+{
+    const std::string optionsJson {
+        R"({"schema":"nitropod.options","version":1,"system":"nes","template":"nes-retroarch","rows":[]})"};
+    const std::string delayedPrefix {"(sleep 0.15; printf '%s' " + shellQuote(optionsJson) +
+                                     ") & exit 0 #"};
+    Configurator::Client client {std::chrono::milliseconds {3000}};
+    Configurator::OptionsDocument options;
+    Configurator::Error error;
+    const auto delayedStart {std::chrono::steady_clock::now()};
+    EXPECT(client.options(delayedPrefix, "nes", options, error));
+    const auto delayedElapsed {std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - delayedStart)};
+    EXPECT(error.message.empty());
+    EXPECT(options.system == "nes");
+    EXPECT(options.rows.empty());
+    EXPECT(delayedElapsed >= std::chrono::milliseconds {100});
+    EXPECT(delayedElapsed < std::chrono::milliseconds {1500});
+
+    Configurator::Client shortClient {std::chrono::milliseconds {120}};
+    const auto timeoutStart {std::chrono::steady_clock::now()};
+    EXPECT(!shortClient.options(delayedPrefix, "nes", options, error));
+    const auto timeoutElapsed {std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - timeoutStart)};
+    EXPECT(error.kind == Configurator::ErrorKind::Timeout);
+    EXPECT(error.message.find("within 120ms") != std::string::npos);
+    EXPECT(timeoutElapsed >= std::chrono::milliseconds {80});
+    EXPECT(timeoutElapsed < std::chrono::milliseconds {1200});
 }
 
 TEST_CASE(configuratorClientRejectsInvalidV2Documents)

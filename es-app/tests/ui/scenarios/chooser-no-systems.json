@@ -1,12 +1,9 @@
 {
-  "runs": 2,
   "chooser": {
     "fixture": "chooser-boot",
     "lastProfile": "david"
   },
-  "launch": [
-    "chooser-no-systems.txt"
-  ],
+  "launch": ["chooser-no-systems.txt"],
   "exitStatus": 0,
   "request": {
     "expect": "absent"

@@ -1,4 +1,3 @@
 {
-  "runs": 2,
   "launch": ["noprofile.txt"]
 }

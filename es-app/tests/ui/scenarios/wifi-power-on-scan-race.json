@@ -1,12 +1,11 @@
 {
-  "runs": 2,
   "fixture": "wifi",
   "wifiBackend": "required",
   "wifi": {
     "mock": "wifi-poweron-mock.json",
     "rpc": [
-      {"action": "wifi-set-powered", "powered": false},
-      {"action": "wifi-set-powered", "powered": true}
+      { "action": "wifi-set-powered", "powered": false },
+      { "action": "wifi-set-powered", "powered": true }
     ],
     "saved": ["Home"],
     "connected": null

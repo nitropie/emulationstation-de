@@ -1,12 +1,15 @@
 {
-  "runs": 2,
   "fixture": "wifi",
   "wifiBackend": "required",
   "wifi": {
     "mock": "wifi-switch-realistic-mock.json",
     "ipv4": "192.168.7.42",
     "rpc": [
-      {"action": "wifi-connect-with-password", "ssid": "Cafe", "passphrase": "hunter22"}
+      {
+        "action": "wifi-connect-with-password",
+        "ssid": "Cafe",
+        "passphrase": "hunter22"
+      }
     ],
     "saved": ["Cafe", "Home"],
     "connected": "Cafe"

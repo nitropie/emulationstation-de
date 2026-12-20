@@ -44,15 +44,15 @@ key up up
 key return down
 key return up
 wait-text "MAX PLAY TIME TRACKING" 300
-wait-frames 30
+wait-frames 5
 
 key down down
 key down up
-wait-frames 30
+wait-frames 5
 capture policy-locked-before
 key left down
 key left up
-wait-frames 30
+wait-frames 5
 capture policy-locked-after
 
 # The unlocked VRAM LIMIT slider takes the same key: its value and the frame change.
@@ -61,10 +61,10 @@ key down up
 capture policy-free-before
 key left down
 key left up
-wait-frames 30
+wait-frames 5
 capture policy-free-after
 
 key escape down
 key escape up
-wait-frames 60
+wait-frames 15
 quit

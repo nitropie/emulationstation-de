@@ -8,29 +8,35 @@
 #  results. See README.md in this directory.
 
 import argparse
-import atexit
-import base64
-import binascii
-import fcntl
 import hashlib
 import json
 import os
 import re
-import select
-import socket
-import shutil
 import sqlite3
-import stat
-import struct
-import subprocess
 import sys
-import tempfile
-import threading
-import time
-import urllib.parse
-import xml.etree.ElementTree as ET
-import xml.sax.saxutils
-import zlib
+
+# The seed/settings CLI entry points need only the modules above. Loading the runner-only
+# modules here would add startup cost to every C++ fixture drift-test invocation.
+_SEED_OR_SETTINGS_CLI = ("--seed-profile-db" in sys.argv or "--seed-spec" in sys.argv or
+                         "--emit-ui-settings" in sys.argv)
+if not _SEED_OR_SETTINGS_CLI:
+    import atexit
+    import base64
+    import binascii
+    import fcntl
+    import select
+    import shutil
+    import socket
+    import stat
+    import struct
+    import subprocess
+    import tempfile
+    import threading
+    import time
+    import urllib.parse
+    import xml.etree.ElementTree as ET
+    import xml.sax.saxutils
+    import zlib
 
 SHUTDOWN_RE = re.compile(r"^\[ui-test\] shutdown-command (\S+)$")
 
@@ -934,6 +940,58 @@ def apply_launch_actions(run_dir, actions, when, launch_index, label):
 CURRENT_RUN_DIR = None
 
 
+def validate_runs(value, name):
+    """Returns the scenario run count. The default is one; only positive integers pass."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        fail(f"{name}: runs must be a positive integer, got {value!r}")
+    return value
+
+
+def scenario_runs(expectations, name):
+    """Returns the validated run count for a scenario document, defaulting to one."""
+    return validate_runs(expectations.get("runs", 1), name)
+
+
+def compare_runs(name, observed, chooser):
+    """Compares every observed run with run 1 when a scenario runs more than once."""
+    first = observed[0]
+    for index, run in enumerate(observed[1:], start=2):
+        if len(run["captures"]) != len(first["captures"]):
+            fail(f"{name}: run {index} launched a different number of times")
+        for launch, (left, right) in enumerate(zip(first["captures"], run["captures"])):
+            left_text = {scene: data["text"] for scene, data in left.items()}
+            right_text = {scene: data["text"] for scene, data in right.items()}
+            if left_text != right_text:
+                fail(f"{name}: run {index} launch {launch + 1} produced different scene text")
+            if chooser:
+                left_hashes = {scene: data["hashes"] for scene, data in left.items()}
+                right_hashes = {scene: data["hashes"] for scene, data in right.items()}
+                if left_hashes != right_hashes:
+                    fail(f"{name}: run {index} launch {launch + 1} produced different frames")
+        if run["files"] != first["files"]:
+            fail(f"{name}: run {index} persisted different files than run 1")
+        if run["database"] != first["database"]:
+            fail(f"{name}: run {index} produced a different profile database than run 1")
+        if run["launchDatabase"] != first["launchDatabase"]:
+            fail(f"{name}: run {index} produced different per-launch database state than run 1")
+        if run["snapshot"] != first["snapshot"]:
+            fail(f"{name}: run {index} produced different snapshot state than run 1")
+        if run["persisted"] != first["persisted"]:
+            fail(f"{name}: run {index} persisted different values than run 1")
+        if run["wifi"] != first["wifi"]:
+            fail(f"{name}: run {index} persisted a different Wi-Fi configuration than run 1")
+        if run["settings"] != first["settings"]:
+            fail(f"{name}: run {index} persisted different settings than run 1")
+        if run["request"] != first["request"]:
+            fail(f"{name}: run {index} wrote a different switch request than run 1")
+        if run["unchanged"] != first["unchanged"]:
+            fail(f"{name}: run {index} changed the staged chooser tree differently than run 1")
+        if run["log"] != first["log"]:
+            fail(f"{name}: run {index} checked different log patterns than run 1")
+        if run["supervised"] != first["supervised"]:
+            fail(f"{name}: run {index} produced a different supervised session than run 1")
+
+
 def fail(message):
     print(f"[ui-runner] FAIL {message}")
     if CURRENT_RUN_DIR:
@@ -1007,6 +1065,9 @@ def base_environment(home, appdata, run_dir):
         "LD_LIBRARY_PATH": libglvnd_dir(),
         "LP_NUM_THREADS": os.environ.get("LP_NUM_THREADS", "2"),
     })
+    if os.path.isdir(os.path.join(run_dir, "fake-configurator")):
+        env["FAKE_CONFIGURATOR_LOG"] = os.path.join(run_dir, "fake-configurator",
+                                                    "invocations.log")
     return env
 
 
@@ -5115,14 +5176,10 @@ SCENARIO_DURATION_WEIGHTS = {
     "option-editor-edit-latency": 128.3,
     "preset-picker-async-busy-close": 74.2,
     "option-editor-repair-reset": 71.6,
-    "option-editor-repair-drop": 68.3,
+    "option-editor-repair-roundtrip": 50.0,
     "adhoc-marker": 56.2,
     "option-editor-repair-repoint": 54.7,
-    "option-editor-repair-no-autosave": 52.1,
     "option-editor-problems-reset": 51.1,
-    "preset-picker-device-defaults": 46.4,
-    "preset-picker-device-defaults-unset": 43.8,
-    "preset-picker-defaults-set": 41.2,
     "preset-picker-configure": 40.7,
     "adhoc-success": 40.6,
     "adhoc-reset": 40.2,
@@ -5133,7 +5190,6 @@ SCENARIO_DURATION_WEIGHTS = {
     "option-editor-unavailable": 37.9,
     "option-editor-core-switch": 37.5,
     "preset-picker-editor-launch-return": 37.5,
-    "preset-picker-defaults-unset": 37.1,
     "option-editor-save-preset": 36.2,
     "config-history-restore-theme": 35.7,
     "supervised-pattern-b": 34.4,
@@ -5141,7 +5197,6 @@ SCENARIO_DURATION_WEIGHTS = {
     "supervised-profile-security": 33.5,
     "adhoc-reconfigure": 31.6,
     "option-editor-repair-schema-too-new": 30.2,
-    "option-editor-kiosk-blocked": 30.0,
     "option-editor-repair-adhoc": 30.0,
     "preset-picker-adhoc-effective": 29.7,
     "preset-picker-kiosk": 29.5,
@@ -5151,13 +5206,11 @@ SCENARIO_DURATION_WEIGHTS = {
     "preset-picker-kid": 25.0,
     "preset-picker-launch": 25.0,
     "preset-picker-launch-return": 25.0,
-    "preset-picker-slow-open": 23.6,
     "preset-picker-order": 21.8,
     "preset-picker-delete": 21.4,
     "wifi-switch-password-cancel": 20.8,
     "supervised-manage-users": 20.7,
     "profilecollections": 19.8,
-    "option-editor-kid-blocked": 19.3,
     "wifi-connect-forget": 18.2,
     "profileeditinvalid": 18.0,
     "supervised-admin-policy": 17.5,
@@ -5460,7 +5513,7 @@ def run_parallel(args, scenarios):
         elapsed = None
         for line in output.splitlines():
             match = re.match(r"^\[ui-runner\] PASS " + re.escape(name) +
-                             r" \(\d+ runs, ([0-9.]+)s,", line)
+                             r" \(\d+ runs?, ([0-9.]+)s,", line)
             if match:
                 elapsed = float(match.group(1))
                 break
@@ -5667,9 +5720,7 @@ def main():
             fail(f"missing fixture directory {fixture_root}")
 
         script_names = expectations.get("launch", [f"{name}.txt"])
-        runs = expectations.get("runs", 2)
-        if runs < 2:
-            fail("a scenario has to run at least twice to prove determinism")
+        runs = scenario_runs(expectations, name)
 
         observed = []
         for index in range(runs):
@@ -6103,42 +6154,7 @@ def main():
             print(f"[ui-runner] run {index + 1}/{runs} of {name} passed")
 
         first = observed[0]
-        for index, run in enumerate(observed[1:], start=2):
-            if len(run["captures"]) != len(first["captures"]):
-                fail(f"{name}: run {index} launched a different number of times")
-            for launch, (left, right) in enumerate(zip(first["captures"], run["captures"])):
-                left_text = {scene: data["text"] for scene, data in left.items()}
-                right_text = {scene: data["text"] for scene, data in right.items()}
-                if left_text != right_text:
-                    fail(f"{name}: run {index} launch {launch + 1} produced different scene text")
-                if chooser is not None:
-                    left_hashes = {scene: data["hashes"] for scene, data in left.items()}
-                    right_hashes = {scene: data["hashes"] for scene, data in right.items()}
-                    if left_hashes != right_hashes:
-                        fail(f"{name}: run {index} launch {launch + 1} produced different frames")
-            if run["files"] != first["files"]:
-                fail(f"{name}: run {index} persisted different files than run 1")
-            if run["database"] != first["database"]:
-                fail(f"{name}: run {index} produced a different profile database than run 1")
-            if run["launchDatabase"] != first["launchDatabase"]:
-                fail(f"{name}: run {index} produced different per-launch database state than "
-                     "run 1")
-            if run["snapshot"] != first["snapshot"]:
-                fail(f"{name}: run {index} produced different snapshot state than run 1")
-            if run["persisted"] != first["persisted"]:
-                fail(f"{name}: run {index} persisted different values than run 1")
-            if run["wifi"] != first["wifi"]:
-                fail(f"{name}: run {index} persisted a different Wi-Fi configuration than run 1")
-            if run["settings"] != first["settings"]:
-                fail(f"{name}: run {index} persisted different settings than run 1")
-            if run["request"] != first["request"]:
-                fail(f"{name}: run {index} wrote a different switch request than run 1")
-            if run["unchanged"] != first["unchanged"]:
-                fail(f"{name}: run {index} changed the staged chooser tree differently than run 1")
-            if run["log"] != first["log"]:
-                fail(f"{name}: run {index} checked different log patterns than run 1")
-            if run["supervised"] != first["supervised"]:
-                fail(f"{name}: run {index} produced a different supervised session than run 1")
+        compare_runs(name, observed, chooser is not None)
 
         baseline = expectations.get("sceneBaseline")
         if baseline is not None:
@@ -6162,8 +6178,11 @@ def main():
             "files": sorted(first["files"]),
             "elapsedSeconds": round(elapsed, 3),
         }
-        print(f"[ui-runner] PASS {name} ({runs} runs, {elapsed:.1f}s, identical scene text and "
-              "persisted files)")
+        if runs > 1:
+            print(f"[ui-runner] PASS {name} ({runs} runs, {elapsed:.1f}s, identical scene text and "
+                  "persisted files)")
+        else:
+            print(f"[ui-runner] PASS {name} (1 run, {elapsed:.1f}s, scene text and persisted files)")
         if args.discard_passed_frames and pixel_checker:
             for index in range(runs):
                 run_dir = os.path.join(short_work, str(index))

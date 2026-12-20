@@ -1,5 +1,4 @@
 {
-  "runs": 2,
   "chooser": {
     "fixture": "chooser-boot",
     "lastProfile": "david",
@@ -7,21 +6,12 @@
       "InputDeviceNotifications": false
     }
   },
-  "launch": [
-    "chooser-controller-no-escape.txt"
-  ],
+  "launch": ["chooser-controller-no-escape.txt"],
   "exitStatus": 0,
   "request": {
     "expect": "absent"
   },
   "unchanged": true,
-  "sameFrames": [
-    [
-      "idle-before",
-      "idle-after"
-    ]
-  ],
-  "logPresent": [
-    "Added controller with default configuration"
-  ]
+  "sameFrames": [["idle-before", "idle-after"]],
+  "logPresent": ["Added controller with default configuration"]
 }

@@ -1,5 +1,4 @@
 {
-  "runs": 2,
   "chooser": {
     "fixture": "chooser-boot",
     "lastProfile": "david",
@@ -7,15 +6,11 @@
       "InputDeviceNotifications": false
     }
   },
-  "launch": [
-    "chooser-controller-navigate.txt"
-  ],
+  "launch": ["chooser-controller-navigate.txt"],
   "exitStatus": 0,
   "request": {
     "expect": "absent"
   },
   "unchanged": true,
-  "logPresent": [
-    "Added controller with default configuration"
-  ]
+  "logPresent": ["Added controller with default configuration"]
 }

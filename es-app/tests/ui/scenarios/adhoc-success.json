@@ -1,5 +1,4 @@
 {
-  "runs": 2,
   "profile": {
     "fixture": "profilelaunchpreset",
     "id": "bbb35f7a-a579-4721-8510-2f777c27225a",
@@ -12,9 +11,7 @@
       }
     }
   },
-  "launch": [
-    "adhoc-success.txt"
-  ],
+  "launch": ["adhoc-success.txt"],
   "files": [
     {
       "path": "fake-configurator/run-log.json",

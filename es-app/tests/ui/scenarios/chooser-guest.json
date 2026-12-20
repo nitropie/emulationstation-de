@@ -1,5 +1,4 @@
 {
-  "runs": 2,
   "chooser": {
     "fixture": "chooser-boot",
     "toggles": {
@@ -8,9 +7,7 @@
     },
     "powerMenu": false
   },
-  "launch": [
-    "chooser-guest.txt"
-  ],
+  "launch": ["chooser-guest.txt"],
   "exitStatus": 42,
   "request": {
     "expect": "bytes",

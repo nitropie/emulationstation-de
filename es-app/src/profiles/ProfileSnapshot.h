@@ -16,6 +16,7 @@
 #include <string>
 
 #if defined(ES_DE_PROFILE_SNAPSHOT_TEST_HOOKS)
+#include <chrono>
 #include <functional>
 #if !defined(_WIN64) && !defined(__IOS__) && !defined(__ANDROID__)
 #include <sys/stat.h>
@@ -40,6 +41,9 @@ namespace ProfileSnapshot
     // Test-only seams, compiled only into the test object variants. Shipped es-app-objects has no
     // hook storage or injected entry point.
     struct TestHooks {
+        // Bounds the online backup wait in this test process. Production defaults to 2000 ms;
+        // tests can shorten the bound without changing the shipped timeout.
+        std::chrono::milliseconds backupTimeout {2000};
         // Runs after the private destination exists and before the backup starts; tests can lock
         // the destination to exercise bounded contention.
         std::function<void(const std::string& temporaryPath)> beforeBackup;

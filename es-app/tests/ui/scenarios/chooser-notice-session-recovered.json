@@ -1,5 +1,4 @@
 {
-  "runs": 2,
   "chooser": {
     "fixture": "chooser-boot",
     "lastProfile": "david",
@@ -8,9 +7,7 @@
       "message": "the session was recovered after a crash"
     }
   },
-  "launch": [
-    "chooser-notice-session-recovered.txt"
-  ],
+  "launch": ["chooser-notice-session-recovered.txt"],
   "exitStatus": 0,
   "request": {
     "expect": "absent"

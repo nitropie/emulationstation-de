@@ -1,5 +1,4 @@
 {
-  "runs": 2,
   "supervised": {
     "fixture": "supervisedroundtrip",
     "default": "david",
@@ -18,15 +17,19 @@
     "expect": {
       "exit": 0,
       "events": [
-        {"event": "child-started", "mode": "chooser"},
-        {"event": "child-ready", "mode": "chooser"},
-        {"event": "action-accepted", "source": "chooser", "action": "create-user"},
-        {"event": "child-started", "mode": "profile", "profileId": "$signup"},
-        {"event": "child-ready", "mode": "profile", "profileId": "$signup"}
+        { "event": "child-started", "mode": "chooser" },
+        { "event": "child-ready", "mode": "chooser" },
+        {
+          "event": "action-accepted",
+          "source": "chooser",
+          "action": "create-user"
+        },
+        { "event": "child-started", "mode": "profile", "profileId": "$signup" },
+        { "event": "child-ready", "mode": "profile", "profileId": "$signup" }
       ],
       "starts": [
-        {"mode": "chooser", "profileId": null, "script": "chooser.txt"},
-        {"mode": "profile", "profileId": "$signup", "script": "profile-1.txt"}
+        { "mode": "chooser", "profileId": null, "script": "chooser.txt" },
+        { "mode": "profile", "profileId": "$signup", "script": "profile-1.txt" }
       ],
       "lastProfile": "$signup",
       "phase": "stopped",

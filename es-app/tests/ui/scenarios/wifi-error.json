@@ -1,12 +1,9 @@
 {
-  "runs": 2,
   "fixture": "wifi",
   "wifiBackend": "required",
   "wifi": {
     "mock": "wifi-mock.json",
-    "logForbid": [
-      "zqx"
-    ],
+    "logForbid": ["zqx"],
     "rpc": [
       {
         "action": "wifi-set-powered",
@@ -27,9 +24,7 @@
         "passphrase": "zqx"
       }
     ],
-    "saved": [
-      "Home"
-    ],
+    "saved": ["Home"],
     "connected": null
   }
 }

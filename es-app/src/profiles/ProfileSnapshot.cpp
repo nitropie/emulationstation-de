@@ -548,15 +548,20 @@ namespace
                          std::string& error,
                          const Hooks* hooks)
     {
+#if defined(ES_DE_PROFILE_SNAPSHOT_TEST_HOOKS)
+        const auto backupTimeout {hooks != nullptr ? hooks->backupTimeout :
+                                                     std::chrono::milliseconds {kBackupTimeoutMs}};
+#else
         (void)hooks;
+        const auto backupTimeout {std::chrono::milliseconds {kBackupTimeoutMs}};
+#endif
         sqlite3_backup* backup {sqlite3_backup_init(destinationDb, "main", sourceDb, "main")};
         if (backup == nullptr) {
             error = "cannot start the pre-upgrade snapshot backup: " +
                     std::string {sqlite3_errmsg(destinationDb)};
             return false;
         }
-        const auto deadline {std::chrono::steady_clock::now() +
-                             std::chrono::milliseconds(kBackupTimeoutMs)};
+        const auto deadline {std::chrono::steady_clock::now() + backupTimeout};
         int stepStatus {SQLITE_OK};
         int lastRemaining {-1};
         int stalledSteps {0};

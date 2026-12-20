@@ -28,6 +28,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -694,6 +695,7 @@ TEST_CASE(snapshotFailsWithinBoundWhenDestinationIsLocked)
     bool hookCalled {false};
     RawDatabase lockHandle;
     ProfileSnapshot::TestHooks hooks;
+    hooks.backupTimeout = std::chrono::milliseconds {200};
     hooks.beforeBackup = [&](const std::string& temporaryPath) {
         hookCalled = true;
         EXPECT(openRaw(temporaryPath, SQLITE_OPEN_READWRITE, lockHandle));

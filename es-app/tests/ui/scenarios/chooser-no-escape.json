@@ -1,18 +1,13 @@
 {
-  "runs": 2,
   "chooser": {
     "fixture": "chooser-boot",
     "lastProfile": "david"
   },
-  "launch": [
-    "chooser-no-escape.txt"
-  ],
+  "launch": ["chooser-no-escape.txt"],
   "exitStatus": 0,
   "request": {
     "expect": "absent"
   },
   "unchanged": true,
-  "sameFrames": [
-    ["idle-before", "idle-after"]
-  ]
+  "sameFrames": [["idle-before", "idle-after"]]
 }

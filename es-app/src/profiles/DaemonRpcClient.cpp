@@ -15,13 +15,22 @@
 
 namespace
 {
-    constexpr auto sTransportBudget {std::chrono::seconds {3}};
-    constexpr const char* sTimeoutError {"the session daemon did not answer within 3 seconds"};
+    std::string timeoutError(const std::chrono::milliseconds timeout)
+    {
+        std::string message {"the session daemon did not answer within "};
+        if (timeout.count() >= 1000 && timeout.count() % 1000 == 0)
+            message += std::to_string(timeout.count() / 1000) + " seconds";
+        else
+            message += std::to_string(timeout.count()) + " ms";
+        return message;
+    }
 
-    bool budget_ok(const std::chrono::steady_clock::time_point deadline, std::string& error)
+    bool budget_ok(const std::chrono::steady_clock::time_point deadline,
+                   const std::chrono::milliseconds timeout,
+                   std::string& error)
     {
         if (std::chrono::steady_clock::now() >= deadline) {
-            error = sTimeoutError;
+            error = timeoutError(timeout);
             return false;
         }
         return true;
@@ -30,21 +39,22 @@ namespace
     bool wait_ready(const int fd,
                     const short events,
                     const std::chrono::steady_clock::time_point deadline,
+                    const std::chrono::milliseconds timeout,
                     std::string& error)
     {
         for (;;) {
-            if (!budget_ok(deadline, error))
+            if (!budget_ok(deadline, timeout, error))
                 return false;
             const auto remaining {std::chrono::duration_cast<std::chrono::milliseconds>(
                 deadline - std::chrono::steady_clock::now())};
             if (remaining.count() <= 0) {
-                error = sTimeoutError;
+                error = timeoutError(timeout);
                 return false;
             }
             pollfd descriptor {fd, events, 0};
-            const int timeout {static_cast<int>(
+            const int pollTimeout {static_cast<int>(
                 remaining.count() > 2147483647LL ? 2147483647LL : remaining.count())};
-            const int ready {::poll(&descriptor, 1, timeout)};
+            const int ready {::poll(&descriptor, 1, pollTimeout)};
             if (ready < 0) {
                 if (errno == EINTR)
                     continue;
@@ -52,7 +62,7 @@ namespace
                 return false;
             }
             if (ready == 0) {
-                error = sTimeoutError;
+                error = timeoutError(timeout);
                 return false;
             }
             return true;
@@ -65,13 +75,14 @@ namespace DaemonRpcClient
     bool send(const std::string& socketPath,
               const std::string& body,
               std::string& reply,
-              std::string& error)
+              std::string& error,
+              const std::chrono::milliseconds timeout)
     {
         if (socketPath.empty()) {
             error = "the session daemon socket is not set";
             return false;
         }
-        const auto deadline {std::chrono::steady_clock::now() + sTransportBudget};
+        const auto deadline {std::chrono::steady_clock::now() + timeout};
         sockaddr_un address {};
         address.sun_family = AF_UNIX;
 #if defined(__APPLE__)
@@ -109,7 +120,7 @@ namespace DaemonRpcClient
             return false;
         }
         if (status != 0) {
-            if (!wait_ready(fd, POLLOUT, deadline, error))
+            if (!wait_ready(fd, POLLOUT, deadline, timeout, error))
                 return false;
             int socketError {0};
             socklen_t length {sizeof(socketError)};
@@ -119,7 +130,7 @@ namespace DaemonRpcClient
                 return false;
             }
         }
-        if (!budget_ok(deadline, error))
+        if (!budget_ok(deadline, timeout, error))
             return false;
 
         const std::uint32_t length {static_cast<std::uint32_t>(body.size())};
@@ -131,7 +142,7 @@ namespace DaemonRpcClient
 
         std::size_t sent {0};
         while (sent < frame.size()) {
-            if (!budget_ok(deadline, error))
+            if (!budget_ok(deadline, timeout, error))
                 return false;
             const ssize_t written {
                 ::send(fd, frame.data() + sent, frame.size() - sent, MSG_NOSIGNAL)};
@@ -142,20 +153,20 @@ namespace DaemonRpcClient
             if (written < 0 && errno == EINTR)
                 continue;
             if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-                if (!wait_ready(fd, POLLOUT, deadline, error))
+                if (!wait_ready(fd, POLLOUT, deadline, timeout, error))
                     return false;
                 continue;
             }
             error = "cannot send the session request";
             return false;
         }
-        if (!budget_ok(deadline, error))
+        if (!budget_ok(deadline, timeout, error))
             return false;
 
         const auto receive = [&](char* into, const std::size_t count) {
             std::size_t got {0};
             while (got < count) {
-                if (!budget_ok(deadline, error))
+                if (!budget_ok(deadline, timeout, error))
                     return false;
                 const ssize_t read {::recv(fd, into + got, count - got, 0)};
                 if (read > 0) {
@@ -169,14 +180,14 @@ namespace DaemonRpcClient
                 if (errno == EINTR)
                     continue;
                 if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                    if (!wait_ready(fd, POLLIN, deadline, error))
+                    if (!wait_ready(fd, POLLIN, deadline, timeout, error))
                         return false;
                     continue;
                 }
                 error = "cannot read the session reply";
                 return false;
             }
-            return budget_ok(deadline, error);
+            return budget_ok(deadline, timeout, error);
         };
 
         unsigned char header[4] {};

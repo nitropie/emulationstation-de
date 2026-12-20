@@ -1,5 +1,4 @@
 {
-  "runs": 2,
   "chooser": {
     "fixture": "chooser-boot",
     "loginFacts": {
@@ -12,9 +11,7 @@
       "InputDeviceNotifications": false
     }
   },
-  "launch": [
-    "chooser-login-controller.txt"
-  ],
+  "launch": ["chooser-login-controller.txt"],
   "exitStatus": 42,
   "request": {
     "expect": "bytes",

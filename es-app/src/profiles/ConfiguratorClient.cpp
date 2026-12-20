@@ -879,6 +879,9 @@ namespace
                     break;
                 }
             }
+            // A reaped child with both output pipes closed has no further work to wait for.
+            if (exited && outClosed && errClosed)
+                break;
 
             const auto elapsed {std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::steady_clock::now() - start)};

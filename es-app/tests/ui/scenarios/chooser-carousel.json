@@ -1,5 +1,4 @@
 {
-  "runs": 2,
   "chooser": {
     "fixture": "chooser-boot",
     "lastProfile": "david",
@@ -8,9 +7,7 @@
       "allowSelfSignup": true
     }
   },
-  "launch": [
-    "chooser-carousel.txt"
-  ],
+  "launch": ["chooser-carousel.txt"],
   "exitStatus": 0,
   "request": {
     "expect": "absent"

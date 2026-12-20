@@ -1,15 +1,20 @@
 {
-  "runs": 2,
   "profile": {
-    "fixture": "profilepresetpickerdevicedefaults",
+    "fixture": "profilepresetpicker",
     "id": "bbb35f7a-a579-4721-8510-2f777c27225a",
     "metadata": "profile.json",
     "role": "user"
   },
   "launch": [
+    "preset-picker-device-defaults.txt",
     "preset-picker-device-defaults-unset.txt"
   ],
   "database": [
+    {
+      "path": "profile/profile.db",
+      "golden": "dump-preset-picker-device-defaults-set.json",
+      "afterLaunch": 1
+    },
     {
       "path": "profile/profile.db",
       "golden": "dump-preset-picker-device-defaults-unset.json"

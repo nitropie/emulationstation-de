@@ -1,5 +1,4 @@
 {
-  "runs": 2,
   "chooser": {
     "fixture": "chooser-boot",
     "lastProfile": "david",
@@ -7,18 +6,11 @@
       "ScreensaverTimer": 1
     }
   },
-  "launch": [
-    "chooser-screensaver.txt"
-  ],
+  "launch": ["chooser-screensaver.txt"],
   "exitStatus": 0,
   "request": {
     "expect": "absent"
   },
   "unchanged": true,
-  "differentFrames": [
-    [
-      "chooser-idle",
-      "chooser-dimmed"
-    ]
-  ]
+  "differentFrames": [["chooser-idle", "chooser-dimmed"]]
 }

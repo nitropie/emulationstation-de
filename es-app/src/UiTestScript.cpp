@@ -8,6 +8,7 @@
 
 #include "UiTestScript.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <sstream>
 
@@ -208,6 +209,46 @@ bool UiTest::parseScript(const std::string& script, std::vector<Step>& steps, st
                 return fail("wait-frames takes one argument");
             if (!parseFrames(tokens[1], step.frames, error))
                 return fail(error);
+        }
+        else if (verb == "wait-file") {
+            step.verb = Verb::waitFile;
+            if (tokens.size() != 4)
+                return fail("wait-file takes a path, text and frame budget");
+            if (!tokens[1].quoted || tokens[1].value.empty())
+                return fail("wait-file needs a quoted, non-empty path");
+            const std::string& path {tokens[1].value};
+            const bool escapes {(!path.empty() && path.front() == '/') ||
+                                path.find('\\') != std::string::npos || path == ".." ||
+                                path.rfind("../", 0) == 0 ||
+                                path.find("/../") != std::string::npos ||
+                                (path.size() >= 3 && path.compare(path.size() - 3, 3, "/..") == 0)};
+            if (escapes)
+                return fail("wait-file needs a relative path inside the run directory");
+            if (path != UiTest::sCompletionLogPath)
+                return fail(std::string {"wait-file only reads "} + UiTest::sCompletionLogPath);
+            if (!tokens[2].quoted || tokens[2].value.empty())
+                return fail("wait-file needs quoted, non-empty text");
+            step.text = path;
+            step.name = tokens[2].value;
+            if (!parseFrames(tokens[3], step.frames, error))
+                return fail(error);
+        }
+        else if (verb == "release") {
+            step.verb = Verb::release;
+            if (tokens.size() != 2)
+                return fail("release takes one argument");
+            if (!tokens[1].quoted || tokens[1].value.empty())
+                return fail("release needs a quoted, non-empty name");
+            const std::string& name {tokens[1].value};
+            if (name == "." || name == ".." ||
+                std::any_of(name.begin(), name.end(), [](const char character) {
+                    return !((character >= 'a' && character <= 'z') ||
+                             (character >= 'A' && character <= 'Z') ||
+                             (character >= '0' && character <= '9') || character == '-' ||
+                             character == '_');
+                }))
+                return fail("release name must use letters, digits, '-' or '_'");
+            step.text = name;
         }
         else if (verb == "wait-text") {
             step.verb = Verb::waitText;

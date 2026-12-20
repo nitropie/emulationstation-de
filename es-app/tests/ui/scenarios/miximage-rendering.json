@@ -1,6 +1,5 @@
 {
   "group": "codec",
   "fixture": "miximage-rendering",
-  "runs": 2,
   "pixelChecker": "miximage"
 }

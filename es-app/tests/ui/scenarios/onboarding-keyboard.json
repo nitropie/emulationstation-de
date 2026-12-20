@@ -1,5 +1,4 @@
 {
-  "runs": 2,
   "chooser": {
     "fixture": "chooser-boot",
     "onboarding": true,
@@ -8,9 +7,7 @@
       "VirtualKeyboard": false
     }
   },
-  "launch": [
-    "onboarding-keyboard.txt"
-  ],
+  "launch": ["onboarding-keyboard.txt"],
   "exitStatus": 42,
   "request": {
     "expect": "bytes",

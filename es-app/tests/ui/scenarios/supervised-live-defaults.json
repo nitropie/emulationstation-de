@@ -1,5 +1,4 @@
 {
-  "runs": 2,
   "supervised": {
     "fixture": "supervisedroundtrip",
     "default": "david",
@@ -142,9 +141,7 @@
           }
         },
         "profileSettingsAbsent": {
-          "david": [
-            "ThemeFontSize"
-          ]
+          "david": ["ThemeFontSize"]
         }
       }
     ],

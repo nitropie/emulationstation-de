@@ -22,6 +22,8 @@ namespace UiTest
         waitFrames,
         waitText,
         waitView,
+        waitFile,
+        release,
         assertText,
         assertAbsent,
         assertCursor,
@@ -60,6 +62,9 @@ namespace UiTest
 
     // The largest accepted frame budget or frame count.
     constexpr int sMaxFrames {100000};
+
+    // The only harness log wait-file may poll: fake configurator start/completion markers.
+    constexpr const char* sCompletionLogPath {"fake-configurator/invocations.log"};
 } // namespace UiTest
 
 #endif // ES_APP_UI_TEST_SCRIPT_H

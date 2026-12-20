@@ -26,6 +26,9 @@ namespace
     namespace fs = std::filesystem;
     using namespace std::chrono_literals;
 
+    constexpr auto sTestBudget {200ms};
+    constexpr const char* sTestBudgetText {"within 200 ms"};
+
     bool send_all(const int fd, const void* data, const std::size_t size)
     {
         const char* bytes {static_cast<const char*>(data)};
@@ -194,7 +197,7 @@ namespace
         {
             while (!mStop.load()) {
                 pollfd descriptor {mListen, POLLIN, 0};
-                const int ready {::poll(&descriptor, 1, 50)};
+                const int ready {::poll(&descriptor, 1, 5)};
                 if (ready < 0 && errno == EINTR)
                     continue;
                 if (ready <= 0)
@@ -206,7 +209,7 @@ namespace
                 std::lock_guard<std::mutex> lock {mMutex};
                 mHandlers.emplace_back([this, connection] {
                     while (!mStop.load())
-                        std::this_thread::sleep_for(20ms);
+                        std::this_thread::sleep_for(5ms);
                     ::close(connection);
                 });
             }
@@ -233,28 +236,28 @@ TEST_CASE(daemonRpcClientSucceedsWithinTheBudget)
 {
     SocketServer server {[](const int fd) {
         read_request(fd);
-        std::this_thread::sleep_for(100ms);
+        std::this_thread::sleep_for(30ms);
         write_frame(fd, R"({"status":"ok"})");
     }};
     const auto started {std::chrono::steady_clock::now()};
     std::string reply;
     std::string error;
-    EXPECT(DaemonRpcClient::send(server.path(), "{\"request\":true}", reply, error));
+    EXPECT(DaemonRpcClient::send(server.path(), "{\"request\":true}", reply, error, sTestBudget));
     EXPECT(error.empty());
     EXPECT(reply == R"({"status":"ok"})");
-    EXPECT(elapsed(started) < 1500ms);
+    EXPECT(elapsed(started) < 600ms);
 }
 
 TEST_CASE(daemonRpcClientFailsAStalledPeerWithinTheBudget)
 {
-    SocketServer server {[](const int) { std::this_thread::sleep_for(4000ms); }};
+    SocketServer server {[](const int) { std::this_thread::sleep_for(300ms); }};
     const auto started {std::chrono::steady_clock::now()};
     std::string reply;
     std::string error;
-    EXPECT(!DaemonRpcClient::send(server.path(), "{}", reply, error));
-    EXPECT(error.find("3 seconds") != std::string::npos);
-    EXPECT(elapsed(started) >= 2800ms);
-    EXPECT(elapsed(started) < 4500ms);
+    EXPECT(!DaemonRpcClient::send(server.path(), "{}", reply, error, sTestBudget));
+    EXPECT(error.find(sTestBudgetText) != std::string::npos);
+    EXPECT(elapsed(started) >= 150ms);
+    EXPECT(elapsed(started) < 1200ms);
 }
 
 TEST_CASE(daemonRpcClientSharesTheBudgetAcrossATrickledHeader)
@@ -263,16 +266,16 @@ TEST_CASE(daemonRpcClientSharesTheBudgetAcrossATrickledHeader)
         read_request(fd);
         const std::string body {"ok!"};
         const std::string bytes {frame(body)};
-        trickle(fd, bytes.substr(0, 4), 600ms);
-        trickle(fd, bytes.substr(4), 400ms);
+        trickle(fd, bytes.substr(0, 4), 25ms);
+        trickle(fd, bytes.substr(4), 60ms);
     }};
     const auto started {std::chrono::steady_clock::now()};
     std::string reply;
     std::string error;
-    EXPECT(!DaemonRpcClient::send(server.path(), "{}", reply, error));
-    EXPECT(error.find("3 seconds") != std::string::npos);
-    EXPECT(elapsed(started) >= 2800ms);
-    EXPECT(elapsed(started) < 4500ms);
+    EXPECT(!DaemonRpcClient::send(server.path(), "{}", reply, error, sTestBudget));
+    EXPECT(error.find(sTestBudgetText) != std::string::npos);
+    EXPECT(elapsed(started) >= 150ms);
+    EXPECT(elapsed(started) < 1200ms);
 }
 
 TEST_CASE(daemonRpcClientFailsContinuedProgressPastTheBudget)
@@ -281,16 +284,16 @@ TEST_CASE(daemonRpcClientFailsContinuedProgressPastTheBudget)
         read_request(fd);
         const std::string body {"okay!"};
         const std::string bytes {frame(body)};
-        trickle(fd, bytes.substr(0, 4), 400ms);
-        trickle(fd, bytes.substr(4), 400ms);
+        trickle(fd, bytes.substr(0, 4), 25ms);
+        trickle(fd, bytes.substr(4), 60ms);
     }};
     const auto started {std::chrono::steady_clock::now()};
     std::string reply;
     std::string error;
-    EXPECT(!DaemonRpcClient::send(server.path(), "{}", reply, error));
-    EXPECT(error.find("3 seconds") != std::string::npos);
-    EXPECT(elapsed(started) >= 2800ms);
-    EXPECT(elapsed(started) < 4500ms);
+    EXPECT(!DaemonRpcClient::send(server.path(), "{}", reply, error, sTestBudget));
+    EXPECT(error.find(sTestBudgetText) != std::string::npos);
+    EXPECT(elapsed(started) >= 150ms);
+    EXPECT(elapsed(started) < 1200ms);
 }
 
 TEST_CASE(daemonRpcClientSharesTheBudgetAcrossATrickledBody)
@@ -299,29 +302,29 @@ TEST_CASE(daemonRpcClientSharesTheBudgetAcrossATrickledBody)
         read_request(fd);
         const std::string body {"1234567890"};
         const std::string bytes {frame(body)};
-        trickle(fd, bytes.substr(0, 4), 100ms);
-        trickle(fd, bytes.substr(4), 300ms);
+        trickle(fd, bytes.substr(0, 4), 15ms);
+        trickle(fd, bytes.substr(4), 30ms);
     }};
     const auto started {std::chrono::steady_clock::now()};
     std::string reply;
     std::string error;
-    EXPECT(!DaemonRpcClient::send(server.path(), "{}", reply, error));
-    EXPECT(error.find("3 seconds") != std::string::npos);
-    EXPECT(elapsed(started) >= 2800ms);
-    EXPECT(elapsed(started) < 4500ms);
+    EXPECT(!DaemonRpcClient::send(server.path(), "{}", reply, error, sTestBudget));
+    EXPECT(error.find(sTestBudgetText) != std::string::npos);
+    EXPECT(elapsed(started) >= 150ms);
+    EXPECT(elapsed(started) < 1200ms);
 }
 
 TEST_CASE(daemonRpcClientBudgetsAStalledSend)
 {
-    SocketServer server {[](const int) { std::this_thread::sleep_for(4000ms); }};
+    SocketServer server {[](const int) { std::this_thread::sleep_for(300ms); }};
     const std::string body(32U * 1024U * 1024U, 'x');
     const auto started {std::chrono::steady_clock::now()};
     std::string reply;
     std::string error;
-    EXPECT(!DaemonRpcClient::send(server.path(), body, reply, error));
-    EXPECT(error.find("3 seconds") != std::string::npos);
-    EXPECT(elapsed(started) >= 2800ms);
-    EXPECT(elapsed(started) < 4500ms);
+    EXPECT(!DaemonRpcClient::send(server.path(), body, reply, error, sTestBudget));
+    EXPECT(error.find(sTestBudgetText) != std::string::npos);
+    EXPECT(elapsed(started) >= 150ms);
+    EXPECT(elapsed(started) < 1200ms);
 }
 
 TEST_CASE(daemonRpcClientDoesNotRetryAStalledSend)
@@ -331,10 +334,10 @@ TEST_CASE(daemonRpcClientDoesNotRetryAStalledSend)
     const auto started {std::chrono::steady_clock::now()};
     std::string reply;
     std::string error;
-    EXPECT(!DaemonRpcClient::send(server.path(), body, reply, error));
-    EXPECT(error.find("3 seconds") != std::string::npos);
-    EXPECT(elapsed(started) >= 2800ms);
-    EXPECT(elapsed(started) < 4500ms);
-    std::this_thread::sleep_for(300ms);
+    EXPECT(!DaemonRpcClient::send(server.path(), body, reply, error, sTestBudget));
+    EXPECT(error.find(sTestBudgetText) != std::string::npos);
+    EXPECT(elapsed(started) >= 150ms);
+    EXPECT(elapsed(started) < 1200ms);
+    std::this_thread::sleep_for(100ms);
     EXPECT(server.connectionCount() == 1);
 }

@@ -1,21 +1,16 @@
 {
-  "runs": 2,
   "chooser": {
     "fixture": "chooser-boot",
     "lastProfile": "david",
     "invalidNotice": "{not json\n"
   },
-  "launch": [
-    "chooser-notice-invalid.txt"
-  ],
+  "launch": ["chooser-notice-invalid.txt"],
   "exitStatus": 0,
   "request": {
     "expect": "absent"
   },
   "unchanged": true,
-  "logPresent": [
-    "session notice ignored"
-  ],
+  "logPresent": ["session notice ignored"],
   "sceneBaseline": {
     "scenario": "chooser-boot",
     "capture": "chooser-boot",

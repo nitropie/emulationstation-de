@@ -4,15 +4,15 @@
 wait-text "Super Nintendo Entertainment System" 600
 key right down
 key right up
-wait-frames 30
+wait-frames 5
 key return down
 key return up
 wait-view gamelist 300
-wait-frames 60
+wait-frames 20
 assert-cursor "fixture"
 key return down
 key return up
-wait-frames 120
+wait-frames 30
 assert-cursor "First Game"
 
 key f1 down
@@ -26,7 +26,7 @@ key down down
 key down up
 key return down
 key return up
-wait-frames 60
+wait-frames 20
 
 # The options dialog closed; the collection is now being edited.
 key escape down
@@ -69,7 +69,7 @@ wait-text "Finish editing the collection before logging out." 300
 capture refusal
 key return down
 key return up
-wait-frames 20
+wait-frames 5
 assert-cursor "First Game"
 assert-absent "Finish editing the collection before logging out."
 quit

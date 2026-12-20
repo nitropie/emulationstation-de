@@ -1,12 +1,9 @@
 {
-  "runs": 2,
   "fixture": "wifi",
   "wifiBackend": "required",
   "wifi": {
     "mock": "wifi-scan-error-mock.json",
-    "rpc": [
-      {"action": "wifi-start-scan"}
-    ],
+    "rpc": [{ "action": "wifi-start-scan" }],
     "saved": ["Home"],
     "connected": null
   }

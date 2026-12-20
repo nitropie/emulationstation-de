@@ -8,7 +8,7 @@ capture system-view
 key return down
 key return up
 wait-view gamelist 300
-wait-frames 60
+wait-frames 20
 
 # Open the gamelist options and the metadata editor for the only game.
 controller back down
@@ -31,7 +31,7 @@ key down down
 key down up
 key return down
 key return up
-wait-frames 20
+wait-frames 5
 capture hidden-toggled
 
 key backspace down
@@ -39,12 +39,12 @@ key backspace up
 wait-text "SAVE CHANGES?" 300
 controller a down
 controller a up
-wait-frames 60
+wait-frames 20
 
 # The editor was pushed from the gamelist options, so close that menu first.
 key backspace down
 key backspace up
-wait-frames 30
+wait-frames 10
 
 # The game is no longer visible, so the system has no visible games left.
 assert-absent "Fixture game for the native UI scenario."
@@ -99,7 +99,7 @@ key up up
 key return down
 key return up
 wait-text "RESCAN ROM DIRECTORY" 300
-wait-frames 30
+wait-frames 10
 key return down
 key return up
 wait-text "THIS WILL RESCAN YOUR ROM DIRECTORY" 300

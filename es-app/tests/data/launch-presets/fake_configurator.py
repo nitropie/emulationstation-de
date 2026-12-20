@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
 """Fake nitropod configurator implementing the protocol v2 documents for unit tests."""
 
-import argparse
 import json
 import os
 import sys
 import time
-from pathlib import Path
 
 
 def emit_error(code, message, path=None):
@@ -22,23 +20,41 @@ def emit_error(code, message, path=None):
     sys.exit(78)
 
 
-class ConfiguratorArgumentParser(argparse.ArgumentParser):
-    def error(self, message):
-        emit_error("usage", message)
-
-
 def parse_arguments(arguments):
-    parser = ConfiguratorArgumentParser(prog="fake_configurator.py", add_help=False)
-    parser.add_argument("--launcher")
-    subparsers = parser.add_subparsers(
-        dest="command", required=True, parser_class=ConfiguratorArgumentParser
-    )
-    for command in ("options", "presets", "validate", "repair", "run"):
-        subparser = subparsers.add_parser(command, add_help=False)
-        subparser.add_argument("--system", required=True)
-        if command in ("options", "validate", "repair", "run"):
-            subparser.add_argument("--config", required=False)
-    return parser.parse_args(arguments)
+    command = None
+    system = None
+    config = None
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        if argument == "--launcher":
+            if index + 1 >= len(arguments):
+                emit_error("usage", "--launcher: expected one argument")
+            index += 2
+        elif argument in ("options", "presets", "validate", "repair", "run"):
+            if command is not None:
+                emit_error("usage", f"unrecognized arguments: {argument}")
+            command = argument
+            index += 1
+        elif argument == "--system":
+            if index + 1 >= len(arguments):
+                emit_error("usage", "--system: expected one argument")
+            system = arguments[index + 1]
+            index += 2
+        elif argument == "--config":
+            if index + 1 >= len(arguments):
+                emit_error("usage", "--config: expected one argument")
+            config = arguments[index + 1]
+            index += 2
+        else:
+            emit_error("usage", f"unrecognized arguments: {argument}")
+    if command is None:
+        emit_error("usage", "the following arguments are required: command")
+    if system is None:
+        emit_error("usage", "the following arguments are required: --system")
+    if config is not None and command not in ("options", "validate", "repair", "run"):
+        emit_error("usage", f"unrecognized arguments: --config for {command}")
+    return command, system, config
 
 
 def log_invocation(command, system):
@@ -52,9 +68,10 @@ def log_invocation(command, system):
 
 
 def read_fixture(name):
-    path = Path(__file__).with_name(name)
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name)
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        with open(path, encoding="utf-8") as handle:
+            return json.load(handle)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         emit_error("config_error", f"cannot read fixture {name}: {error}")
 
@@ -63,7 +80,8 @@ def read_config(config_path):
     if not config_path:
         emit_error("usage", "missing --config")
     try:
-        return json.loads(Path(config_path).read_text(encoding="utf-8"))
+        with open(config_path, encoding="utf-8") as handle:
+            return json.load(handle)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         emit_error("config_error", f"invalid preset: {error}")
 
@@ -98,11 +116,10 @@ def problem_for_config(config):
 
 
 def main():
-    options = parse_arguments(sys.argv[1:])
-    system = options.system
+    command, system, config_path = parse_arguments(sys.argv[1:])
     if not isinstance(system, str) or not system:
         emit_error("usage", "missing --system")
-    log_invocation(options.command, system)
+    log_invocation(command, system)
 
     if system == "slow":
         time.sleep(3)
@@ -115,11 +132,11 @@ def main():
         sys.stderr.write("fake diagnostics\n")
         return 2
 
-    if options.command == "options":
+    if command == "options":
         document = read_fixture("options.json")
         document["system"] = system
-        if options.config:
-            config = read_config(options.config)
+        if config_path:
+            config = read_config(config_path)
             schema, _ = problem_for_config(config)
             if schema is not None:
                 emit_error("unknown_schema_id", "preset is not a supported document")
@@ -127,16 +144,16 @@ def main():
         print(json.dumps(document))
         return 0
 
-    if options.command == "presets":
+    if command == "presets":
         document = read_fixture(f"presets-{system}.json")
         document["system"] = system
         print(json.dumps(document))
         return 0
 
-    config = read_config(options.config)
+    config = read_config(config_path)
     kind, template = problem_for_config(config)
 
-    if options.command == "validate":
+    if command == "validate":
         if kind is not None:
             problem = {"path": "$", "kind": kind}
             print(
@@ -174,7 +191,7 @@ def main():
         )
         return 0
 
-    if options.command == "repair":
+    if command == "repair":
         if kind is not None:
             emit_error("unknown_schema_id", "preset is not a supported document")
         selection = config.get("selection", {})
@@ -192,7 +209,7 @@ def main():
         print(json.dumps(config))
         return 0
 
-    if options.command == "run":
+    if command == "run":
         if kind is not None:
             emit_error("config_error", f"preset is incompatible: $: {kind}", path="$")
         selection = config.get("selection", {})

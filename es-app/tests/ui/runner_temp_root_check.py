@@ -11,6 +11,7 @@ Run from the repository root:
 """
 
 import contextlib
+import copy
 import importlib.util
 import io
 import json
@@ -197,6 +198,100 @@ def check_default_jobs(runner, root):
         assert runner.default_jobs() == 1, runner.default_jobs()
     finally:
         runner.os.cpu_count = original
+
+
+def check_runs_validation(runner, root):
+    assert runner.validate_runs(1, "demo") == 1
+    assert runner.validate_runs(2, "demo") == 2
+    assert runner.scenario_runs({}, "demo") == 1
+    assert runner.scenario_runs({"runs": 2}, "demo") == 2
+    for value in (0, -1, "2", 2.5, True, False, None, [], {}):
+        expect_runner_failure(lambda value=value: runner.validate_runs(value, "demo"),
+                              "runs must be a positive integer")
+        expect_runner_failure(lambda value=value: runner.scenario_runs({"runs": value}, "demo"),
+                              "runs must be a positive integer")
+
+
+def check_scenario_runs_policy(runner, root):
+    sentinels = {
+        "chooser-boot", "favourite", "profilesave", "profilelaunch",
+        "preset-picker-list", "wifi-connect-forget", "supervised-switch-roundtrip",
+        "gif-replacement",
+    }
+    present = set()
+    for filename in sorted(os.listdir(SCENARIOS)):
+        if not filename.endswith(".json"):
+            continue
+        name = filename[:-5]
+        with open(os.path.join(SCENARIOS, filename), encoding="utf-8") as handle:
+            document = json.load(handle)
+        runs = runner.scenario_runs(document, name)
+        if name in sentinels:
+            present.add(name)
+            assert document.get("runs") == 2, (name, document.get("runs"))
+            assert runs == 2, (name, runs)
+        else:
+            assert "runs" not in document, f"{name} must use the runs=1 default"
+            assert runs == 1, (name, runs)
+    assert present == sentinels, sorted(sentinels - present)
+
+
+def observed_run_payload():
+    return {
+        "captures": [{"scene": {"hashes": ["hash"], "text": ["TEXT"]}}],
+        "files": {"file": "bytes"},
+        "database": {"profile/profile.db": {"dump": []}},
+        "launchDatabase": [{"launch": 1, "state": {"dump": []}}],
+        "snapshot": {"checks": 1, "stableAcrossLaunches": True},
+        "persisted": {"game": {"favorite": "false"}},
+        "wifi": {"requests": []},
+        "settings": {"ShowHiddenGames": "false"},
+        "request": {"expect": "absent"},
+        "unchanged": {"identical": True, "entries": 1},
+        "log": {"present": {}},
+        "supervised": {"phases": []},
+    }
+
+
+def check_multi_run_divergence(runner, root):
+    first = observed_run_payload()
+    runner.compare_runs("demo", [first, copy.deepcopy(first)], False)
+
+    def diverges(mutate, contains, chooser=False):
+        second = copy.deepcopy(first)
+        mutate(second)
+        expect_runner_failure(lambda: runner.compare_runs("demo", [first, second], chooser),
+                              contains)
+
+    diverges(lambda run: run["captures"].append({}), "different number of times")
+    diverges(lambda run: run["captures"][0]["scene"].update(text=["OTHER"]),
+             "different scene text")
+    diverges(lambda run: run["captures"][0]["scene"].update(hashes=["other"]),
+             "different frames", chooser=True)
+    # Frame hashes are only part of the comparison for chooser scenarios; other scenarios
+    # compare scene text and their persisted state.
+    runner.compare_runs(
+        "demo",
+        [first, {**copy.deepcopy(first),
+                 "captures": [{"scene": {"hashes": ["other"], "text": ["TEXT"]}}]}],
+        False)
+    for field, value, message in (
+        ("files", {"file": "other"}, "persisted different files"),
+        ("database", {"profile/profile.db": {"dump": ["other"]}}, "different profile database"),
+        ("launchDatabase", [{"launch": 1, "state": {"dump": ["other"]}}],
+         "different per-launch database state"),
+        ("snapshot", {"checks": 2, "stableAcrossLaunches": False},
+         "different snapshot state"),
+        ("persisted", {"game": {"favorite": "true"}}, "persisted different values"),
+        ("wifi", {"requests": [{"action": "other"}]}, "different Wi-Fi configuration"),
+        ("settings", {"ShowHiddenGames": "true"}, "different settings"),
+        ("request", {"expect": "bytes"}, "different switch request"),
+        ("unchanged", {"identical": False, "entries": 2},
+         "changed the staged chooser tree differently"),
+        ("log", {"present": {"other": 1}}, "different log patterns"),
+        ("supervised", {"phases": [{"exit": 1}]}, "different supervised session"),
+    ):
+        diverges(lambda run, field=field, value=value: run.__setitem__(field, value), message)
 
 
 def check_shard_validation(runner, root):
@@ -567,6 +662,9 @@ def main():
         ("cli_options", check_cli_options),
         ("lp_num_threads_default_and_override", check_lp_num_threads_default_and_override),
         ("default_jobs", check_default_jobs),
+        ("runs_validation", check_runs_validation),
+        ("scenario_runs_policy", check_scenario_runs_policy),
+        ("multi_run_divergence", check_multi_run_divergence),
         ("shard_validation", check_shard_validation),
         ("shard_coverage", check_shard_coverage),
         ("shard_lpt_balance", check_shard_lpt_balance),

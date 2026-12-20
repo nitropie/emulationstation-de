@@ -1,5 +1,4 @@
 {
-  "runs": 2,
   "supervised": {
     "fixture": "supervisedroundtrip",
     "default": "david",
@@ -53,18 +52,8 @@
       ],
       "lastProfile": "david",
       "phase": "stopped",
-      "sameFrames": [
-        [
-          "policy-locked-before",
-          "policy-locked-after"
-        ]
-      ],
-      "differentFrames": [
-        [
-          "policy-free-before",
-          "policy-free-after"
-        ]
-      ],
+      "sameFrames": [["policy-locked-before", "policy-locked-after"]],
+      "differentFrames": [["policy-free-before", "policy-free-after"]],
       "changedPaths": {
         "david": [
           "home/ES-DE/collections",
@@ -83,8 +72,6 @@
     },
     "last": "david",
     "resume": "david",
-    "writes": [
-      "MaxVRAM"
-    ]
+    "writes": ["MaxVRAM"]
   }
 }

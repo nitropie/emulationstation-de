@@ -47,6 +47,48 @@ def log_invocation(command, system):
             emit_error("config_error", f"cannot write the invocation log: {error}")
 
 
+def log_completion(command, system, detail=""):
+    path = os.environ.get("FAKE_CONFIGURATOR_LOG")
+    if path:
+        try:
+            with open(path, "a", encoding="utf-8") as handle:
+                line = f"done {command} {system}"
+                if detail:
+                    line += f" {detail}"
+                handle.write(line + "\n")
+        except OSError as error:
+            emit_error("config_error", f"cannot write the completion log: {error}")
+
+
+def selection_detail(config):
+    if not isinstance(config, dict):
+        return ""
+    selection = config.get("selection")
+    if not isinstance(selection, dict) or not selection:
+        return ""
+    values = []
+    for key in sorted(selection):
+        value = selection[key]
+        if isinstance(value, bool):
+            text = "true" if value else "false"
+        elif value is None:
+            text = "null"
+        else:
+            text = str(value)
+        values.append(f"{key}={text}")
+    return " ".join(values)
+
+
+
+def wait_for_release(name, timeout=10.0):
+    marker = Path(__file__).with_name(name)
+    deadline = time.monotonic() + timeout
+    while not marker.is_dir():
+        if time.monotonic() >= deadline:
+            emit_error("config_error", f"timed out waiting for release {name}")
+        time.sleep(0.01)
+
+
 def read_fixture(name):
     path = Path(__file__).with_name(name)
     try:
@@ -407,8 +449,14 @@ def main():
                        item.get("rule") == payload.get("rule") for item in existing):
                     continue
                 existing.append(payload)
+        detail = selection_detail(config)
         time.sleep(delay_seconds("options", config))
+        selection = config.get("selection", {}) if isinstance(config, dict) else {}
+        if isinstance(selection, dict) and selection.get("config.video_threaded") == "false":
+            wait_for_release("release-slow-options")
         print(json.dumps(document))
+        sys.stdout.flush()
+        log_completion("options", system, detail)
         return 0
 
     if command == "presets":
@@ -416,6 +464,8 @@ def main():
         document["system"] = system
         time.sleep(delay_seconds("presets"))
         print(json.dumps(document))
+        sys.stdout.flush()
+        log_completion("presets", system)
         return 0
 
     config_path = option_value(rest, "--config")

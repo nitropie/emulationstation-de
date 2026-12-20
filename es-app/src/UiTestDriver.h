@@ -5,7 +5,8 @@
 //
 //  Native UI test driver. It is compiled into the frontend, but it only activates when
 //  ES_DE_UI_TEST_SCRIPT names a scenario file. The driver injects SDL input events, reads the
-//  rendered scene and quits; it has no shell, file-write or network facility.
+//  rendered scene, reads the confined harness log and writes confined release markers under
+//  fake-configurator; it has no shell or network facility.
 //
 
 #ifndef ES_APP_UI_TEST_DRIVER_H

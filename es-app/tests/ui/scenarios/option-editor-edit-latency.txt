@@ -41,8 +41,11 @@ wait-text "template=nes-retroarch core[" 3000
 wait-text "config.video_threaded[explicit=1,available=1,value=true,default=true,problems=]" 3000
 assert-absent "UPDATING OPTIONS..."
 
-# Wait past the slow first response; it must be dropped and must not overwrite the newer rows.
-wait-frames 2400
+# Wait for the slow first response to finish, then pump its stale completion; it must be
+# dropped and must not overwrite the newer rows.
+release "slow-options"
+wait-file "fake-configurator/invocations.log" "done options nes config.video_threaded=false" 600
+wait-frames 200
 assert-text "config.video_threaded[explicit=1,available=1,value=true,default=true,problems=]"
 assert-absent "config.video_threaded[explicit=1,available=1,value=false"
 assert-absent "UPDATING OPTIONS..."

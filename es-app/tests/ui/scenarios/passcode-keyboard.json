@@ -1,7 +1,4 @@
 {
-  "runs": 2,
   "fixture": "noprofile",
-  "launch": [
-    "passcode-keyboard.txt"
-  ]
+  "launch": ["passcode-keyboard.txt"]
 }

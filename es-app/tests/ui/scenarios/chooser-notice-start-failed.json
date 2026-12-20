@@ -1,5 +1,4 @@
 {
-  "runs": 2,
   "chooser": {
     "fixture": "chooser-boot",
     "lastProfile": "david",
@@ -9,9 +8,7 @@
       "message": "the supervisor could not start Dolly"
     }
   },
-  "launch": [
-    "chooser-notice-start-failed.txt"
-  ],
+  "launch": ["chooser-notice-start-failed.txt"],
   "exitStatus": 0,
   "request": {
     "expect": "absent"

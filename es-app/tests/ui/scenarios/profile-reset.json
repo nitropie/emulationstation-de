@@ -1,5 +1,4 @@
 {
-  "runs": 2,
   "profile": {
     "fixture": "profiled",
     "id": "bbb35f7a-a579-4721-8510-2f777c27225a",
@@ -11,19 +10,7 @@
       }
     }
   },
-  "launch": [
-    "profile-reset.txt"
-  ],
-  "sameFrames": [
-    [
-      "main-menu-default",
-      "main-menu-restored"
-    ]
-  ],
-  "differentFrames": [
-    [
-      "main-menu-default",
-      "main-menu-changed"
-    ]
-  ]
+  "launch": ["profile-reset.txt"],
+  "sameFrames": [["main-menu-default", "main-menu-restored"]],
+  "differentFrames": [["main-menu-default", "main-menu-changed"]]
 }

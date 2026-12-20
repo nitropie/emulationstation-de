@@ -1,5 +1,4 @@
 {
-  "runs": 2,
   "supervised": {
     "fixture": "supervisedroundtrip",
     "default": "david",
@@ -19,38 +18,58 @@
     "phases": [
       {
         "events": [
-          {"event": "child-started", "mode": "chooser"},
-          {"event": "child-ready", "mode": "chooser"},
-          {"event": "action-accepted", "source": "chooser", "action": "select-profile"},
-          {"event": "child-started", "mode": "profile", "profileId": "david"},
-          {"event": "child-ready", "mode": "profile", "profileId": "david"},
-          {"event": "rpc-accepted", "source": "david", "action": "update-profile"}
+          { "event": "child-started", "mode": "chooser" },
+          { "event": "child-ready", "mode": "chooser" },
+          {
+            "event": "action-accepted",
+            "source": "chooser",
+            "action": "select-profile"
+          },
+          { "event": "child-started", "mode": "profile", "profileId": "david" },
+          { "event": "child-ready", "mode": "profile", "profileId": "david" },
+          {
+            "event": "rpc-accepted",
+            "source": "david",
+            "action": "update-profile"
+          }
         ],
         "starts": [
-          {"mode": "chooser", "profileId": null, "script": "chooser-1.txt"},
-          {"mode": "profile", "profileId": "david", "script": "11111111-1111-4111-8111-111111111111-1.txt"}
+          { "mode": "chooser", "profileId": null, "script": "chooser-1.txt" },
+          {
+            "mode": "profile",
+            "profileId": "david",
+            "script": "11111111-1111-4111-8111-111111111111-1.txt"
+          }
         ],
         "exit": 0
       },
       {
         "events": [
-          {"event": "child-started", "mode": "chooser"},
-          {"event": "child-ready", "mode": "chooser"},
-          {"event": "action-accepted", "source": "chooser", "action": "select-profile"},
-          {"event": "child-started", "mode": "profile", "profileId": "david"},
-          {"event": "child-ready", "mode": "profile", "profileId": "david"}
+          { "event": "child-started", "mode": "chooser" },
+          { "event": "child-ready", "mode": "chooser" },
+          {
+            "event": "action-accepted",
+            "source": "chooser",
+            "action": "select-profile"
+          },
+          { "event": "child-started", "mode": "profile", "profileId": "david" },
+          { "event": "child-ready", "mode": "profile", "profileId": "david" }
         ],
         "starts": [
-          {"mode": "chooser", "profileId": null, "script": "chooser-2.txt"},
-          {"mode": "profile", "profileId": "david", "script": "11111111-1111-4111-8111-111111111111-2.txt"}
+          { "mode": "chooser", "profileId": null, "script": "chooser-2.txt" },
+          {
+            "mode": "profile",
+            "profileId": "david",
+            "script": "11111111-1111-4111-8111-111111111111-2.txt"
+          }
         ],
         "exit": 0,
         "phase": "stopped",
         "lastProfile": "david",
         "profileMeta": {
-          "david": {"displayName": "David 2", "avatar": "dynamite"}
+          "david": { "displayName": "David 2", "avatar": "dynamite" }
         },
-        "profileMetaRevisions": {"david": 2}
+        "profileMetaRevisions": { "david": 2 }
       }
     ]
   }

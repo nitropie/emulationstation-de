@@ -1,5 +1,4 @@
 {
-  "runs": 2,
   "supervised": {
     "fixture": "supervisedroundtrip",
     "default": "david",
@@ -102,10 +101,7 @@
       "users": {},
       "phase": "stopped",
       "sessionBundle": false,
-      "deletedProfiles": [
-        "david",
-        "second"
-      ]
+      "deletedProfiles": ["david", "second"]
     }
   }
 }

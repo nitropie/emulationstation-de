@@ -1,5 +1,4 @@
 {
-  "runs": 2,
   "chooser": {
     "fixture": "chooser-boot",
     "lastProfile": "david",
@@ -7,16 +6,12 @@
       "InputDeviceNotifications": false
     }
   },
-  "launch": [
-    "chooser-controller-select.txt"
-  ],
+  "launch": ["chooser-controller-select.txt"],
   "exitStatus": 42,
   "request": {
     "expect": "bytes",
     "golden": "switch-request-david.golden.json"
   },
   "unchanged": true,
-  "logPresent": [
-    "Added controller with default configuration"
-  ]
+  "logPresent": ["Added controller with default configuration"]
 }

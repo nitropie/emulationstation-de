@@ -1,5 +1,4 @@
 {
-  "runs": 2,
   "chooser": {
     "fixture": "chooser-boot",
     "lastProfile": "david",
@@ -9,9 +8,7 @@
       "message": "the profile metadata is unresolved"
     }
   },
-  "launch": [
-    "chooser-notice-start-failed-unresolved.txt"
-  ],
+  "launch": ["chooser-notice-start-failed-unresolved.txt"],
   "exitStatus": 0,
   "request": {
     "expect": "absent"

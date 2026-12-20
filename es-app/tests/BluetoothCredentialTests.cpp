@@ -31,7 +31,7 @@ namespace
 
     const char* sSnapshot {
         R"({"available":true,"powered":true,"adapterPath":"/org/bluez/hci0",)"
-        R"("adapterName":"amalthea","adapterAddress":"10:20:30:40:50:60",)"
+        R"("adapterName":"fixture-device","adapterAddress":"10:20:30:40:50:60",)"
         R"("discovering":false,"lastError":"","sequence":3,"devices":[]})"};
 } // namespace
 

@@ -107,7 +107,7 @@ namespace
     std::string pushedUpdate()
     {
         return R"({"available":true,"powered":false,"adapterPath":"/org/bluez/hci0",)"
-               R"("adapterName":"amalthea","adapterAddress":"10:20:30:40:50:60",)"
+               R"("adapterName":"fixture-device","adapterAddress":"10:20:30:40:50:60",)"
                R"("discovering":true,"lastError":"pushed update","sequence":2,"devices":[)"
                R"({"path":"/org/bluez/hci0/dev_AA","address":"AA:BB:CC:DD:EE:01",)"
                R"("name":"Pad","icon":"input-gaming","uuids":[],"appearance":0,)"
@@ -151,7 +151,7 @@ TEST_CASE(nitropiedManagerParsesTheGoldenSnapshot)
 
         const BluetoothSnapshot snapshot {snapshotOf(*manager)};
         EXPECT(snapshot.adapterPath == sAdapterPath);
-        EXPECT(snapshot.adapterName == "amalthea");
+        EXPECT(snapshot.adapterName == "fixture-device");
         EXPECT(snapshot.adapterAddress == "10:20:30:40:50:60");
         EXPECT(snapshot.powered);
         EXPECT(!snapshot.discovering);

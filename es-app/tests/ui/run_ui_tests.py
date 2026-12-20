@@ -986,6 +986,10 @@ def libglvnd_dir():
     fail("libEGL.so.1 not found; the UI test needs libglvnd")
 
 
+def default_jobs():
+    return max(1, (os.cpu_count() or 1) // 2)
+
+
 def base_environment(home, appdata, run_dir):
     env = dict(os.environ)
     env.update({
@@ -1001,6 +1005,7 @@ def base_environment(home, appdata, run_dir):
         "LIBGL_DRIVERS_PATH": mesa_driver_dir(),
         "__EGL_VENDOR_LIBRARY_DIRS": egl_vendor_dir(),
         "LD_LIBRARY_PATH": libglvnd_dir(),
+        "LP_NUM_THREADS": os.environ.get("LP_NUM_THREADS", "2"),
     })
     return env
 
@@ -1925,11 +1930,96 @@ def check_scene_baseline(own_captures, baseline_captures, spec, label):
     frame = spec.get("frame", "differs")
     if frame not in ("same", "differs"):
         fail(f"{label}: sceneBaseline.frame must be \"same\" or \"differs\"")
-    same = own["hashes"] == base["hashes"]
+    same = list(own["hashes"]) == list(base["hashes"])
     if frame == "same" and not same:
         fail(f"{label}: the frame hash differs from the baseline")
     if frame == "differs" and same:
         fail(f"{label}: the frame hash equals the baseline")
+
+
+BASELINE_SCHEMA = "esde.ui.scene-baseline"
+BASELINE_VERSION = 1
+
+
+def validate_scene_captures(captures, what):
+    if not isinstance(captures, dict) or not captures:
+        fail(f"{what}: captures must be a non-empty object")
+    normalized = {}
+    for scene, data in sorted(captures.items()):
+        if not isinstance(scene, str) or not scene:
+            fail(f"{what}: capture names must be non-empty strings")
+        if not isinstance(data, dict) or set(data) != {"hashes", "text"}:
+            fail(f"{what}: capture {scene!r} must contain only hashes and text")
+        hashes = data["hashes"]
+        text = data["text"]
+        if not isinstance(hashes, (list, tuple)) or not all(
+                isinstance(item, str) for item in hashes):
+            fail(f"{what}: capture {scene!r} hashes must be a list of strings")
+        if not isinstance(text, list) or not all(isinstance(line, str) for line in text):
+            fail(f"{what}: capture {scene!r} text must be a list of strings")
+        normalized[scene] = {"hashes": list(hashes), "text": list(text)}
+    return normalized
+
+
+def clear_baseline_output(path):
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        return
+    except OSError as error:
+        fail(f"cannot remove stale scene baseline {path}: {error}")
+
+
+def write_scene_baseline(path, scenario, captures):
+    if not isinstance(scenario, str) or not scenario:
+        fail("a scene baseline needs a non-empty scenario name")
+    normalized = validate_scene_captures(captures, f"scene baseline {scenario}")
+    document = {
+        "schema": BASELINE_SCHEMA,
+        "version": BASELINE_VERSION,
+        "scenario": scenario,
+        "captures": normalized,
+    }
+    directory = os.path.dirname(os.path.abspath(path))
+    try:
+        os.makedirs(directory, exist_ok=True)
+        descriptor, temporary = tempfile.mkstemp(prefix=".scene-baseline-", suffix=".tmp",
+                                                 dir=directory)
+    except OSError as error:
+        fail(f"cannot prepare scene baseline {path}: {error}")
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump(document, handle, indent=2, sort_keys=True)
+            handle.write("\n")
+        os.replace(temporary, path)
+    except OSError as error:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        fail(f"cannot write scene baseline {path}: {error}")
+
+
+def read_scene_baseline(path, scenario):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            document = json.load(handle)
+    except FileNotFoundError:
+        fail(f"scene baseline {path} is missing")
+    except OSError as error:
+        fail(f"cannot read scene baseline {path}: {error}")
+    except UnicodeDecodeError as error:
+        fail(f"scene baseline {path} is not valid UTF-8: {error}")
+    except json.JSONDecodeError as error:
+        fail(f"scene baseline {path} is not valid JSON: {error}")
+    if not isinstance(document, dict) or set(document) != {"schema", "version", "scenario",
+                                                           "captures"}:
+        fail(f"scene baseline {path} must contain schema, version, scenario and captures")
+    if document["schema"] != BASELINE_SCHEMA or document["version"] != BASELINE_VERSION:
+        fail(f"scene baseline {path} has unsupported schema or version")
+    if document["scenario"] != scenario:
+        fail(f"scene baseline {path} is for {document['scenario']!r}, expected {scenario!r}")
+    return validate_scene_captures(document["captures"], f"scene baseline {path}")
 
 
 def check_request(run_dir, fixture_root, request, nonce):
@@ -3860,7 +3950,7 @@ def run_supervised(staging, timeout, phase_index=0):
             if name in captures:
                 fail(f"two supervised children captured the scene {name!r}; capture names must "
                      "be unique across the whole journey")
-            captures[name] = {"hashes": match.groups()[1:], "text": []}
+            captures[name] = {"hashes": list(match.groups()[1:]), "text": []}
             continue
         match = TEXT_RE.match(line)
         if match:
@@ -4859,7 +4949,7 @@ def run_launch(binary, script, env, run_dir, timeout, expected_exit=0, ready_exp
     for line in completed.stdout.splitlines():
         match = CAPTURE_RE.match(line)
         if match:
-            captures[match.group(1)] = {"hashes": match.groups()[1:], "text": []}
+            captures[match.group(1)] = {"hashes": list(match.groups()[1:]), "text": []}
             continue
         match = TEXT_RE.match(line)
         if match:
@@ -4967,7 +5057,11 @@ def check_gamelist(gamelist, expected):
             for path, game in games.items() if path in expected}
 
 
-def run_worker(args, name, index):
+def worker_temp_root(index):
+    return os.path.join(tempfile.gettempdir(), f"esde-ui-{os.getpid()}-{index}")
+
+
+def run_worker(args, name, index, baseline_args=(), write_baseline=None):
     """Runs one scenario in its own process so independent scenarios can overlap.
 
     Each worker keeps the normal single-scenario path, including the sceneBaseline dependency
@@ -4975,7 +5069,7 @@ def run_worker(args, name, index):
     root is owned by this parent: a successful worker removes it, and a failed one has it moved
     into the preserved failure tree before the next invocation can reuse the path.
     """
-    worker_root = os.path.join(tempfile.gettempdir(), f"esde-ui-{os.getpid()}-{index}")
+    worker_root = worker_temp_root(index)
     remove_tree(worker_root)
     command = [
         sys.executable, os.path.abspath(__file__),
@@ -4994,6 +5088,10 @@ def run_worker(args, name, index):
         command += ["--supervisor", args.supervisor]
     if args.discard_passed_frames:
         command.append("--discard-passed-frames")
+    if write_baseline is not None:
+        command += ["--write-baseline", write_baseline]
+    if baseline_args:
+        command += list(baseline_args)
     completed = subprocess.run(command, capture_output=True, text=True)
     if completed.returncode != 0:
         preserve_failure_tree(args.work_dir, name, worker_root)
@@ -5006,59 +5104,352 @@ def run_worker(args, name, index):
     return completed.returncode, completed.stdout
 
 
-# Measured supervised-scenario durations from the parallel suite (worker seconds, .8 tree).
-# Starting the longest first stops a 40 s journey from becoming the single-worker tail; unknown
-# supervised scenarios follow the known ones, and everything else keeps its name order.
-SUPERVISED_DURATION_ORDER = (
-    "supervised-device-settings-privileged",
-    "supervised-profile-security",
-    "supervised-device-settings-admin",
-    "supervised-device-settings-guest-passcode",
-    "supervised-profile-login-toggle",
-    "supervised-switch-roundtrip",
-    "supervised-profile-metadata",
-    "supervised-guest-exit",
-    "supervised-manage-users",
-    "supervised-crash-resume",
-    "supervised-start-failure",
-    "supervised-factory-reset",
-    "supervised-profile-last-admin",
-    "supervised-kiosk-passcode",
-    "supervised-login-refused-retry",
-    "supervised-profile-admin-lock",
-    "supervised-guest-open",
-    "supervised-device-settings-user",
-    "supervised-policy-lock",
-    "supervised-first-login",
-    "supervised-profile-delete",
-    "supervised-signup-passcode",
-    "supervised-onboarding",
-    "supervised-phase1-migration",
-    "supervised-chooser-second",
-    "supervised-first-login-cancel",
-    "supervised-signup",
-    "supervised-migration-refusal",
-)
+# Measured longest-first scenario order from the parallel suite (worker seconds). Starting the
+# slowest first stops a long journey from becoming the single-worker tail; unknown supervised
+# scenarios follow the known ones, and everything else is sorted by name.
+DEFAULT_SCENARIO_WEIGHT = 10.0
+
+# Measured legacy scenario durations in seconds (worker time). Unlisted scenarios use
+# DEFAULT_SCENARIO_WEIGHT; the deterministic longest-first order is derived from this table.
+SCENARIO_DURATION_WEIGHTS = {
+    "option-editor-edit-latency": 128.3,
+    "preset-picker-async-busy-close": 74.2,
+    "option-editor-repair-reset": 71.6,
+    "option-editor-repair-drop": 68.3,
+    "adhoc-marker": 56.2,
+    "option-editor-repair-repoint": 54.7,
+    "option-editor-repair-no-autosave": 52.1,
+    "option-editor-problems-reset": 51.1,
+    "preset-picker-device-defaults": 46.4,
+    "preset-picker-device-defaults-unset": 43.8,
+    "preset-picker-defaults-set": 41.2,
+    "preset-picker-configure": 40.7,
+    "adhoc-success": 40.6,
+    "adhoc-reset": 40.2,
+    "option-editor-template-switch": 39.8,
+    "option-editor-invalid-run": 39.7,
+    "profile-reset": 38.6,
+    "preset-picker-editor-launch-failure-return": 38.2,
+    "option-editor-unavailable": 37.9,
+    "option-editor-core-switch": 37.5,
+    "preset-picker-editor-launch-return": 37.5,
+    "preset-picker-defaults-unset": 37.1,
+    "option-editor-save-preset": 36.2,
+    "config-history-restore-theme": 35.7,
+    "supervised-pattern-b": 34.4,
+    "helpbar-menu": 33.6,
+    "supervised-profile-security": 33.5,
+    "adhoc-reconfigure": 31.6,
+    "option-editor-repair-schema-too-new": 30.2,
+    "option-editor-kiosk-blocked": 30.0,
+    "option-editor-repair-adhoc": 30.0,
+    "preset-picker-adhoc-effective": 29.7,
+    "preset-picker-kiosk": 29.5,
+    "preset-picker-incompatible-default": 29.4,
+    "preset-picker-list": 28.0,
+    "wifi-switch-while-connected": 25.7,
+    "preset-picker-kid": 25.0,
+    "preset-picker-launch": 25.0,
+    "preset-picker-launch-return": 25.0,
+    "preset-picker-slow-open": 23.6,
+    "preset-picker-order": 21.8,
+    "preset-picker-delete": 21.4,
+    "wifi-switch-password-cancel": 20.8,
+    "supervised-manage-users": 20.7,
+    "profilecollections": 19.8,
+    "option-editor-kid-blocked": 19.3,
+    "wifi-connect-forget": 18.2,
+    "profileeditinvalid": 18.0,
+    "supervised-admin-policy": 17.5,
+    "supervised-device-settings-guest-passcode": 16.7,
+    "supervised-profile-login-toggle": 16.7,
+    "supervised-profile-metadata": 16.7,
+    "profiletoggle": 16.5,
+    "preset-launch-run": 15.0,
+    "wifi-switch-realistic": 15.0,
+    "supervised-live-defaults": 13.6,
+    "supervised-switch-roundtrip": 13.6,
+    "config-history-game-restore": 13.3,
+    "passcode-verify": 12.9,
+    "supervised-guest-exit": 12.2,
+    "profilelaunch": 11.5,
+    "rbac-kiosk-menu": 11.5,
+    "supervised-factory-reset": 10.8,
+    "supervised-profile-atomic": 10.6,
+    "profileempty": 10.5,
+    "legacyedit": 10.3,
+    "profile-logout-collection-edit": 9.6,
+    "supervised-policy-lock": 9.6,
+    "supervised-start-failure": 9.3,
+    "supervised-profile-admin-lock": 8.9,
+    "rbac-kid-restore": 7.8,
+    "supervised-first-login": 7.7,
+    "wifi-password-retry": 7.7,
+    "supervised-guest-open": 7.5,
+    "noprofile": 7.3,
+    "supervised-kiosk-passcode": 7.3,
+    "supervised-phase1-migration": 7.3,
+    "profilemaintenance": 7.1,
+    "profileflushfail": 7.0,
+    "ethernet-status": 6.8,
+    "passcode-keyboard": 6.6,
+    "supervised-login-refused-retry": 6.5,
+    "config-history-filters": 6.3,
+    "passcode-gamepad": 6.3,
+    "rbac-guest-menu": 5.8,
+    "supervised-onboarding": 5.8,
+    "supervised-crash-resume": 5.7,
+    "chooser-screensaver": 5.5,
+    "config-history-label-pin": 5.4,
+    "profile-settings-persist": 5.3,
+    "first-login-passcode": 5.0,
+    "launch-error-78": 5.0,
+    "profile-text-entry": 5.0,
+    "profilebackupfailure": 5.0,
+    "profilerestart": 5.0,
+    "profilesaverestart": 5.0,
+    "rbac-kid-toggle": 5.0,
+    "supervised-profile-last-admin": 5.0,
+    "wifi-declarative-connect": 5.0,
+    "profileupgrade": 4.9,
+    "supervised-profile-delete": 4.9,
+    "supervised-signup-passcode": 4.9,
+    "adhoc-marker-reset": 4.8,
+    "supervised-signup": 4.7,
+    "rbac-admin-gamelist": 4.6,
+    "supervised-first-login-cancel": 4.5,
+    "wifi-scan-error": 4.3,
+    "preset-picker-naked": 4.2,
+    "legacyrescan": 3.8,
+    "profilename": 3.8,
+    "wifi-power-on-scan-race": 3.8,
+    "favourite": 3.7,
+    "chooser-power-reboot": 3.6,
+    "chooser-power-shutdown": 3.6,
+    "rbac-listener-removal": 3.6,
+    "glyph-vocabulary": 3.5,
+    "profile-history-layout": 3.5,
+    "profileunknown": 3.5,
+    "security-incomplete-reply": 3.4,
+    "onboarding-gamepad": 3.3,
+    "profileinvalid": 3.3,
+    "policy-enforcement-refused": 3.2,
+    "chooser-signup": 3.1,
+    "profileavatar": 3.0,
+    "supervised-chooser-second": 3.0,
+    "wifi-error": 3.0,
+    "chooser-system-menu": 2.9,
+    "profile-logout-happy": 2.8,
+    "onboarding-baked-in-avatars": 2.6,
+    "profilesave": 2.6,
+    "profilesavealways": 2.6,
+    "rbac-one-profile-logout": 2.6,
+    "chooser-no-escape": 2.5,
+    "chooser-signup-passcode": 2.5,
+    "legacyempty": 2.5,
+    "profile-menu-single-profile": 2.5,
+    "legacy-kid-menu": 2.4,
+    "onboarding-keyboard": 2.4,
+    "first-login-cancel": 2.3,
+    "supervised-migration-refusal": 2.3,
+    "wifi-disabled": 2.3,
+    "chooser-controller-no-escape": 2.2,
+    "chooser-login-cancel": 2.2,
+    "chooser-onboarding": 2.2,
+    "profileload": 2.1,
+    "chooser-login": 1.9,
+    "chooser-login-controller": 1.9,
+    "profile-settings-bundle-invalid": 1.8,
+    "profilebadmetaempty": 1.7,
+    "chooser-carousel": 1.4,
+    "noprofile-state-ignored": 1.4,
+    "chooser-navigate": 1.3,
+    "chooser-unresolved-selectable": 1.1,
+    "chooser-guest": 1.0,
+    "chooser-baked-in-avatars": 0.9,
+    "chooser-boot": 0.9,
+    "chooser-controller-select": 0.9,
+    "chooser-no-systems": 0.9,
+    "chooser-readonly-v1": 0.9,
+    "chooser-notice-last-profile-unknown": 0.8,
+    "chooser-notice-session-recovered": 0.8,
+    "chooser-notice-start-failed": 0.8,
+    "chooser-notice-start-failed-unresolved": 0.8,
+    "chooser-notice-switch-aborted": 0.8,
+    "chooser-notice-switch-interrupted": 0.8,
+}
+
+SLOW_SCENARIO_ORDER = tuple(
+    sorted(SCENARIO_DURATION_WEIGHTS, key=lambda name: (-SCENARIO_DURATION_WEIGHTS[name], name)))
 
 
 def parallel_order(names):
-    """Orders the workers longest-supervised-first, then by name."""
-    rank = {name: index for index, name in enumerate(SUPERVISED_DURATION_ORDER)}
+    """Orders scenarios longest-first by the measured order, then by name."""
+    rank = {name: index for index, name in enumerate(SLOW_SCENARIO_ORDER)}
     return sorted(names, key=lambda name: (
         (0, rank[name]) if name in rank else
         (1, name) if name.startswith("supervised-") else
         (2, name)))
 
 
-def run_parallel(args, scenarios):
-    """Runs chooser-boot first, then every other scenario on bounded workers.
+def scenario_weight(name):
+    return SCENARIO_DURATION_WEIGHTS.get(name, DEFAULT_SCENARIO_WEIGHT)
 
-    Each Wi-Fi scenario owns a private nitropied.sock under its run directory, so they no longer
-    contend for a shared session bus name and can overlap like the rest.
+
+def parse_shard(spec):
+    if not isinstance(spec, str) or not re.fullmatch(r"[0-9]+/[0-9]+", spec):
+        fail(f"malformed --shard {spec!r}: expected K/N with positive integers")
+    index_text, total_text = spec.split("/")
+    index = int(index_text)
+    total = int(total_text)
+    if total < 1 or index < 1 or index > total:
+        fail(f"--shard {spec!r} is out of range: expected 1 <= K <= N")
+    return index, total
+
+
+def shard_scenarios(names, index, total):
+    if (not isinstance(index, int) or not isinstance(total, int) or total < 1 or
+            index < 1 or index > total):
+        fail(f"invalid shard {index}/{total}: expected 1 <= K <= N")
+    stable = parallel_order(names)
+    position = {name: offset for offset, name in enumerate(stable)}
+    ordered = sorted(stable, key=lambda name: (-scenario_weight(name), position[name]))
+    shards = [[] for _ in range(total)]
+    loads = [0.0] * total
+    for name in ordered:
+        target = min(range(total), key=lambda slot: (loads[slot], slot))
+        shards[target].append(name)
+        loads[target] += scenario_weight(name)
+    return shards[index - 1]
+
+
+def parse_baseline_files(entries):
+    mapping = {}
+    for entry in entries or []:
+        if not isinstance(entry, str) or "=" not in entry:
+            fail(f"malformed --baseline-file {entry!r}: expected <scenario>=<path>")
+        scenario, path = entry.split("=", 1)
+        if not scenario or not path:
+            fail(f"malformed --baseline-file {entry!r}: expected <scenario>=<path>")
+        if scenario in mapping:
+            fail(f"duplicate --baseline-file for scenario {scenario!r}")
+        mapping[scenario] = path
+    return mapping
+
+
+def baseline_path_for(scenario, baseline_files, baseline_dir):
+    if scenario in baseline_files:
+        return baseline_files[scenario]
+    if baseline_dir:
+        return os.path.join(baseline_dir, f"{scenario}.json")
+    return None
+
+
+def scenario_baseline_name(scenarios_dir, name):
+    path = os.path.join(scenarios_dir, f"{name}.json")
+    if not os.path.isfile(path):
+        return None
+    with open(path, encoding="utf-8") as handle:
+        expectations = json.load(handle)
+    if not isinstance(expectations, dict):
+        return None
+    baseline = expectations.get("sceneBaseline")
+    if isinstance(baseline, dict) and isinstance(baseline.get("scenario"), str):
+        return baseline["scenario"]
+    return None
+
+
+def order_baseline_producers(scenarios_dir, scenarios):
+    planned = list(dict.fromkeys(scenarios))
+    planned_set = set(planned)
+    ordered = []
+    visited = set()
+    visiting = []
+
+    def visit(name):
+        if name in visited:
+            return
+        if name in visiting:
+            fail(f"sceneBaseline cycle: {' -> '.join(visiting + [name])}")
+        visiting.append(name)
+        baseline_name = scenario_baseline_name(scenarios_dir, name)
+        if baseline_name is not None and baseline_name in planned_set:
+            visit(baseline_name)
+        visiting.pop()
+        visited.add(name)
+        ordered.append(name)
+
+    for name in planned:
+        visit(name)
+    return ordered
+
+
+def plan_scenarios(scenarios_dir, selected, standalone, baseline_files, baseline_dir):
+    """Orders selected scenarios and loads explicitly requested scene baselines.
+
+    A scenario with sceneBaseline falls back to running the baseline scenario in front of it only
+    for a standalone manual run with no baseline input. When a baseline file or baseline directory
+    is supplied, or the baseline scenario is already selected, the cached baseline is consumed
+    instead of rerunning chooser-boot. Missing or corrupt explicit baselines fail immediately.
     """
-    ordered = ([name for name in scenarios if name == "chooser-boot"] +
-               [name for name in scenarios if name != "chooser-boot"])
-    parallel = parallel_order([name for name in ordered if name != "chooser-boot"])
+    selected_set = set(selected)
+    preloaded = {}
+    planned = list(selected)
+    for name in list(selected):
+        baseline_name = scenario_baseline_name(scenarios_dir, name)
+        if baseline_name is None:
+            continue
+        explicit_path = baseline_path_for(baseline_name, baseline_files, baseline_dir)
+        if explicit_path is not None:
+            if baseline_name not in preloaded:
+                preloaded[baseline_name] = read_scene_baseline(explicit_path, baseline_name)
+            continue
+        if baseline_name in selected_set:
+            continue
+        if standalone:
+            if baseline_name not in planned:
+                planned.insert(0, baseline_name)
+                selected_set.add(baseline_name)
+            continue
+        fail(f"{name}: the baseline scenario {baseline_name} is not selected and no baseline "
+             f"file or --baseline-dir was provided")
+    for baseline_name, path in baseline_files.items():
+        if baseline_name not in preloaded:
+            preloaded[baseline_name] = read_scene_baseline(path, baseline_name)
+    return order_baseline_producers(scenarios_dir, planned), preloaded
+
+
+def run_parallel(args, scenarios):
+    """Runs baseline producers first, then every other scenario on bounded workers.
+
+    A selected baseline producer such as chooser-boot runs once, writes its scene baseline JSON
+    under <work-dir>/baselines, and the dependent workers consume that cache instead of re-running
+    chooser-boot. Explicit --baseline-file and --baseline-dir input is passed through and must
+    already be valid; a missing or corrupt cache fails the run instead of falling back.
+    """
+    started = time.monotonic()
+    explicit_files = parse_baseline_files(getattr(args, "baseline_file", None))
+    explicit_dir = getattr(args, "baseline_dir", None)
+    for scenario, path in explicit_files.items():
+        read_scene_baseline(path, scenario)
+    needed_by = {}
+    for name in scenarios:
+        baseline_name = scenario_baseline_name(args.scenarios, name)
+        if (baseline_name is not None and baseline_name in scenarios and
+                baseline_name != name and baseline_name not in explicit_files and
+                explicit_dir is None):
+            needed_by.setdefault(baseline_name, []).append(name)
+    producers = []
+    for name in scenarios:
+        if name == "chooser-boot" or name in needed_by:
+            if name not in producers:
+                producers.append(name)
+    ordered_producers = parallel_order(producers)
+    if "chooser-boot" in ordered_producers:
+        ordered_producers.remove("chooser-boot")
+        ordered_producers.insert(0, "chooser-boot")
+    ordered_producers = order_baseline_producers(args.scenarios, ordered_producers)
+    parallel = parallel_order([name for name in scenarios if name not in producers])
     results = {}
     failures = []
 
@@ -5075,16 +5466,37 @@ def run_parallel(args, scenarios):
                 break
         results[name] = {"elapsedSeconds": elapsed if elapsed is not None else 0.0}
 
-    # The baseline runs first so a broken base fails fast and the sample directory is warm.
-    for name in [n for n in ordered if n == "chooser-boot"]:
-        code, output = run_worker(args, name, 0)
+    worker_baseline_args = []
+    for scenario, path in explicit_files.items():
+        worker_baseline_args += ["--baseline-file", f"{scenario}={path}"]
+    if explicit_dir is not None:
+        worker_baseline_args += ["--baseline-dir", explicit_dir]
+    generated_dir = os.path.join(args.work_dir, "baselines") if needed_by else None
+    next_index = 0
+    for name in ordered_producers:
+        write_path = (os.path.join(generated_dir, f"{name}.json")
+                      if generated_dir and name in needed_by else None)
+        if write_path is not None:
+            clear_baseline_output(write_path)
+        code, output = run_worker(args, name, next_index, baseline_args=worker_baseline_args,
+                                  write_baseline=write_path)
+        next_index += 1
         collect(name, code, output)
+        if code != 0:
+            with open(os.path.join(args.work_dir, "results.json"), "w", encoding="utf-8") as handle:
+                json.dump(results, handle, indent=2, sort_keys=True)
+            fail(f"scenarios failed: {name}; dependent workers were not started")
+        if write_path is not None:
+            read_scene_baseline(write_path, name)
+    if generated_dir is not None:
+        worker_baseline_args += ["--baseline-dir", generated_dir]
 
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        futures = {pool.submit(run_worker, args, name, index): name
-                   for index, name in enumerate(parallel, start=1)}
+        futures = {pool.submit(run_worker, args, name, next_index + offset,
+                               worker_baseline_args): name
+                   for offset, name in enumerate(parallel, start=1)}
         for future in as_completed(futures):
             name = futures[future]
             code, output = future.result()
@@ -5093,11 +5505,15 @@ def run_parallel(args, scenarios):
     with open(os.path.join(args.work_dir, "results.json"), "w", encoding="utf-8") as handle:
         json.dump(results, handle, indent=2, sort_keys=True)
 
+    wall = time.monotonic() - started
     total = sum(entry["elapsedSeconds"] for entry in results.values())
-    slowest = sorted(results.items(), key=lambda item: item[1]["elapsedSeconds"],
-                     reverse=True)[:10]
-    print(f"[ui-runner] parallel {len(results)} scenarios, worker time sum {total:.1f}s, "
-          f"jobs {args.jobs}")
+    slowest = sorted(results.items(), key=lambda item: (-item[1]["elapsedSeconds"], item[0]))[:10]
+    shard_label = getattr(args, "shard", None) or "all"
+    print(f"[ui-runner] parallel {len(results)} scenarios, shard {shard_label}, worker time sum "
+          f"{total:.1f}s, wall {wall:.1f}s, jobs {args.jobs}")
+    for name, entry in sorted(results.items(),
+                              key=lambda item: (-item[1]["elapsedSeconds"], item[0])):
+        print(f"[ui-runner] timing {entry['elapsedSeconds']:.3f}s {name}")
     for name, entry in slowest:
         print(f"[ui-runner] slowest {entry['elapsedSeconds']:.1f}s {name}")
     if failures:
@@ -5132,29 +5548,39 @@ def main():
     parser.add_argument("--discard-passed-frames", action="store_true")
     parser.add_argument("--timeout", type=int, default=180)
     parser.add_argument("--supervisor", default=os.environ.get("NITROPIE_DAEMON_BIN"))
-    parser.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1))
+    parser.add_argument("--jobs", type=int, default=default_jobs())
+    parser.add_argument("--shard")
+    parser.add_argument("--exclude-scenario", action="append", default=[])
+    parser.add_argument("--write-baseline")
+    parser.add_argument("--baseline-file", action="append", default=[])
+    parser.add_argument("--baseline-dir")
     parser.add_argument("--capture-dir")
     parser.add_argument("--temp-root", help=argparse.SUPPRESS)
     args = parser.parse_args()
 
+    if args.jobs < 1:
+        fail("--jobs must be at least 1")
+    shard = parse_shard(args.shard) if args.shard is not None else None
+    baseline_files = parse_baseline_files(args.baseline_file)
+    if args.write_baseline is not None:
+        if not args.scenario:
+            fail("--write-baseline requires --scenario")
+        clear_baseline_output(args.write_baseline)
+
     if not os.access(args.binary, os.X_OK):
         fail(f"the frontend binary {args.binary} is not executable")
 
-    scenarios = ([args.scenario] if args.scenario
-                 else select_scenarios(args.scenarios, args.scenario_group))
-    if not scenarios:
+    selected = ([args.scenario] if args.scenario
+                else select_scenarios(args.scenarios, args.scenario_group))
+    excluded = set(args.exclude_scenario or [])
+    selected = [name for name in selected if name not in excluded]
+    if shard is not None:
+        selected = shard_scenarios(selected, shard[0], shard[1])
+    if not selected:
         fail(f"no scenarios found in {args.scenarios}")
 
-    if args.scenario:
-        # A scenario whose sceneBaseline compares against an earlier scenario needs that baseline
-        # in the same process. The named scenario still runs once; the baseline runs first.
-        scenario_path = os.path.join(args.scenarios, f"{args.scenario}.json")
-        if os.path.isfile(scenario_path):
-            with open(scenario_path, encoding="utf-8") as handle:
-                baseline = json.load(handle).get("sceneBaseline")
-            if isinstance(baseline, dict) and baseline.get("scenario"):
-                if baseline["scenario"] not in scenarios:
-                    scenarios.insert(0, baseline["scenario"])
+    scenarios, preloaded_baselines = plan_scenarios(
+        args.scenarios, selected, args.scenario is not None, baseline_files, args.baseline_dir)
 
     os.makedirs(args.work_dir, exist_ok=True)
     if args.jobs > 1 and args.scenario is None and len(scenarios) > 1:
@@ -5183,6 +5609,7 @@ def main():
 
     results = {}
     scenes = {}
+    suite_started = time.monotonic()
 
     for name in scenarios:
         scenario_started = time.monotonic()
@@ -5718,9 +6145,13 @@ def main():
             if not isinstance(baseline, dict) or "scenario" not in baseline:
                 fail(f"{name}: sceneBaseline needs a scenario")
             baseline_name = baseline["scenario"]
-            if baseline_name not in scenes:
+            if baseline_name in scenes:
+                baseline_captures = scenes[baseline_name][0]
+            elif baseline_name in preloaded_baselines:
+                baseline_captures = preloaded_baselines[baseline_name]
+            else:
                 fail(f"{name}: the baseline scenario {baseline_name} has not run yet")
-            check_scene_baseline(first["captures"][0], scenes[baseline_name][0], baseline, name)
+            check_scene_baseline(first["captures"][0], baseline_captures, baseline, name)
         scenes[name] = first["captures"]
 
         elapsed = time.monotonic() - scenario_started
@@ -5743,6 +6174,17 @@ def main():
 
     with open(os.path.join(args.work_dir, "results.json"), "w", encoding="utf-8") as handle:
         json.dump(results, handle, indent=2, sort_keys=True)
+    wall = time.monotonic() - suite_started
+    total = sum(entry["elapsedSeconds"] for entry in results.values())
+    shard_label = args.shard if args.shard else "all"
+    print(f"[ui-runner] shard {shard_label} {len(results)} scenarios, worker time sum "
+          f"{total:.1f}s, wall {wall:.1f}s, jobs {args.jobs}")
+    for name, entry in sorted(results.items(),
+                              key=lambda item: (-item[1]["elapsedSeconds"], item[0])):
+        print(f"[ui-runner] timing {entry['elapsedSeconds']:.3f}s {name}")
+    if args.write_baseline is not None:
+        write_scene_baseline(args.write_baseline, args.scenario, scenes[args.scenario][0])
+        print(f"[ui-runner] wrote scene baseline {args.scenario} to {args.write_baseline}")
     finished["ok"] = True
 
 

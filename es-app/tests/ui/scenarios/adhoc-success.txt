@@ -42,7 +42,8 @@ wait-frames 3
 key return down
 key return up
 wait-text "retroarch.video_threaded[explicit=1,available=1,value=false,default=true,problems=]" 3000
-wait-frames 5
+wait-text "template=nes-retroarch core[" 3000
+assert-absent "UPDATING OPTIONS..."
 capture adhoc-success-edited
 
 # Cursor stays on Threaded video: down -> Lock-on Game Genie, down -> LAUNCH.

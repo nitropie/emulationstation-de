@@ -771,15 +771,36 @@ if(BUILD_TESTS)
 
     # Runs the real frontend headless and drives it with injected SDL input.
     if(PYTHON3_EXECUTABLE)
-        add_test(NAME es-ui-tests
+        set(ES_UI_TEST_WORK_ROOT ${CMAKE_CURRENT_BINARY_DIR}/ui-tests)
+        set(ES_UI_TEST_BASELINE_DIR ${ES_UI_TEST_WORK_ROOT}/baselines)
+        add_test(NAME es-ui-tests-baseline
                  COMMAND ${PYTHON3_EXECUTABLE}
                          ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/run_ui_tests.py
                          --binary $<TARGET_FILE:es-de-ui-test>
                          --fixtures ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/fixtures
                          --scenarios ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/scenarios
-                         --work-dir ${CMAKE_CURRENT_BINARY_DIR}/ui-tests
-                         --scenario-group legacy)
-        set_tests_properties(es-ui-tests PROPERTIES TIMEOUT 600)
+                         --work-dir ${ES_UI_TEST_WORK_ROOT}/baseline
+                         --scenario chooser-boot
+                         --jobs 1
+                         --write-baseline ${ES_UI_TEST_BASELINE_DIR}/chooser-boot.json)
+        set_tests_properties(es-ui-tests-baseline PROPERTIES TIMEOUT 120
+                             FIXTURES_SETUP es-ui-tests-baseline)
+        foreach(shard RANGE 1 12)
+            add_test(NAME es-ui-tests-${shard}
+                     COMMAND ${PYTHON3_EXECUTABLE}
+                             ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/run_ui_tests.py
+                             --binary $<TARGET_FILE:es-de-ui-test>
+                             --fixtures ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/fixtures
+                             --scenarios ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/scenarios
+                             --work-dir ${ES_UI_TEST_WORK_ROOT}/shard-${shard}
+                             --scenario-group legacy
+                             --exclude-scenario chooser-boot
+                             --shard ${shard}/12
+                             --baseline-dir ${ES_UI_TEST_BASELINE_DIR}
+                             --jobs 1)
+            set_tests_properties(es-ui-tests-${shard} PROPERTIES TIMEOUT 300
+                                 FIXTURES_REQUIRED es-ui-tests-baseline)
+        endforeach()
         # No frontend or display: only the runner's temp-root cleanup and preservation helpers.
         add_test(NAME es-ui-runner-check
                  COMMAND ${PYTHON3_EXECUTABLE}
@@ -791,16 +812,20 @@ if(BUILD_TESTS)
                          ${CMAKE_CURRENT_SOURCE_DIR}/tests/hygiene_check.py
                          ${CMAKE_SOURCE_DIR})
         set_tests_properties(es-hygiene-check PROPERTIES TIMEOUT 60)
-        add_test(NAME es-codec-ui-tests
-                 COMMAND ${PYTHON3_EXECUTABLE}
-                         ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/run_ui_tests.py
-                         --binary $<TARGET_FILE:es-de-codec-ui-test>
-                         --fixtures ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/fixtures
-                         --scenarios ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/scenarios
-                         --work-dir ${CMAKE_CURRENT_BINARY_DIR}/codec-ui-tests
-                         --scenario-group codec
-                         --discard-passed-frames)
-        set_tests_properties(es-codec-ui-tests PROPERTIES TIMEOUT 300 DEPENDS es-ui-tests)
+        foreach(shard RANGE 1 2)
+            add_test(NAME es-codec-ui-tests-${shard}
+                     COMMAND ${PYTHON3_EXECUTABLE}
+                             ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/run_ui_tests.py
+                             --binary $<TARGET_FILE:es-de-codec-ui-test>
+                             --fixtures ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/fixtures
+                             --scenarios ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/scenarios
+                             --work-dir ${CMAKE_CURRENT_BINARY_DIR}/codec-ui-tests/shard-${shard}
+                             --scenario-group codec
+                             --shard ${shard}/2
+                             --jobs 1
+                             --discard-passed-frames)
+            set_tests_properties(es-codec-ui-tests-${shard} PROPERTIES TIMEOUT 240)
+        endforeach()
     endif()
 endif()
 

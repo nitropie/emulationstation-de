@@ -709,7 +709,7 @@ TEST_CASE(pickerRenamePreservesIdentityDocumentAndReferences)
         store.setAdHocConfiguration({"nes", "Ad Hoc Game.nes", R"({"adHoc":true})", uuid}, error));
 
     LaunchPresets::DevicePresets devices;
-    EXPECT(loadDevices(devices, error));
+    EXPECT(LaunchPresetTestSupport::loadDevices(devices, error));
     Configurator::Client client {std::chrono::milliseconds {3000}};
     LaunchPresets::Picker picker;
     EXPECT(picker.load("nes", "Precedence Game.nes", integratedCommands(), devices, &store, client,

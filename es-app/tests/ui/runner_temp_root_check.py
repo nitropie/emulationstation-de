@@ -313,8 +313,10 @@ def check_shard_coverage(runner, root):
         "juliet", "lima",
     ]
     ordered = runner.parallel_order(names)
-    assert ordered[:3] == ["option-editor-edit-latency", "preset-picker-async-busy-close",
-                           "option-editor-repair-reset"], ordered[:3]
+    measured = [name for name in ordered if name in runner.SCENARIO_DURATION_WEIGHTS]
+    expected_measured = sorted(measured, key=lambda name: (-runner.scenario_weight(name), name))
+    assert measured == expected_measured, measured
+    assert len(measured) == sum(name in runner.SCENARIO_DURATION_WEIGHTS for name in names), measured
     for total in (1, 2, 3, 5, 8):
         shards = [runner.shard_scenarios(names, index, total)
                   for index in range(1, total + 1)]

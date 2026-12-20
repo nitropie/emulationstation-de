@@ -60,6 +60,18 @@ def log_completion(command, system, detail=""):
             emit_error("config_error", f"cannot write the completion log: {error}")
 
 
+def invocation_count(command, system):
+    path = os.environ.get("FAKE_CONFIGURATOR_LOG")
+    if not path:
+        return 1
+    try:
+        with open(path, encoding="utf-8") as handle:
+            record = f"{command} {system}"
+            return sum(1 for line in handle if line.rstrip("\n") == record)
+    except OSError as error:
+        emit_error("config_error", f"cannot read the invocation log: {error}")
+
+
 def selection_detail(config):
     if not isinstance(config, dict):
         return ""
@@ -461,7 +473,10 @@ def main():
         document = read_fixture("device-presets.json")
         document["system"] = system
         time.sleep(delay_seconds("presets"))
-        wait_for_release("release-presets")
+        presets_calls = invocation_count("presets", system)
+        release_name = ("release-presets" if presets_calls <= 1 else
+                        f"release-presets-{presets_calls}")
+        wait_for_release(release_name)
         print(json.dumps(document))
         sys.stdout.flush()
         log_completion("presets", system)

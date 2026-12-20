@@ -65,6 +65,7 @@ key return down
 key return up
 wait-text "OPENING LAUNCH PRESETS" 300
 assert-text "launch-presets loading=1 screen=presets system=nes launchOnly=0"
+release "presets-2"
 wait-text "launch-presets screen=presets" 6000
 assert-text "launch-presets screen=presets system=nes launchOnly=0"
 assert-absent "OPENING LAUNCH PRESETS"

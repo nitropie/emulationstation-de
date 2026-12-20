@@ -639,18 +639,245 @@ def check_scenario_partitions(runner, root):
     assert set(legacy_flat) == set(legacy) - {"chooser-boot"}, "legacy shards must cover the group"
     assert all("chooser-boot" not in shard for shard in legacy_shards), \
         "chooser-boot belongs only to the baseline target"
-    codec_shards = [runner.shard_scenarios(codec, index, 2) for index in range(1, 3)]
+    assert runner.parse_shard("4/4") == (4, 4)
+    codec_shards = [runner.shard_scenarios(codec, index, 4) for index in range(1, 5)]
     codec_flat = [name for shard in codec_shards for name in shard]
+    assert all(codec_shards), "every codec shard must be nonempty"
     assert len(codec_flat) == len(set(codec_flat)), "codec shards must not overlap"
     assert set(codec_flat) == set(codec), "codec shards must cover the codec group"
+    assert len(codec) == 23, "expected 23 codec scenarios across four shards"
     assert all("chooser-boot" not in shard for shard in codec_shards), \
         "chooser-boot must not run in the codec shards"
-    assert 1 + len(legacy_shards) + len(codec_shards) == 15, "expected 15 UI targets"
+    assert 1 + len(legacy_shards) + len(codec_shards) == 17, \
+        "expected 17 UI targets (22 CTest targets total)"
     assert sum(len(shard) for shard in legacy_shards) == len(legacy) - 1
     legacy_loads = [sum(runner.scenario_weight(name) for name in shard)
                     for shard in legacy_shards]
     assert max(legacy_loads) - min(legacy_loads) <= 15.0, legacy_loads
 
+
+def check_masked_database_canonicalization(runner, root):
+    uuid_alpha = "11111111-1111-4111-8111-111111111111"
+    uuid_beta = "22222222-2222-4222-8222-222222222222"
+    with open(os.path.join(SCENARIOS, "option-editor-save-preset.json"),
+              encoding="utf-8") as handle:
+        scenario = json.load(handle)
+    assert scenario["database"][0].get("canonicalizeUserPresets") is True
+    masks = scenario["database"][0]["mask"]
+    with open(os.path.join(SCENARIOS, "adhoc-success.json"), encoding="utf-8") as handle:
+        playtime_masks = json.load(handle)["database"][0]["mask"]
+
+    def row(uuid, name, threaded, launcher="RetroArch"):
+        option_set = (
+            '{"schema":"nitropod.preset","version":1,"uuid":"' + uuid + '","name":"' + name +
+            '","origin":"user","template":"nes-retroarch","selection":{"core":"fceumm",'
+            '"fake_status":"compatible","fceumm.game_genie":"false",'
+            '"retroarch.video_threaded":"' + threaded + '"}}')
+        return {
+            "launcher_label": launcher,
+            "name": name,
+            "option_set_json": option_set,
+            "system": "nes",
+            "uuid": uuid,
+        }
+
+    def dump(document):
+        return json.dumps(document, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+
+    def document(rows):
+        return {
+            "ad_hoc_configs": [{"system": "snes"}, {"system": "nes"}],
+            "user_presets": rows,
+            "user_version": 2,
+        }
+
+    golden_rows = [
+        row(uuid_alpha, "Alpha", "false"),
+        row(uuid_beta, "Beta", "true"),
+    ]
+    reversed_rows = [copy.deepcopy(golden_rows[1]), copy.deepcopy(golden_rows[0])]
+    golden_text = dump(document(golden_rows))
+    actual_text = dump(document(reversed_rows))
+    original_dump = runner.database_dump_text
+    case_index = 0
+    absent = object()
+
+    def compare(actual, golden, entry_masks, opt_in=absent):
+        nonlocal case_index
+        case_index += 1
+        case_root = os.path.join(root, f"case-{case_index}")
+        fixtures = os.path.join(case_root, "fixtures")
+        run_dir = os.path.join(case_root, "run")
+        write(os.path.join(fixtures, "golden.json"), golden)
+        runner.database_dump_text = lambda path: actual
+        entry = {"path": "profile/profile.db", "golden": "golden.json"}
+        if entry_masks is not None:
+            entry["mask"] = entry_masks
+        if opt_in is not absent:
+            entry["canonicalizeUserPresets"] = opt_in
+        return runner.check_databases(run_dir, fixtures, [entry], {}, "demo")
+
+    try:
+        # Opt-in with UUID masks canonicalizes and sorts the reversed masked row order.
+        observed = compare(actual_text, golden_text, masks, True)
+        masked_dump = observed["profile/profile.db"]["dump"]
+        masked_document = json.loads(masked_dump)
+        assert [row["name"] for row in masked_document["user_presets"]] == ["Alpha", "Beta"]
+        assert all(row["uuid"] == "<UUID>" for row in masked_document["user_presets"])
+        assert masked_document["user_presets"][0]["launcher_label"] == "RetroArch"
+        assert '"uuid":"<UUID>"' in masked_document["user_presets"][0]["option_set_json"]
+        assert masked_document["ad_hoc_configs"] == [{"system": "snes"}, {"system": "nes"}]
+
+        # Same uuid/system/name sorts deterministically by option_set_json, keeping every field.
+        same_name = [
+            row(uuid_alpha, "Same", "true"),
+            row(uuid_beta, "Same", "false"),
+        ]
+        canonical = json.loads(runner.canonicalize_masked_database_dump(
+            dump(document(same_name))))
+        assert [entry["option_set_json"] for entry in canonical["user_presets"]] == sorted(
+            entry["option_set_json"] for entry in same_name)
+        assert all(set(entry) == {"launcher_label", "name", "option_set_json", "system", "uuid"}
+                   for entry in canonical["user_presets"])
+
+        # No user_presets rows leaves the canonical document unchanged.
+        no_rows = document([])
+        assert runner.canonicalize_masked_database_dump(dump(no_rows)) == dump(no_rows)
+
+        # A differing field is still a mismatch after opt-in canonicalization.
+        changed = copy.deepcopy(golden_rows)
+        changed[0]["launcher_label"] = "OtherLauncher"
+        expect_runner_failure(
+            lambda: compare(dump(document(changed)), golden_text, masks, True),
+            "does not match golden.json")
+
+        # Added and missing rows are still mismatches after opt-in canonicalization.
+        extra = copy.deepcopy(golden_rows)
+        extra.append(row(uuid_alpha, "Gamma", "false"))
+        expect_runner_failure(
+            lambda: compare(dump(document(extra)), golden_text, masks, True),
+            "does not match golden.json")
+        expect_runner_failure(
+            lambda: compare(dump(document(golden_rows[:1])), golden_text, masks, True),
+            "does not match golden.json")
+
+        # Without the opt-in flag (or with explicit false), masked text stays verbatim and
+        # reversed masked row order still mismatches.
+        expect_runner_failure(
+            lambda: compare(actual_text, golden_text, masks),
+            "does not match golden.json")
+        expect_runner_failure(
+            lambda: compare(actual_text, golden_text, masks, False),
+            "does not match golden.json")
+
+        # Without masks the existing order-sensitive comparison is unchanged.
+        expect_runner_failure(
+            lambda: compare(actual_text, golden_text, None),
+            "does not match golden.json")
+
+        # Strict validation of the opt-in flag.
+        expect_runner_failure(
+            lambda: compare(golden_text, golden_text, masks, "true"),
+            "canonicalizeUserPresets must be a boolean")
+        expect_runner_failure(
+            lambda: compare(golden_text, golden_text, masks, 1),
+            "canonicalizeUserPresets must be a boolean")
+        expect_runner_failure(
+            lambda: compare(golden_text, golden_text, None, True),
+            "canonicalizeUserPresets requires a mask")
+
+        # Opting in to a non-JSON masked dump must fail closed, never silently skip parsing.
+        play_document = document(golden_rows)
+        play_document["play_status"] = [{
+            "completed": 0,
+            "favorite": 0,
+            "lastplayed": "20261215T160534",
+            "playcount": 1,
+            "playtime_sec": 0,
+            "record_path": "Test Game.nes",
+            "record_type": "game",
+            "system": "nes",
+        }]
+        play_text = dump(play_document)
+        play_entry = {"path": "profile/profile.db", "mask": playtime_masks}
+        masked_play = runner.apply_masks(play_text, runner.parse_masks(play_entry), "play")
+        assert '"playtime_sec": <PT>' in masked_play
+        try:
+            runner.canonicalize_masked_database_dump(masked_play)
+        except json.JSONDecodeError:
+            pass
+        else:
+            raise AssertionError("canonicalize_masked_database_dump must reject non-JSON text")
+        try:
+            compare(play_text, play_text, playtime_masks, True)
+        except json.JSONDecodeError:
+            pass
+        else:
+            raise AssertionError("opted-in non-JSON masked dump must fail closed")
+    finally:
+        runner.database_dump_text = original_dump
+
+
+def check_legacy_masked_database_text_comparison(runner, root):
+    with open(os.path.join(SCENARIOS, "adhoc-success.json"), encoding="utf-8") as handle:
+        playtime_masks = json.load(handle)["database"][0]["mask"]
+
+    def dump(document):
+        return json.dumps(document, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+
+    def play_row(path="Test Game.nes"):
+        return {
+            "completed": 0,
+            "favorite": 0,
+            "lastplayed": "20261215T160534",
+            "playcount": 1,
+            "playtime_sec": 0,
+            "record_path": path,
+            "record_type": "game",
+            "system": "nes",
+        }
+
+    def document(rows):
+        return {"play_status": rows, "user_version": 2}
+
+    golden_text = dump(document([play_row()]))
+    masked_text = runner.apply_masks(
+        golden_text, runner.parse_masks({"path": "profile/profile.db", "mask": playtime_masks}),
+        "play")
+    assert '"playtime_sec": <PT>' in masked_text
+    original_dump = runner.database_dump_text
+    case_index = 0
+
+    def compare(actual, golden):
+        nonlocal case_index
+        case_index += 1
+        case_root = os.path.join(root, f"case-{case_index}")
+        fixtures = os.path.join(case_root, "fixtures")
+        run_dir = os.path.join(case_root, "run")
+        write(os.path.join(fixtures, "golden.json"), golden)
+        runner.database_dump_text = lambda path: actual
+        entry = {
+            "path": "profile/profile.db",
+            "golden": "golden.json",
+            "mask": playtime_masks,
+        }
+        return runner.check_databases(run_dir, fixtures, [entry], {}, "demo")
+
+    try:
+        # Legacy masked non-JSON placeholders keep the exact text-vs-text path and pass.
+        observed = compare(golden_text, golden_text)
+        assert observed["profile/profile.db"]["dump"] == masked_text
+
+        # Real field and row changes in a legacy masked dump are still detected.
+        expect_runner_failure(
+            lambda: compare(dump(document([play_row(path="Changed Game.nes")])), golden_text),
+            "does not match golden.json")
+        expect_runner_failure(
+            lambda: compare(dump(document([play_row(), play_row(path="Extra Game.nes")])),
+                            golden_text),
+            "does not match golden.json")
+    finally:
+        runner.database_dump_text = original_dump
 
 def main():
     runner = load_runner()
@@ -679,6 +906,8 @@ def main():
         ("parallel_baseline_failure_ordering", check_parallel_baseline_failure_ordering),
         ("worker_root_isolation", check_worker_root_isolation),
         ("scenario_partitions", check_scenario_partitions),
+        ("masked_database_canonicalization", check_masked_database_canonicalization),
+        ("legacy_masked_database_text_comparison", check_legacy_masked_database_text_comparison),
     ]
     failures = 0
     with tempfile.TemporaryDirectory(prefix="esde-runner-check-") as root:

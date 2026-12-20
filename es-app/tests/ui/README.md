@@ -2,8 +2,8 @@
 
 Runs the `es-de-ui-test` build of the frontend headless, drives it with injected SDL input, and
 asserts the rendered scene and the persisted data. The check phase runs `es-ui-tests-baseline`,
-twelve legacy shards `es-ui-tests-1` through `es-ui-tests-12`, and two codec shards
-`es-codec-ui-tests-1` and `es-codec-ui-tests-2` through CTest.
+twelve legacy shards `es-ui-tests-1` through `es-ui-tests-12`, and four codec shards
+`es-codec-ui-tests-1` through `es-codec-ui-tests-4` through CTest.
 
 ## How it runs
 

@@ -812,7 +812,7 @@ if(BUILD_TESTS)
                          ${CMAKE_CURRENT_SOURCE_DIR}/tests/hygiene_check.py
                          ${CMAKE_SOURCE_DIR})
         set_tests_properties(es-hygiene-check PROPERTIES TIMEOUT 60)
-        foreach(shard RANGE 1 2)
+        foreach(shard RANGE 1 4)
             add_test(NAME es-codec-ui-tests-${shard}
                      COMMAND ${PYTHON3_EXECUTABLE}
                              ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/run_ui_tests.py
@@ -821,7 +821,7 @@ if(BUILD_TESTS)
                              --scenarios ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/scenarios
                              --work-dir ${CMAKE_CURRENT_BINARY_DIR}/codec-ui-tests/shard-${shard}
                              --scenario-group codec
-                             --shard ${shard}/2
+                             --shard ${shard}/4
                              --jobs 1
                              --discard-passed-frames)
             set_tests_properties(es-codec-ui-tests-${shard} PROPERTIES TIMEOUT 240)

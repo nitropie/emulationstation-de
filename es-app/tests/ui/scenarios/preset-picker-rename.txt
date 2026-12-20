@@ -1,5 +1,6 @@
-# A greyed incompatible user preset can be renamed; both name fields change, its order moves,
-# the actions title follows it, and list focus remains on its UUID.
+# One picker launch covers blank rename refusal, dirty-name discard and a successful persistent
+# rename: a greyed incompatible user preset can be renamed; both name fields change, its order
+# moves, the actions title follows it, and list focus remains on its UUID.
 wait-text "Nintendo Entertainment System" 600
 key return down
 key return up
@@ -29,6 +30,137 @@ assert-text "] RENAME PRESET"
 assert-text "] DELETE PRESET"
 
 # RENAME PRESET is row 5.
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-frames 10
+assert-absent "PRESET ACTIONS:"
+assert-text "RENAME PRESET"
+assert-text "Broken Choice"
+
+# A whitespace-only rename name shows the Save as preset refusal and writes nothing.
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+wait-frames 10
+assert-absent "Broken Choice"
+text "   "
+wait-frames 3
+key return down
+key return up
+wait-text "A PRESET NAME IS REQUIRED" 300
+capture picker-rename-blank
+key return down
+key return up
+wait-text "PRESET ACTIONS: Broken Choice" 300
+assert-absent "A PRESET NAME IS REQUIRED"
+
+# Back out to the list and reopen the actions to reset the menu cursor.
+key backspace down
+key backspace up
+wait-text "launch-presets screen=presets" 3000
+key return down
+key return up
+wait-text "PRESET ACTIONS: Broken Choice" 300
+
+# Reopen RENAME PRESET for the dirty-cancel path.
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-frames 10
+assert-absent "PRESET ACTIONS:"
+assert-text "RENAME PRESET"
+assert-text "Broken Choice"
+
+# Discarding a changed rename name writes nothing and leaves the preset unchanged.
+text "x"
+wait-text "Broken Choicex" 300
+key escape down
+key escape up
+wait-text "SAVE CHANGES?" 300
+key right down
+key right up
+key return down
+key return up
+wait-text "PRESET ACTIONS: Broken Choice" 300
+assert-absent "SAVE CHANGES?"
+assert-absent "Broken Choicex"
+capture picker-rename-cancelled
+
+# Reopening after discard keeps the original prefill and leaves no pending edit.
+key backspace down
+key backspace up
+wait-text "launch-presets screen=presets" 3000
+key return down
+key return up
+wait-text "PRESET ACTIONS: Broken Choice" 300
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-frames 10
+assert-absent "PRESET ACTIONS:"
+assert-text "RENAME PRESET"
+assert-text "Broken Choice"
+assert-absent "Broken Choicex"
+key escape down
+key escape up
+wait-text "PRESET ACTIONS: Broken Choice" 300
+assert-absent "SAVE CHANGES?"
+
+# Back out to the list and reopen for the successful rename.
+key backspace down
+key backspace up
+wait-text "launch-presets screen=presets" 3000
+key return down
+key return up
+wait-text "PRESET ACTIONS: Broken Choice" 300
 key down down
 key down up
 key down down

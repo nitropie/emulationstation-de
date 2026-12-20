@@ -1,5 +1,6 @@
-# Editing affects the ad-hoc copy and Save as preset appends a new user preset to profile.db;
-# the device preset file stays untouched.
+# One option-editor launch covers an unedited clone save, an edited save and the double-copy
+# prefill/cancel path. Both saved option payloads persist without a third row, and the device
+# preset file stays untouched.
 wait-text "Nintendo Entertainment System" 600
 key return down
 key return up
@@ -24,17 +25,10 @@ key return up
 wait-text "LAUNCH OPTIONS" 3000
 wait-text "Threaded video" 300
 
-# Threaded video is the second row; A toggles it from true to false.
+# Phase 1: unedited clone save. From the first option row, down -> Threaded video,
+# down -> Lock-on Game Genie, down -> LAUNCH footer button, right -> SAVE AS PRESET button.
 key down down
 key down up
-wait-frames 10
-key return down
-key return up
-wait-text "retroarch.video_threaded[explicit=1,available=1,value=false,default=true,problems=]" 3000
-capture editor-edited
-
-# Cursor is on Threaded video: down -> Lock-on Game Genie, down -> LAUNCH footer button,
-# right -> SAVE AS PRESET footer button.
 key down down
 key down up
 key down down
@@ -50,10 +44,143 @@ wait-frames 3
 key return down
 key return up
 wait-text "PRESET SAVED" 300
-capture preset-saved
-
+capture first-preset-saved
 key return down
 key return up
 wait-frames 20
 assert-text "LAUNCH OPTIONS"
+
+# Back out of the editor and the fceumm actions to the picker list.
+key backspace down
+key backspace up
+wait-text "PRESET ACTIONS: fceumm" 3000
+key backspace down
+key backspace up
+wait-text "launch-presets screen=presets" 3000
+wait-text "name=fceumm [copy]" 3000
+
+# Phase 2: edited save. Picker focus remains on device fceumm after the back-out.
+key return down
+key return up
+wait-text "PRESET ACTIONS: fceumm" 300
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "LAUNCH OPTIONS" 3000
+wait-text "Threaded video" 300
+
+# Threaded video is the second row; A toggles it from true to false.
+key down down
+key down up
+wait-frames 10
+key return down
+key return up
+wait-text "retroarch.video_threaded[explicit=1,available=1,value=false,default=true,problems=]" 3000
+capture editor-edited
+
+# Cursor is on Threaded video: down -> Lock-on Game Genie, down -> LAUNCH footer button,
+# right -> SAVE AS PRESET footer button. Edit the prefilled clone name to Edited Preset.
+key down down
+key down up
+key down down
+key down up
+key right down
+key right up
+wait-frames 10
+key return down
+key return up
+wait-text "PRESET NAME" 300
+assert-text "fceumm [copy]"
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+key backspace down
+key backspace up
+wait-frames 10
+assert-absent "fceumm [copy]"
+text "Edited Preset"
+wait-text "Edited Preset" 300
+key return down
+key return up
+wait-text "PRESET SAVED" 300
+capture preset-saved
+key return down
+key return up
+wait-frames 20
+assert-text "LAUNCH OPTIONS"
+
+# Back out to the picker list; both saved user presets follow the three device presets.
+key backspace down
+key backspace up
+wait-text "PRESET ACTIONS: fceumm" 3000
+key backspace down
+key backspace up
+wait-text "launch-presets screen=presets" 3000
+wait-text "name=Edited Preset" 3000
+wait-text "name=fceumm [copy]" 3000
+assert-text "order=fceumm>nestopia>broken-device>Edited Preset>fceumm [copy]"
+
+# Phase 3: reopen the unedited fceumm [copy] preset. It is four rows below fceumm.
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "PRESET ACTIONS: fceumm [copy]" 300
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "LAUNCH OPTIONS" 3000
+wait-text "Threaded video" 300
+
+# Save as again from the new clone: the prefill appends the copy suffix again.
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key right down
+key right up
+wait-frames 10
+key return down
+key return up
+wait-text "PRESET NAME" 300
+assert-text "fceumm [copy] [copy]"
+capture clone-prefill
+key escape down
+key escape up
+wait-text "LAUNCH OPTIONS" 3000
+assert-absent "PRESET SAVED"
 quit

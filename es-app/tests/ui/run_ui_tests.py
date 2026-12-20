@@ -724,6 +724,25 @@ def database_dump_text(path):
     return json.dumps(document, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
 
 
+def canonicalize_masked_database_dump(text):
+    """Sorts masked user_presets rows by stable fields so random UUIDv4 order cannot flake.
+
+    Only database expectations that opt in via canonicalizeUserPresets call this, and only when
+    masks are present. Their masked text must be valid JSON; every field and all other table
+    ordering is preserved. Legacy masked dumps are never passed here.
+    """
+    document = json.loads(text)
+    rows = document.get("user_presets")
+    if isinstance(rows, list):
+        rows.sort(key=lambda row: (
+            row.get("uuid", ""),
+            row.get("system", ""),
+            row.get("name", ""),
+            row.get("option_set_json", ""),
+        ))
+    return json.dumps(document, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+
+
 def database_file_state(path):
     """The bytes and side files of a profile database, for an `unchanged` assertion."""
     if not os.path.isfile(path):
@@ -747,6 +766,13 @@ def check_databases(run_dir, fixture_root, entries, baselines, label):
             fail(f"{label}: every database expectation needs a path")
         if "golden" not in entry and not entry.get("unchanged"):
             fail(f"{label}: a database expectation needs a golden or unchanged: true")
+        canonicalize_user_presets = entry.get("canonicalizeUserPresets", False)
+        if not isinstance(canonicalize_user_presets, bool):
+            fail(f"{entry['path']}: canonicalizeUserPresets must be a boolean")
+        if canonicalize_user_presets and "mask" not in entry:
+            fail(f"{entry['path']}: canonicalizeUserPresets requires a mask")
+        if canonicalize_user_presets and "golden" not in entry:
+            fail(f"{entry['path']}: canonicalizeUserPresets requires a golden database expectation")
         path = os.path.join(run_dir, entry["path"])
         state = {}
         if "userVersion" in entry:
@@ -771,6 +797,9 @@ def check_databases(run_dir, fixture_root, entries, baselines, label):
             if masks:
                 text = apply_masks(text, masks, f"{entry['path']} (actual)")
                 expected = apply_masks(expected, masks, f"{entry['golden']} (golden)")
+                if canonicalize_user_presets:
+                    text = canonicalize_masked_database_dump(text)
+                    expected = canonicalize_masked_database_dump(expected)
             if text != expected:
                 print(text)
                 fail(f"{entry['path']} does not match {entry['golden']}")
@@ -5189,14 +5218,10 @@ SCENARIO_DURATION_WEIGHTS = {
     "preset-picker-configure": 20.4,
     "adhoc-success": 20.3,
     "option-editor-template-switch": 20.2,
-    "option-editor-save-preset-clone": 20.0,
-    "option-editor-save-preset-edited": 20.0,
     "preset-picker-rename": 20.0,
     "adhoc-reset": 19.9,
     "option-editor-invalid-run": 19.8,
     "wifi-switch-realistic": 19.6,
-    "preset-picker-rename-blank": 18.0,
-    "preset-picker-rename-cancel": 18.0,
     "option-editor-core-switch": 17.7,
     "supervised-profile-security": 17.7,
     "supervised-pattern-b": 17.6,

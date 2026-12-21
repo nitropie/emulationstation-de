@@ -449,6 +449,26 @@ TEST_CASE(nitropiedWifiManagerWithoutASessionSocketIsNull)
 
 TEST_CASE(nitropiedWifiManagerSetsPollImmediatelyOnConnectOrSsidChange)
 {
+    class ScopedStatusPollingPause
+    {
+    public:
+        ScopedStatusPollingPause()
+        {
+            SystemStatus::getInstance().setPolling(false);
+            SystemStatus::getInstance().setPollImmediately(false);
+        }
+
+        ~ScopedStatusPollingPause()
+        {
+            SystemStatus::getInstance().setPollImmediately(false);
+            SystemStatus::getInstance().setPolling(true);
+        }
+
+        ScopedStatusPollingPause(const ScopedStatusPollingPause&) = delete;
+        ScopedStatusPollingPause& operator=(const ScopedStatusPollingPause&) = delete;
+    };
+
+    const ScopedStatusPollingPause pollingPause;
     WifiMockServer server {disconnectedSnapshot()};
     server.start();
     {

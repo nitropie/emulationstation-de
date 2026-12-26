@@ -65,6 +65,7 @@ void GuiOptionEditor::syncFooterButtons()
         LaunchPresets::footerModeFor(mRepairMode, mActiveGroupPath.empty())};
     if (mFooterMode == nextMode)
         return;
+    const bool hadMode {mFooterMode.has_value()};
     mFooterMode = nextMode;
     mMenu.clearButtons();
 
@@ -104,12 +105,15 @@ void GuiOptionEditor::syncFooterButtons()
             return;
         stepBack();
     });
+    if (hadMode)
+        mMenu.setCursorToList();
 }
 
 void GuiOptionEditor::stepBack()
 {
     std::string focusKey;
     if (LaunchPresets::popGroupLevel(mActiveGroupPath, mReturnFocusKeys, focusKey)) {
+        mMenu.setCursorToList();
         rebuildRows(focusKey);
         return;
     }

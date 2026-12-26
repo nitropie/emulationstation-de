@@ -75,6 +75,9 @@ public:
                    const std::string& helpText,
                    const std::function<void()>& callback);
 
+    // Drops every footer button; the caller re-adds them with addButton.
+    void clearButtons();
+
     static std::shared_ptr<ComponentGrid> makeButtonGrid(
         const std::vector<std::shared_ptr<ButtonComponent>>& buttons);
 

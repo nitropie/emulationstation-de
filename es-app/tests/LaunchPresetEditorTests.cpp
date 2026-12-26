@@ -45,6 +45,7 @@ namespace
         threaded.path = "retroarch.video_threaded";
         threaded.widget = Configurator::RowWidget::Switch;
         threaded.label = "Threaded video";
+        threaded.group = {"Video"};
         threaded.on = "true";
         threaded.off = "false";
         threaded.value = "true";
@@ -56,6 +57,7 @@ namespace
         genie.path = "fceumm.game_genie";
         genie.widget = Configurator::RowWidget::Switch;
         genie.label = "Lock-on Game Genie";
+        genie.group = {"Core Options", "Cheats"};
         genie.on = "true";
         genie.off = "false";
         genie.value = "false";
@@ -88,7 +90,12 @@ TEST_CASE(optionEditorBindsRowsAndEditsSparseSelection)
         EXPECT(genie->unavailableReason == "gamegenie.nes not installed");
         EXPECT(genie->value == "false");
         EXPECT(genie->widget == Configurator::RowWidget::Switch);
+        EXPECT(genie->group == (std::vector<std::string> {"Core Options", "Cheats"}));
     }
+    const LaunchPresets::EditorOption* threaded {editor.findOption("retroarch.video_threaded")};
+    EXPECT(threaded != nullptr && threaded->group == (std::vector<std::string> {"Video"}));
+    const LaunchPresets::EditorOption* core {editor.findOption("core")};
+    EXPECT(core != nullptr && core->group.empty());
 
     EXPECT(!editor.setSwitch("fceumm.game_genie", true, error));
     EXPECT(error.find("unavailable") != std::string::npos);

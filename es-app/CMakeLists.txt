@@ -140,6 +140,7 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/LaunchPresetMarker.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/LaunchPresetPicker.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/LaunchPresetResolver.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/OptionEditorMenu.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/PasscodeEntry.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/PasscodeHash.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileDatabase.h
@@ -262,6 +263,7 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/LaunchPresetMarker.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/LaunchPresetPicker.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/LaunchPresetResolver.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/OptionEditorMenu.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileDatabase.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSchema.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSnapshot.cpp
@@ -692,6 +694,7 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ConfiguratorRunnerTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/LaunchPresetTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/LaunchPresetEditorTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/OptionEditorMenuTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/LaunchPresetPickerTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/IntegratedLaunchTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/MediaLookupTests.cpp

@@ -1,0 +1,196 @@
+//  SPDX-License-Identifier: MIT
+//
+//  ES-DE Frontend
+//  OptionEditorMenuTests.cpp
+//
+//  Unit tests for the pure option-editor submenu tree model: grouping depth, slash preservation,
+//  first-appearance ordering, case-insensitive merging, recursive problem counts, active path
+//  resolution, and submenu title formatting.
+//
+
+#include "TestHarness.h"
+
+#include "profiles/OptionEditorMenu.h"
+
+#include <string>
+#include <vector>
+
+namespace
+{
+    LaunchPresets::EditorOption makeOption(const std::string& id,
+                                           const std::vector<std::string>& group,
+                                           const std::size_t problemCount = 0)
+    {
+        LaunchPresets::EditorOption option;
+        option.id = id;
+        option.label = id;
+        option.group = group;
+        for (std::size_t index {0}; index < problemCount; ++index) {
+            Configurator::RowProblem problem;
+            problem.kind = Configurator::ProblemKind::ValueNotAllowed;
+            problem.message = "bad value";
+            option.problems.push_back(problem);
+        }
+        return option;
+    }
+} // namespace
+
+TEST_CASE(optionEditorMenuBuildsEmptyAndFlatTrees)
+{
+    const LaunchPresets::MenuNode empty {LaunchPresets::buildOptionMenuTree({})};
+    EXPECT(empty.optionIndices.empty());
+    EXPECT(empty.submenus.empty());
+    EXPECT(empty.problemCount == 0);
+
+    const std::vector<LaunchPresets::EditorOption> flatOptions {
+        makeOption("distribution", {}),
+        makeOption("core", {}, 2),
+    };
+    const LaunchPresets::MenuNode flat {LaunchPresets::buildOptionMenuTree(flatOptions)};
+    EXPECT(flat.optionIndices == (std::vector<std::size_t> {0, 1}));
+    EXPECT(flat.submenus.empty());
+    EXPECT(flat.problemCount == 2);
+}
+
+TEST_CASE(optionEditorMenuBuildsMultiLevelTreePreservingOrderSlashesAndEmptySegments)
+{
+    const std::vector<LaunchPresets::EditorOption> options {
+        makeOption("core", {}),
+        makeOption("config.video_threaded", {"Video"}),
+        makeOption("coreOptions.mupen.uncat", {"Core Options"}),
+        makeOption("coreOptions.mupen.pak", {"Core Options", "Pak/Controller Options"}),
+        makeOption("coreOptions.mupen.deep", {"Core Options", "Advanced", "Timing"}),
+        makeOption("systemFiles.bios", {"System Files"}),
+        makeOption("config.empty_segment", {"", "Audio"}),
+    };
+    const LaunchPresets::MenuNode root {LaunchPresets::buildOptionMenuTree(options)};
+
+    EXPECT(root.optionIndices == (std::vector<std::size_t> {0}));
+    EXPECT(root.submenus.size() == 4);
+    if (root.submenus.size() != 4)
+        return;
+
+    EXPECT(root.submenus[0].key == "video");
+    EXPECT(root.submenus[0].label == "Video");
+    EXPECT(root.submenus[0].optionIndices == (std::vector<std::size_t> {1}));
+    EXPECT(root.submenus[0].submenus.empty());
+
+    const LaunchPresets::MenuNode& coreOptions {root.submenus[1]};
+    EXPECT(coreOptions.key == "core options");
+    EXPECT(coreOptions.label == "Core Options");
+    EXPECT(coreOptions.optionIndices == (std::vector<std::size_t> {2}));
+    EXPECT(coreOptions.submenus.size() == 2);
+    if (coreOptions.submenus.size() == 2) {
+        EXPECT(coreOptions.submenus[0].key == "pak/controller options");
+        EXPECT(coreOptions.submenus[0].label == "Pak/Controller Options");
+        EXPECT(coreOptions.submenus[0].optionIndices == (std::vector<std::size_t> {3}));
+        EXPECT(coreOptions.submenus[0].submenus.empty());
+
+        EXPECT(coreOptions.submenus[1].key == "advanced");
+        EXPECT(coreOptions.submenus[1].label == "Advanced");
+        EXPECT(coreOptions.submenus[1].optionIndices.empty());
+        EXPECT(coreOptions.submenus[1].submenus.size() == 1);
+        if (coreOptions.submenus[1].submenus.size() == 1) {
+            EXPECT(coreOptions.submenus[1].submenus[0].key == "timing");
+            EXPECT(coreOptions.submenus[1].submenus[0].label == "Timing");
+            EXPECT(coreOptions.submenus[1].submenus[0].optionIndices ==
+                   (std::vector<std::size_t> {4}));
+        }
+    }
+
+    EXPECT(root.submenus[2].key == "system files");
+    EXPECT(root.submenus[2].label == "System Files");
+    EXPECT(root.submenus[2].optionIndices == (std::vector<std::size_t> {5}));
+
+    EXPECT(root.submenus[3].key == "audio");
+    EXPECT(root.submenus[3].label == "Audio");
+    EXPECT(root.submenus[3].optionIndices == (std::vector<std::size_t> {6}));
+}
+
+TEST_CASE(optionEditorMenuMergesCaseInsensitivelyKeepingFirstSeenSpelling)
+{
+    const std::vector<LaunchPresets::EditorOption> options {
+        makeOption("config.a", {"video"}),
+        makeOption("config.b", {"Video"}),
+        makeOption("coreOptions.c.one", {"Core Options", "Hacks"}),
+        makeOption("coreOptions.c.two", {"core options", "hacks"}),
+    };
+    const LaunchPresets::MenuNode root {LaunchPresets::buildOptionMenuTree(options)};
+
+    EXPECT(root.submenus.size() == 2);
+    if (root.submenus.size() != 2)
+        return;
+
+    EXPECT(root.submenus[0].key == "video");
+    EXPECT(root.submenus[0].label == "video");
+    EXPECT(root.submenus[0].optionIndices == (std::vector<std::size_t> {0, 1}));
+
+    EXPECT(root.submenus[1].key == "core options");
+    EXPECT(root.submenus[1].label == "Core Options");
+    EXPECT(root.submenus[1].submenus.size() == 1);
+    if (root.submenus[1].submenus.size() == 1) {
+        EXPECT(root.submenus[1].submenus[0].key == "hacks");
+        EXPECT(root.submenus[1].submenus[0].label == "Hacks");
+        EXPECT(root.submenus[1].submenus[0].optionIndices == (std::vector<std::size_t> {2, 3}));
+    }
+}
+
+TEST_CASE(optionEditorMenuAggregatesProblemCountsRecursivelyExcludingRootFromSubmenus)
+{
+    const std::vector<LaunchPresets::EditorOption> options {
+        makeOption("core", {}, 3),
+        makeOption("config.video", {"Video"}, 1),
+        makeOption("coreOptions.c.uncat", {"Core Options"}, 1),
+        makeOption("coreOptions.c.nested", {"Core Options", "Advanced"}, 2),
+        makeOption("coreOptions.c.deep", {"Core Options", "Advanced", "Timing"}, 4),
+        makeOption("systemFiles.bios", {"System Files"}, 0),
+    };
+    const LaunchPresets::MenuNode root {LaunchPresets::buildOptionMenuTree(options)};
+
+    EXPECT(root.problemCount == 11);
+    EXPECT(root.submenus.size() == 3);
+    if (root.submenus.size() != 3)
+        return;
+
+    EXPECT(root.submenus[0].problemCount == 1);
+    EXPECT(root.submenus[1].problemCount == 7);
+    if (root.submenus[1].submenus.size() == 1) {
+        EXPECT(root.submenus[1].submenus[0].problemCount == 6);
+        if (root.submenus[1].submenus[0].submenus.size() == 1)
+            EXPECT(root.submenus[1].submenus[0].submenus[0].problemCount == 4);
+    }
+    EXPECT(root.submenus[2].problemCount == 0);
+}
+
+TEST_CASE(optionEditorMenuResolvesActivePathLooksUpNodesAndFormatsTitles)
+{
+    const std::vector<LaunchPresets::EditorOption> options {
+        makeOption("coreOptions.c.deep", {"Core Options", "Advanced", "Timing"}),
+        makeOption("systemFiles.bios", {"System Files"}),
+    };
+    const LaunchPresets::MenuNode root {LaunchPresets::buildOptionMenuTree(options)};
+
+    EXPECT(LaunchPresets::resolveActiveGroupPath(root, {}).empty());
+    EXPECT(LaunchPresets::resolveActiveGroupPath(root, {"core options", "advanced", "timing"}) ==
+           (std::vector<std::string> {"core options", "advanced", "timing"}));
+    EXPECT(LaunchPresets::resolveActiveGroupPath(root, {"core options", "advanced", "removed"}) ==
+           (std::vector<std::string> {"core options", "advanced"}));
+    EXPECT(LaunchPresets::resolveActiveGroupPath(root, {"core options", "missing", "timing"}) ==
+           (std::vector<std::string> {"core options"}));
+    EXPECT(LaunchPresets::resolveActiveGroupPath(root, {"gone", "timing"}).empty());
+
+    const LaunchPresets::MenuNode& rootLookup {LaunchPresets::nodeAtGroupPath(root, {})};
+    EXPECT(&rootLookup == &root);
+    const LaunchPresets::MenuNode& deepNode {
+        LaunchPresets::nodeAtGroupPath(root, {"core options", "advanced", "timing"})};
+    EXPECT(deepNode.key == "timing");
+    EXPECT(deepNode.label == "Timing");
+    EXPECT(deepNode.optionIndices == (std::vector<std::size_t> {0}));
+
+    const LaunchPresets::MenuNode& systemFilesNode {
+        LaunchPresets::nodeAtGroupPath(root, {"system files"})};
+    EXPECT(LaunchPresets::submenuTitle(systemFilesNode, false) == "SYSTEM FILES");
+    EXPECT(LaunchPresets::submenuTitle(systemFilesNode, true) == "REPAIR: SYSTEM FILES");
+    EXPECT(LaunchPresets::submenuTitle(deepNode, false) == "TIMING");
+    EXPECT(LaunchPresets::submenuTitle(deepNode, true) == "REPAIR: TIMING");
+}

@@ -30,7 +30,7 @@ namespace LaunchPresets
         std::string id;
         Configurator::RowWidget widget {Configurator::RowWidget::Choice};
         std::string label;
-        std::optional<std::string> group;
+        std::vector<std::string> group;
         std::string onLabel;
         std::string offLabel;
         std::vector<EditorChoice> choices;

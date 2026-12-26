@@ -61,15 +61,20 @@ TEST_CASE(configuratorClientParsesV2OptionsPresetsAndValidate)
         EXPECT(core->value == "fceumm");
         EXPECT(core->defaultValue == "fceumm");
         EXPECT(!core->explicitValue);
+        EXPECT(core->group.empty());
         EXPECT(core->availability.available);
     }
+    const Configurator::OptionsRow* video {options.findRow("retroarch.video_threaded")};
+    EXPECT(video != nullptr);
+    if (video != nullptr)
+        EXPECT(video->group == (std::vector<std::string> {"Video"}));
     const Configurator::OptionsRow* genie {options.findRow("fceumm.game_genie")};
     EXPECT(genie != nullptr);
     if (genie != nullptr) {
         EXPECT(genie->widget == Configurator::RowWidget::Switch);
         EXPECT(genie->on == "true");
         EXPECT(genie->off == "false");
-        EXPECT(genie->group == "Cheats");
+        EXPECT(genie->group == (std::vector<std::string> {"Core Options", "Cheats"}));
         EXPECT(!genie->availability.available);
         EXPECT(genie->availability.reason == "gamegenie.nes not installed");
     }
@@ -204,9 +209,9 @@ TEST_CASE(configuratorClientParsesProblemsFixesAndRepairOutput)
 TEST_CASE(configuratorClientParsesOptionsTemplatesAndRowProblems)
 {
     const std::string optionsOutput {
-        R"({"schema":"nitropod.options","version":1,"system":"nes","template":"nes-retroarch","templates":[{"id":"nes-retroarch","label":"RetroArch"},{"id":"nes-standalone","label":"Standalone"}],"rows":[)"
-        R"({"path":"core","widget":"choice","label":"Core","group":"Emulator","choices":[{"value":"fceumm@latest","label":"FCEUmm"},{"value":null,"label":"None"}],"value":"fceumm@latest","explicit":true,"default":"fceumm@latest","availability":{"available":true},"problems":[{"kind":"value-not-allowed","message":"value is not allowed","fix":{"kind":"reset","to":"false"}}]},)"
-        R"({"path":"gamemode","widget":"switch","label":"GameMode","on":"on","off":"off","value":"off","explicit":false,"default":"off","availability":{"available":false,"reason":"gamemoderun missing"},"problems":[]}]})"};
+        R"({"schema":"nitropod.options","version":2,"system":"nes","template":"nes-retroarch","templates":[{"id":"nes-retroarch","label":"RetroArch"},{"id":"nes-standalone","label":"Standalone"}],"rows":[)"
+        R"({"path":"core","widget":"choice","label":"Core","group":["Emulator"],"choices":[{"value":"fceumm@latest","label":"FCEUmm"},{"value":null,"label":"None"}],"value":"fceumm@latest","explicit":true,"default":"fceumm@latest","availability":{"available":true},"problems":[{"kind":"value-not-allowed","message":"value is not allowed","fix":{"kind":"reset","to":"false"}}]},)"
+        R"({"path":"gamemode","widget":"switch","label":"GameMode","group":["Core Options","Pak/Controller Options"],"on":"on","off":"off","value":"off","explicit":false,"default":"off","availability":{"available":false,"reason":"gamemoderun missing"},"problems":[]}]})"};
     Configurator::Client client {std::chrono::milliseconds {3000}};
     Configurator::OptionsDocument options;
     Configurator::Error error;
@@ -218,6 +223,7 @@ TEST_CASE(configuratorClientParsesOptionsTemplatesAndRowProblems)
     const Configurator::OptionsRow* core {options.findRow("core")};
     EXPECT(core != nullptr);
     if (core != nullptr) {
+        EXPECT(core->group == (std::vector<std::string> {"Emulator"}));
         EXPECT(core->choices.size() == 2);
         EXPECT(!core->choices[1].value.has_value());
         EXPECT(core->choices[1].label == "None");
@@ -234,6 +240,8 @@ TEST_CASE(configuratorClientParsesOptionsTemplatesAndRowProblems)
     EXPECT(gamemode != nullptr);
     if (gamemode != nullptr) {
         EXPECT(gamemode->widget == Configurator::RowWidget::Switch);
+        EXPECT(gamemode->group ==
+               (std::vector<std::string> {"Core Options", "Pak/Controller Options"}));
         EXPECT(!gamemode->availability.available);
         EXPECT(gamemode->availability.reason == "gamemoderun missing");
     }
@@ -299,7 +307,7 @@ TEST_CASE(configuratorClientTurnsTimeoutAndGarbageIntoNamedErrors)
 TEST_CASE(configuratorClientHandlesChildExitWithOpenOutputPipes)
 {
     const std::string optionsJson {
-        R"({"schema":"nitropod.options","version":1,"system":"nes","template":"nes-retroarch","rows":[]})"};
+        R"({"schema":"nitropod.options","version":2,"system":"nes","template":"nes-retroarch","rows":[]})"};
     const std::string delayedPrefix {"(sleep 0.15; printf '%s' " + shellQuote(optionsJson) +
                                      ") & exit 0 #"};
     Configurator::Client client {std::chrono::milliseconds {3000}};
@@ -347,36 +355,54 @@ TEST_CASE(configuratorClientRejectsInvalidV2Documents)
 
     EXPECT(!client.options(
         outputPrefix(
-            R"({"schema":"nitropod.options","version":2,"system":"nes","template":"t","rows":[]})"),
+            R"({"schema":"nitropod.options","version":1,"system":"nes","template":"t","rows":[]})"),
         "nes", options, error));
     EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
     EXPECT(error.message.find("version") != std::string::npos);
 
     EXPECT(!client.options(
         outputPrefix(
-            R"({"schema":"nitropod.options","version":1,"system":"nes","template":"t","rows":[],"extra":true})"),
+            R"({"schema":"nitropod.options","version":3,"system":"nes","template":"t","rows":[]})"),
+        "nes", options, error));
+    EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
+    EXPECT(error.message.find("version") != std::string::npos);
+
+    EXPECT(!client.options(
+        outputPrefix(
+            R"({"schema":"nitropod.options","version":2,"system":"nes","template":"t","rows":[],"extra":true})"),
         "nes", options, error));
     EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
     EXPECT(error.message.find("unexpected member") != std::string::npos);
 
     EXPECT(!client.options(
         outputPrefix(
-            R"({"schema":"nitropod.options","version":1,"system":"snes","template":"t","rows":[]})"),
+            R"({"schema":"nitropod.options","version":2,"system":"snes","template":"t","rows":[]})"),
         "nes", options, error));
     EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
     EXPECT(error.message.find("system") != std::string::npos);
 
     EXPECT(!client.options(
         outputPrefix(
-            R"({"schema":"nitropod.options","version":1,"system":"nes","template":"t","rows":[{"path":"x","widget":"bogus"}]})"),
+            R"({"schema":"nitropod.options","version":2,"system":"nes","template":"t","rows":[{"path":"x","widget":"bogus"}]})"),
         "nes", options, error));
     EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
 
     EXPECT(!client.options(
         outputPrefix(
-            R"({"schema":"nitropod.options","version":1,"system":"nes","template":"t","rows":[{"path":"x","widget":"switch","label":"X","on":"1","off":"0","value":true,"explicit":false,"default":"0","availability":{"available":true},"problems":[]}]})"),
+            R"({"schema":"nitropod.options","version":2,"system":"nes","template":"t","rows":[{"path":"x","widget":"switch","label":"X","on":"1","off":"0","value":true,"explicit":false,"default":"0","availability":{"available":true},"problems":[]}]})"),
         "nes", options, error));
     EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
+
+    for (const char* invalidGroup : {"\"Video\"", "[]", "[\"\"]", "[123]"}) {
+        const std::string doc {
+            std::string {
+                R"({"schema":"nitropod.options","version":2,"system":"nes","template":"t","rows":[{"path":"x","widget":"switch","label":"X","group":)"} +
+            invalidGroup +
+            R"(,"on":"1","off":"0","value":"0","explicit":false,"default":"0","availability":{"available":true},"problems":[]}]})"};
+        EXPECT(!client.options(outputPrefix(doc), "nes", options, error));
+        EXPECT(error.kind == Configurator::ErrorKind::InvalidOutput);
+        EXPECT(error.message.find("group") != std::string::npos);
+    }
 
     EXPECT(!client.presets(outputPrefix(R"({"schema":"nitropie.launch-presets","version":1})"),
                            "nes", presets, error));

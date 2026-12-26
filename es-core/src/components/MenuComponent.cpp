@@ -185,6 +185,13 @@ void MenuComponent::addButton(const std::string& name,
     updateSize();
 }
 
+void MenuComponent::clearButtons()
+{
+    mButtons.clear();
+    updateGrid();
+    updateSize();
+}
+
 void MenuComponent::updateGrid()
 {
     if (mButtonGrid)

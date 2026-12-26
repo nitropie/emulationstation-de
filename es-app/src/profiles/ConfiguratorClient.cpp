@@ -324,12 +324,10 @@ namespace
         if (!ProfileJson::readStringMember(value, "path", row.path, parseError, context) ||
             !ProfileJson::readStringMember(value, "label", row.label, parseError, context))
             return failParse(error, parseError);
-        const auto group {value.FindMember("group")};
-        if (group != value.MemberEnd()) {
-            if (!group->value.IsString() || group->value.GetStringLength() == 0)
-                return failParse(error, context + " has an invalid \"group\"");
-            row.group = std::string {group->value.GetString(), group->value.GetStringLength()};
-        }
+        if (!readNonEmptyStringArray(value, "group", false, row.group, error, context))
+            return false;
+        if (value.HasMember("group") && row.group.empty())
+            return failParse(error, context + " has an empty \"group\"");
 
         if (isSwitch) {
             const rapidjson::Value* on {nullptr};
@@ -408,7 +406,7 @@ namespace
         if (!ProfileJson::readIntMember(parsed, "version", version, parseError, "options document",
                                         1))
             return failParse(error, parseError);
-        if (version != 1)
+        if (version != 2)
             return failParse(error, "options document has an unsupported version");
         if (!ProfileJson::readStringMember(parsed, "system", document.system, parseError,
                                            "options document") ||

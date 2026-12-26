@@ -126,7 +126,7 @@ namespace Configurator
         std::string path;
         RowWidget widget {RowWidget::Choice};
         std::string label;
-        std::optional<std::string> group;
+        std::vector<std::string> group;
         std::string on;
         std::string off;
         std::vector<RowChoice> choices;

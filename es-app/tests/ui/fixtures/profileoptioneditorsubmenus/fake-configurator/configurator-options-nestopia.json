@@ -1,0 +1,63 @@
+{
+  "schema": "nitropod.options",
+  "version": 2,
+  "system": "nes",
+  "template": "nes-retroarch",
+  "rows": [
+    {
+      "path": "core",
+      "widget": "choice",
+      "label": "Emulator core",
+      "choices": [
+        { "value": "fceumm", "label": "FCEUmm" },
+        { "value": "nestopia", "label": "Nestopia UE" }
+      ],
+      "value": "nestopia",
+      "explicit": true,
+      "default": "fceumm",
+      "availability": { "available": true },
+      "problems": []
+    },
+    {
+      "path": "config.video_threaded",
+      "widget": "switch",
+      "label": "Threaded video",
+      "group": ["Video"],
+      "on": "true",
+      "off": "false",
+      "value": "true",
+      "explicit": false,
+      "default": "true",
+      "availability": { "available": true },
+      "problems": []
+    },
+    {
+      "path": "coreOptions.nestopia.audio_mode",
+      "widget": "switch",
+      "label": "Stereo audio",
+      "group": ["Core Options", "Audio"],
+      "on": "stereo",
+      "off": "mono",
+      "value": "mono",
+      "explicit": false,
+      "default": "mono",
+      "availability": { "available": true },
+      "problems": []
+    },
+    {
+      "path": "systemFiles.bios",
+      "widget": "choice",
+      "label": "System BIOS",
+      "group": ["System Files"],
+      "choices": [
+        { "value": "disksys", "label": "Famicom Disk System BIOS" },
+        { "value": null, "label": "None" }
+      ],
+      "value": null,
+      "explicit": false,
+      "default": null,
+      "availability": { "available": true },
+      "problems": []
+    }
+  ]
+}

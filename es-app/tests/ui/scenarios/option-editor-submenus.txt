@@ -1,0 +1,176 @@
+# Multi-level option editor submenus: root layout and footer buttons, nested drill-down
+# including slash-containing category names, edit and Y reset inside a nested submenu, Y no-op on
+# submenu rows, B/BACK cursor restoration at each level, and async core-switch eviction falling
+# back to the deepest surviving ancestor.
+wait-text "Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+key return down
+key return up
+wait-frames 5
+key return down
+key return up
+wait-text "launch-presets screen=presets" 3000
+key return down
+key return up
+wait-text "PRESET ACTIONS: fceumm" 300
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "LAUNCH OPTIONS" 3000
+wait-text "Emulator core" 3000
+
+# Root shows ungrouped core selector and top-level submenus without explicit badges.
+assert-text "path=root"
+assert-text "submenu[label=Video,problems=0]"
+assert-text "submenu[label=Core Options,problems=0]"
+assert-text "submenu[label=System Files,problems=0]"
+assert-absent "Core Options [EXPLICIT]"
+assert-absent "Video [EXPLICIT]"
+assert-absent "System Files [EXPLICIT]"
+capture submenus-root
+
+# Move to Core Options (row 2). Pressing Y on a submenu row is a no-op.
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key insert down
+key insert up
+wait-frames 15
+assert-text "path=root"
+assert-text "LAUNCH OPTIONS"
+assert-text "core[explicit=1,available=1,value=fceumm,default=fceumm,problems=]"
+assert-text "coreOptions.fceumm.pak_mode[explicit=0,available=1,value=memory,default=memory,problems=]"
+
+# Enter Core Options: uncategorized option alongside child submenus.
+key return down
+key return up
+wait-text "CORE OPTIONS" 3000
+assert-text "path=core options"
+assert-text "Uncategorized core option"
+assert-text "submenu[label=Pak/Controller Options,problems=0]"
+assert-text "submenu[label=Video,problems=0]"
+capture submenus-core-options
+
+# Enter Pak/Controller Options (slash kept as a single segment): edit and Y reset.
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "PAK/CONTROLLER OPTIONS" 3000
+assert-text "path=core options/pak/controller options"
+assert-text "Controller pak"
+capture submenus-pak-nested
+
+key return down
+key return up
+wait-text "coreOptions.fceumm.pak_mode[explicit=1,available=1,value=rumble,default=memory,problems=]" 3000
+assert-text "Controller pak [EXPLICIT]"
+key insert down
+key insert up
+wait-text "coreOptions.fceumm.pak_mode[explicit=0,available=1,value=memory,default=memory,problems=]" 3000
+assert-absent "Controller pak [EXPLICIT]"
+
+# B steps back to Core Options with cursor restored on Pak/Controller Options.
+key backspace down
+key backspace up
+wait-text "CORE OPTIONS" 3000
+assert-text "path=core options"
+key return down
+key return up
+wait-text "PAK/CONTROLLER OPTIONS" 3000
+key backspace down
+key backspace up
+wait-text "CORE OPTIONS" 3000
+
+# BACK footer button (button 0 inside Core Options) steps back to root with cursor restored on Core Options.
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "LAUNCH OPTIONS" 3000
+assert-text "path=root"
+key return down
+key return up
+wait-text "CORE OPTIONS" 3000
+# Probe that there is no second footer button inside a submenu: right + Enter still steps back.
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+key right down
+key right up
+wait-frames 5
+key return down
+key return up
+wait-text "LAUNCH OPTIONS" 3000
+assert-text "path=root"
+key return down
+key return up
+wait-text "CORE OPTIONS" 3000
+key backspace down
+key backspace up
+wait-text "LAUNCH OPTIONS" 3000
+
+# Up twice to core selector, switch fceumm -> nestopia (delayed), drill into Pak/Controller Options
+# before the response completes, then release so the vanished submenu falls back to Core Options.
+key up down
+key up up
+key up down
+key up up
+wait-frames 5
+key right down
+key right up
+wait-text "updating=1" 3000
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "path=core options" 3000
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "path=core options/pak/controller options" 3000
+release "core-switch"
+wait-text "submenu[label=Audio,problems=0]" 3000
+wait-text "path=core options" 3000
+assert-text "CORE OPTIONS"
+assert-text "Audio"
+assert-absent "Pak/Controller Options"
+capture submenus-after-evict
+
+# Step back to root (cursor restored on Core Options), down twice to footer, right twice to BACK.
+key backspace down
+key backspace up
+wait-text "LAUNCH OPTIONS" 3000
+assert-text "path=root"
+key down down
+key down up
+key down down
+key down up
+key right down
+key right up
+key right down
+key right up
+wait-frames 5
+key return down
+key return up
+wait-text "PRESET ACTIONS: fceumm" 3000
+quit

@@ -1,0 +1,196 @@
+# Validation problem badges and Repair Mode across nested submenus: cross-option rule error
+# landing on a different submenu than the edited row, recursive problem-count bubbling (rendered
+# red exclamation glyph + count and sceneState), unmatched removed-option problem at root,
+# BACK-only footer inside submenus in repair mode, FIX AUTOMATICALLY clearing every badge, and
+# SAVE persisting the repaired preset.
+wait-text "Nintendo Entertainment System" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+key return down
+key return up
+wait-frames 5
+key return down
+key return up
+wait-text "launch-presets screen=presets" 3000
+
+# Part 1: Normal mode cross-option rule error. Open fceumm device preset -> Core Options -> Cheats.
+key return down
+key return up
+wait-text "PRESET ACTIONS: fceumm" 300
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "LAUNCH OPTIONS" 3000
+assert-text "path=root"
+assert-text "submenu[label=Video,problems=0]"
+assert-text "submenu[label=Core Options,problems=0]"
+assert-text "submenu[label=System Files,problems=0]"
+
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "CORE OPTIONS" 3000
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "CHEATS" 3000
+key return down
+key return up
+wait-text "coreOptions.fceumm.fceumm_game_genie[explicit=1,available=1,value=enabled,default=disabled,problems=]" 3000
+wait-text "systemFiles.gamegenie[explicit=0,available=1,value=null,default=null,problems=Lock-on Game Genie needs the Game Genie ROM.]" 3000
+
+# Back to root: cross-option rule puts problem badge 1 on System Files (not Core Options/Cheats).
+key backspace down
+key backspace up
+wait-text "CORE OPTIONS" 3000
+assert-text "submenu[label=Cheats,problems=0]"
+key backspace down
+key backspace up
+wait-text "LAUNCH OPTIONS" 3000
+assert-text "submenu[label=Core Options,problems=0]"
+assert-text "submenu[label=System Files,problems=1]"
+assert-text " 1"
+capture submenu-problems-cross-rule
+
+# Close editor and actions back to picker list.
+key backspace down
+key backspace up
+wait-text "PRESET ACTIONS: fceumm" 3000
+key backspace down
+key backspace up
+wait-text "launch-presets screen=presets" 3000
+
+# Part 2: Repair Mode on Legacy Nested (1 problem in Video, 1 uncategorized in Core Options +
+# 2 nested in Core Options > Video = 3 on Core Options, plus unmatched removed_flag at root).
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "PRESET ACTIONS: Legacy Nested" 3000
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "REPAIR OPTIONS" 3000
+assert-text "option-editor system=nes source=33333333-3333-4333-8333-333333333333 template=nes-retroarch repair=1 path=root"
+assert-text "submenu[label=Video,problems=1]"
+assert-text "submenu[label=Core Options,problems=3]"
+assert-text "submenu[label=System Files,problems=0]"
+assert-text " 1"
+assert-text " 3"
+assert-text "config.removed_flag [removed-option]"
+assert-text "problem[path=config.removed_flag,kind=removed-option]"
+capture submenu-problems-repair-root
+
+# Enter Core Options in repair mode: no unmatched problem, Video badge = 2.
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "REPAIR: CORE OPTIONS" 3000
+assert-text "path=core options"
+assert-text "Region [EXPLICIT] [value is not allowed]"
+assert-text "submenu[label=Cheats,problems=0]"
+assert-text "submenu[label=Video,problems=2]"
+assert-text " 2"
+assert-absent "config.removed_flag [removed-option]"
+capture submenu-problems-repair-core
+
+# Enter Core Options > Video in repair mode and step back twice to root (cursor restored).
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "REPAIR: VIDEO" 3000
+assert-text "path=core options/video"
+assert-text "Overscan [EXPLICIT] [value is not allowed]"
+assert-text "Palette [EXPLICIT] [value is not allowed]"
+# Step back from Core Options > Video via the BACK footer button (button 0 inside submenu,
+# not FIX AUTOMATICALLY), re-enter via the restored cursor, and probe that right + Enter still
+# steps back (no second footer button such as SAVE).
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "REPAIR: CORE OPTIONS" 3000
+assert-text "path=core options"
+key return down
+key return up
+wait-text "REPAIR: VIDEO" 3000
+assert-text "path=core options/video"
+key down down
+key down up
+key down down
+key down up
+key right down
+key right up
+wait-frames 5
+key return down
+key return up
+wait-text "REPAIR: CORE OPTIONS" 3000
+assert-text "path=core options"
+key backspace down
+key backspace up
+wait-text "REPAIR OPTIONS" 3000
+
+# Cursor is restored on Core Options: down -> System Files, down -> removed_flag, down -> FIX AUTOMATICALLY.
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "repair=1 repaired=1" 3000
+assert-text "submenu[label=Video,problems=0]"
+assert-text "submenu[label=Core Options,problems=0]"
+assert-text "submenu[label=System Files,problems=0]"
+assert-absent ""
+assert-absent "config.removed_flag [removed-option]"
+assert-absent "problem[path=config.removed_flag"
+capture submenu-problems-repair-fixed
+
+# Right selects SAVE and confirms persistence.
+key right down
+key right up
+wait-frames 5
+key return down
+key return up
+wait-text "SAVE REPAIRED PRESET?" 300
+key return down
+key return up
+wait-text "PRESET SAVED" 300
+key return down
+key return up
+wait-frames 30
+key backspace down
+key backspace up
+wait-text "PRESET ACTIONS: Legacy Nested" 3000
+key backspace down
+key backspace up
+wait-text "launch-presets screen=presets" 3000
+wait-text "preset[uuid=33333333-3333-4333-8333-333333333333,name=Legacy Nested,kind=user,classification=compatible,effective=0,source=none,userGameDefault=0,userSystemDefault=0,integrated=1,reason=]" 3000
+quit

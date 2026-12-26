@@ -13,9 +13,6 @@
 #include "SystemData.h"
 #include "UIModeController.h"
 #include "Window.h"
-#include "components/OptionListComponent.h"
-#include "components/SwitchComponent.h"
-#include "components/TextComponent.h"
 #include "guis/GuiMsgBox.h"
 #include "guis/GuiTextEditKeyboardPopup.h"
 #include "guis/GuiTextEditPopup.h"
@@ -33,41 +30,6 @@
 
 namespace
 {
-    std::string optionValueText(const std::optional<std::string>& value)
-    {
-        return value.has_value() ? *value : "null";
-    }
-
-    std::string choiceKey(const std::optional<std::string>& value)
-    {
-        return value.has_value() ? "v:" + *value : "null";
-    }
-
-    std::optional<std::string> choiceValue(const std::string& key)
-    {
-        if (key == "null")
-            return std::nullopt;
-        if (key.rfind("v:", 0) == 0)
-            return key.substr(2);
-        return std::nullopt;
-    }
-
-    std::string optionDisplayLabel(const LaunchPresets::EditorOption& option)
-    {
-        std::string label {option.label};
-        if (option.explicitValue)
-            label += " [" + std::string {_("EXPLICIT")} + "]";
-        if (!option.available) {
-            label += " [" + std::string {_("UNAVAILABLE")};
-            if (!option.unavailableReason.empty())
-                label += ": " + option.unavailableReason;
-            label += "]";
-        }
-        for (const Configurator::RowProblem& problem : option.problems)
-            label += " [" + problem.message + "]";
-        return label;
-    }
-
     void showMessage(const std::string& title, const std::string& detail = std::string {})
     {
         if (Window::getInstance() == nullptr)
@@ -175,41 +137,7 @@ GuiOptionEditor::GuiOptionEditor(LoadRequest request,
     , mConsumer {mRunner->createConsumer()}
 {
     addChild(&mMenu);
-    if (mRepairMode) {
-        mMenu.addButton(_("FIX AUTOMATICALLY"), _("fix automatically"), [this, alive = mAlive] {
-            if (alive == nullptr || !*alive || mLoading || mRepairBusy)
-                return;
-            fixAutomatically();
-        });
-        mMenu.addButton(_("SAVE"), _("save"), [this, alive = mAlive] {
-            if (alive == nullptr || !*alive || mLoading || mRepairBusy || !mRepairFixed)
-                return;
-            queueAction([this, alive] {
-                if (alive != nullptr && *alive && !mLoading && !mRepairBusy && mRepairFixed)
-                    confirmSaveRepaired();
-            });
-        });
-    }
-    else {
-        mMenu.addButton(_("LAUNCH"), _("launch"), [this, alive = mAlive] {
-            if (alive == nullptr || !*alive || mLoading)
-                return;
-            launch();
-        });
-        mMenu.addButton(_("SAVE AS PRESET"), _("save preset"), [this, alive = mAlive] {
-            if (alive == nullptr || !*alive || mLoading)
-                return;
-            queueAction([this, alive] {
-                if (alive != nullptr && *alive && !mLoading)
-                    saveAsPreset();
-            });
-        });
-    }
-    mMenu.addButton(_("BACK"), _("back"), [this, alive = mAlive] {
-        if (alive == nullptr || !*alive)
-            return;
-        close();
-    });
+    syncFooterButtons();
     mTicket = mRunner->begin(mConsumer);
     if (!mTicket) {
         finishLoadError(_("OPTION EDITOR"), "the configurator runner is not available");
@@ -739,155 +667,6 @@ void GuiOptionEditor::close()
     });
 }
 
-void GuiOptionEditor::rebuildRows(const std::string& focusKey)
-{
-    const std::shared_ptr<Font> titleFont {
-        Font::get(FONT_SIZE_LARGE * Utils::Localization::sMenuTitleScaleFactor)};
-    if (mLoading) {
-        mMenu.setTitle(_("OPENING OPTION EDITOR"), titleFont);
-    }
-    else if (mRepairMode) {
-        mMenu.setTitle(mRepairBusy ? _("REPAIRING...") : _("REPAIR OPTIONS"), titleFont);
-    }
-    else {
-        mMenu.setTitle(mRefreshing ? _("UPDATING OPTIONS...") : _("LAUNCH OPTIONS"), titleFont);
-    }
-    mRows.beginRebuild(focusKey);
-
-    const auto addStatusRow = [this](const std::string& text, const std::string& key) {
-        ComponentListRow row;
-        auto labelText {std::make_shared<TextComponent>(text, Font::get(FONT_SIZE_MEDIUM),
-                                                        mMenuColorPrimary, ALIGN_LEFT)};
-        labelText->setOpacity(DISABLED_OPACITY);
-        labelText->setEnabled(false);
-        row.addElement(labelText, true);
-        mRows.addRow(row, key);
-    };
-
-    if (mLoading) {
-        addStatusRow(_("LOADING..."), "loading");
-        mRows.finishRebuild(*this);
-        return;
-    }
-
-    if (mEditor.templates().size() > 1) {
-        ComponentListRow row;
-        auto labelText {std::make_shared<TextComponent>(_("TEMPLATE"), Font::get(FONT_SIZE_MEDIUM),
-                                                        mMenuColorPrimary, ALIGN_LEFT)};
-        labelText->setSelectable(true);
-        row.addElement(labelText, true);
-        auto list {std::make_shared<OptionListComponent<std::string>>(_("TEMPLATE"), false)};
-        bool selected {false};
-        for (const Configurator::TemplateInfo& templateInfo : mEditor.templates()) {
-            const bool current {templateInfo.id == mEditor.templateId()};
-            list->add(templateInfo.label, templateInfo.id, current);
-            selected = selected || current;
-        }
-        if (!selected && !mEditor.templateId().empty())
-            list->add(mEditor.templateId(), mEditor.templateId(), true);
-        list->setCallback([this, alive = mAlive](const std::string& templateId) {
-            if (alive == nullptr || !*alive)
-                return;
-            changeTemplate(templateId);
-        });
-        row.addElement(list, false);
-        mRows.addRow(row, "template");
-    }
-
-    if (mTemplateSwitching) {
-        mRows.finishRebuild(*this);
-        return;
-    }
-
-    for (const LaunchPresets::EditorOption& option : mEditor.options()) {
-        ComponentListRow row;
-        const std::string label {optionDisplayLabel(option)};
-        auto labelText {std::make_shared<TextComponent>(label, Font::get(FONT_SIZE_MEDIUM),
-                                                        mMenuColorPrimary, ALIGN_LEFT)};
-        if (option.available) {
-            labelText->setSelectable(true);
-        }
-        else {
-            labelText->setOpacity(DISABLED_OPACITY);
-        }
-        row.addElement(labelText, true);
-
-        std::shared_ptr<GuiComponent> control;
-        if (option.widget == Configurator::RowWidget::Switch) {
-            const bool initialState {
-                option.value.has_value() ?
-                    *option.value == option.onLabel :
-                    (option.defaultValue.has_value() && *option.defaultValue == option.onLabel)};
-            auto toggle {std::make_shared<SwitchComponent>(initialState)};
-            toggle->setState(initialState);
-            toggle->setChangedColor(mMenuColorBlue);
-            const std::string optionId {option.id};
-            const std::weak_ptr<SwitchComponent> weakToggle {toggle};
-            toggle->setCallback([this, alive = mAlive, optionId, weakToggle] {
-                if (alive == nullptr || !*alive)
-                    return;
-                if (const auto switchControl = weakToggle.lock()) {
-                    const bool on {switchControl->getState()};
-                    applyEdit([this, optionId, on](std::string& error) {
-                        return mEditor.setSwitch(optionId, on, error);
-                    });
-                }
-            });
-            control = toggle;
-        }
-        else {
-            auto list {std::make_shared<OptionListComponent<std::string>>(option.label, false)};
-            bool selected {false};
-            for (const LaunchPresets::EditorChoice& choice : option.choices) {
-                const bool isCurrent {option.value == choice.value};
-                list->add(choice.label, choiceKey(choice.value), isCurrent);
-                selected = selected || isCurrent;
-            }
-            if (!selected && option.value.has_value())
-                list->add(optionValueText(option.value), choiceKey(option.value), true);
-            const std::string optionId {option.id};
-            list->setCallback([this, alive = mAlive, optionId](const std::string& key) {
-                if (alive == nullptr || !*alive)
-                    return;
-                const std::optional<std::string> value {choiceValue(key)};
-                applyEdit([this, optionId, value](std::string& error) {
-                    return mEditor.setChoice(optionId, value, error);
-                });
-            });
-            control = list;
-        }
-
-        if (!option.available) {
-            control->setEnabled(false);
-            control->setOpacity(DISABLED_OPACITY);
-        }
-        const std::string optionId {option.id};
-        const std::weak_ptr<GuiComponent> weakControl {control};
-        row.inputHandler = [this, alive = mAlive, optionId, weakControl](InputConfig* config,
-                                                                         Input input) {
-            if (alive == nullptr || !*alive)
-                return false;
-            if (input.value != 0 && config->isMappedTo("y", input)) {
-                resetOption(optionId);
-                return true;
-            }
-            if (const auto locked = weakControl.lock())
-                return locked->input(config, input);
-            return false;
-        };
-        row.addElement(control, false);
-        mRows.addRow(row, "option:" + option.id);
-    }
-
-    for (const Configurator::Problem& problem : mEditor.unmatchedProblems()) {
-        const std::string label {problem.path + " [" +
-                                 std::string {Configurator::problemKindName(problem.kind)} + "]"};
-        addStatusRow(label, "problem:" + problem.path);
-    }
-
-    mRows.finishRebuild(*this);
-}
-
 void GuiOptionEditor::saveAsPreset()
 {
     const auto saveWithName = [this, alive = mAlive](const std::string& value) {
@@ -946,7 +725,7 @@ bool GuiOptionEditor::input(InputConfig* config, Input input)
         return true;
     }
     if (input.value != 0 && config->isMappedTo("b", input)) {
-        close();
+        stepBack();
         return true;
     }
     return GuiComponent::input(config, input);
@@ -958,56 +737,6 @@ std::vector<HelpPrompt> GuiOptionEditor::getHelpPrompts()
     prompts.push_back(HelpPrompt("y", _("reset to default")));
     prompts.push_back(HelpPrompt("b", _("back")));
     return prompts;
-}
-
-std::string GuiOptionEditor::sceneState() const
-{
-    if (mLoading) {
-        std::string loading {"option-editor loading=1 system=" + mSystem +
-                             " source=" + mSourceUuid};
-        if (mRepairMode)
-            loading += " repair=1";
-        return loading;
-    }
-    std::string state {"option-editor system=" + mSystem + " source=" + mSourceUuid +
-                       " template=" + mEditor.templateId()};
-    if (mRepairMode)
-        state += " repair=1";
-    if (mEditor.templates().size() > 1) {
-        state += " templates=";
-        bool first {true};
-        for (const Configurator::TemplateInfo& templateInfo : mEditor.templates()) {
-            if (!first)
-                state += "|";
-            first = false;
-            state += templateInfo.id + ":" + templateInfo.label;
-        }
-    }
-    if (mRepairBusy)
-        state += " repairing=1";
-    if (mRepairFixed)
-        state += " repaired=1";
-    if (mRefreshing)
-        state += " updating=1";
-    if (!mTemplateSwitching) {
-        for (const LaunchPresets::EditorOption& option : mEditor.options()) {
-            state += " " + option.id + "[explicit=" + (option.explicitValue ? "1" : "0") +
-                     ",available=" + (option.available ? "1" : "0") +
-                     ",value=" + optionValueText(option.value) +
-                     ",default=" + optionValueText(option.defaultValue) + ",problems=";
-            for (std::size_t index {0}; index < option.problems.size(); ++index) {
-                if (index > 0)
-                    state += " | ";
-                state += option.problems[index].message;
-            }
-            state += "]";
-        }
-        for (const Configurator::Problem& problem : mEditor.unmatchedProblems()) {
-            state += " problem[path=" + problem.path +
-                     ",kind=" + Configurator::problemKindName(problem.kind) + "]";
-        }
-    }
-    return state;
 }
 
 namespace OptionEditor

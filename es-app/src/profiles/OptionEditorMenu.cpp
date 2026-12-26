@@ -104,4 +104,63 @@ namespace LaunchPresets
             return _("REPAIR") + ": " + label;
         return label;
     }
+
+    FooterMode footerModeFor(const bool repairMode, const bool atRoot)
+    {
+        if (!atRoot)
+            return FooterMode::submenu;
+        return repairMode ? FooterMode::rootRepair : FooterMode::rootNormal;
+    }
+
+    std::string submenuFocusKey(const std::string& submenuKey) { return "submenu:" + submenuKey; }
+
+    void pushGroupLevel(std::vector<std::string>& activePath,
+                        std::vector<std::string>& returnFocusKeys,
+                        const std::string& submenuKey)
+    {
+        activePath.push_back(submenuKey);
+        returnFocusKeys.push_back(submenuFocusKey(submenuKey));
+    }
+
+    bool popGroupLevel(std::vector<std::string>& activePath,
+                       std::vector<std::string>& returnFocusKeys,
+                       std::string& focusKey)
+    {
+        if (activePath.empty()) {
+            focusKey.clear();
+            return false;
+        }
+        const std::size_t depthBeforePop {activePath.size()};
+        activePath.pop_back();
+        if (returnFocusKeys.size() >= depthBeforePop) {
+            focusKey = std::move(returnFocusKeys[depthBeforePop - 1]);
+            returnFocusKeys.resize(activePath.size());
+        }
+        else {
+            focusKey.clear();
+        }
+        return true;
+    }
+
+    void reconcileGroupPath(const MenuNode& root,
+                            std::vector<std::string>& activePath,
+                            std::vector<std::string>& returnFocusKeys)
+    {
+        activePath = resolveActiveGroupPath(root, activePath);
+        if (returnFocusKeys.size() > activePath.size())
+            returnFocusKeys.resize(activePath.size());
+    }
+
+    std::string formatGroupPath(const std::vector<std::string>& activePath)
+    {
+        if (activePath.empty())
+            return "root";
+        std::string result;
+        for (std::size_t index {0}; index < activePath.size(); ++index) {
+            if (index > 0)
+                result.push_back('/');
+            result += activePath[index];
+        }
+        return result;
+    }
 } // namespace LaunchPresets

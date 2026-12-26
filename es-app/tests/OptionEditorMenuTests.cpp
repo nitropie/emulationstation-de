@@ -194,3 +194,67 @@ TEST_CASE(optionEditorMenuResolvesActivePathLooksUpNodesAndFormatsTitles)
     EXPECT(LaunchPresets::submenuTitle(deepNode, false) == "TIMING");
     EXPECT(LaunchPresets::submenuTitle(deepNode, true) == "REPAIR: TIMING");
 }
+
+TEST_CASE(optionEditorMenuFooterModesAndFocusKeys)
+{
+    EXPECT(LaunchPresets::footerModeFor(false, true) == LaunchPresets::FooterMode::rootNormal);
+    EXPECT(LaunchPresets::footerModeFor(true, true) == LaunchPresets::FooterMode::rootRepair);
+    EXPECT(LaunchPresets::footerModeFor(false, false) == LaunchPresets::FooterMode::submenu);
+    EXPECT(LaunchPresets::footerModeFor(true, false) == LaunchPresets::FooterMode::submenu);
+    EXPECT(LaunchPresets::submenuFocusKey("core options") == "submenu:core options");
+    EXPECT(LaunchPresets::formatGroupPath({}).compare("root") == 0);
+    EXPECT(LaunchPresets::formatGroupPath({"core options"}) == "core options");
+    EXPECT(LaunchPresets::formatGroupPath({"core options", "advanced", "timing"}) ==
+           "core options/advanced/timing");
+}
+
+TEST_CASE(optionEditorMenuStacksPushPopAndReconcileEdgeCases)
+{
+    std::vector<std::string> path;
+    std::vector<std::string> focusKeys;
+    std::string popped;
+
+    EXPECT(!LaunchPresets::popGroupLevel(path, focusKeys, popped));
+    EXPECT(popped.empty());
+    EXPECT(path.empty());
+    EXPECT(focusKeys.empty());
+
+    LaunchPresets::pushGroupLevel(path, focusKeys, "core options");
+    LaunchPresets::pushGroupLevel(path, focusKeys, "advanced");
+    EXPECT(path == (std::vector<std::string> {"core options", "advanced"}));
+    EXPECT(focusKeys == (std::vector<std::string> {"submenu:core options", "submenu:advanced"}));
+
+    popped = "stale";
+    EXPECT(LaunchPresets::popGroupLevel(path, focusKeys, popped));
+    EXPECT(popped == "submenu:advanced");
+    EXPECT(path == (std::vector<std::string> {"core options"}));
+    EXPECT(focusKeys == (std::vector<std::string> {"submenu:core options"}));
+
+    // Focus stack shorter than active path: pops path safely and clears focus key.
+    std::vector<std::string> deepPath {"core options", "advanced"};
+    std::vector<std::string> shortFocus {"submenu:core options"};
+    popped = "stale";
+    EXPECT(LaunchPresets::popGroupLevel(deepPath, shortFocus, popped));
+    EXPECT(popped.empty());
+    EXPECT(deepPath == (std::vector<std::string> {"core options"}));
+    EXPECT(shortFocus == (std::vector<std::string> {"submenu:core options"}));
+
+    // Focus stack longer than active path: returns matching slot and trims extra entries.
+    std::vector<std::string> onePath {"core options"};
+    std::vector<std::string> longFocus {"submenu:core options", "submenu:stale", "submenu:extra"};
+    EXPECT(LaunchPresets::popGroupLevel(onePath, longFocus, popped));
+    EXPECT(popped == "submenu:core options");
+    EXPECT(onePath.empty());
+    EXPECT(longFocus.empty());
+
+    // reconcileGroupPath trims both activePath and returnFocusKeys when a submenu vanishes.
+    const std::vector<LaunchPresets::EditorOption> options {
+        makeOption("coreOptions.c.uncat", {"Core Options"}),
+    };
+    const LaunchPresets::MenuNode root {LaunchPresets::buildOptionMenuTree(options)};
+    std::vector<std::string> active {"core options", "removed"};
+    std::vector<std::string> returns {"submenu:core options", "submenu:removed", "submenu:extra"};
+    LaunchPresets::reconcileGroupPath(root, active, returns);
+    EXPECT(active == (std::vector<std::string> {"core options"}));
+    EXPECT(returns == (std::vector<std::string> {"submenu:core options"}));
+}

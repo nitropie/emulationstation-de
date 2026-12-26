@@ -222,6 +222,7 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiOfflineGenerator.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiOnboarding.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiOptionEditor.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiOptionEditorRows.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiOrphanedDataCleanup.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiPasscodePrompt.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiScraperMenu.cpp

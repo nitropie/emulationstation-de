@@ -19,10 +19,12 @@
 #include "guis/LaunchMenuLayout.h"
 #include "profiles/ConfiguratorRunner.h"
 #include "profiles/LaunchPresetEditor.h"
+#include "profiles/OptionEditorMenu.h"
 #include "profiles/ProfileRbac.h"
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -85,6 +87,14 @@ private:
     void finishLoadError(const std::string& title, const std::string& detail);
     void deferMessage(const std::string& title, const std::string& detail);
     void cancelPending();
+    void syncFooterButtons();
+    void stepBack();
+    void addStatusRow(const std::string& text, const std::string& key);
+    void addTemplateRow();
+    void addOptionRow(const LaunchPresets::EditorOption& option);
+    void addOptionRows(const std::vector<std::size_t>& optionIndices);
+    void addSubmenuRow(const LaunchPresets::MenuNode& submenu);
+    void addUnmatchedProblemRows();
     void rebuildRows(const std::string& focusKey);
     void queueAction(std::function<void()> action);
     void close();
@@ -109,6 +119,9 @@ private:
     bool mRepairAwaitingOptions {false};
     bool mApplyRepairProblems {false};
     std::vector<Configurator::Problem> mRepairProblems;
+    std::vector<std::string> mActiveGroupPath;
+    std::vector<std::string> mReturnFocusKeys;
+    std::optional<LaunchPresets::FooterMode> mFooterMode;
     std::string mGameKey;
     FileData* mGame {nullptr};
     std::string mSystem;

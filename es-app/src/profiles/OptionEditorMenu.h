@@ -19,6 +19,12 @@
 
 namespace LaunchPresets
 {
+    enum class FooterMode {
+        rootNormal,
+        rootRepair,
+        submenu
+    };
+
     struct MenuNode {
         std::string key;
         std::string label;
@@ -36,6 +42,24 @@ namespace LaunchPresets
                                     const std::vector<std::string>& resolvedPath);
 
     std::string submenuTitle(const MenuNode& node, bool repairMode);
+
+    FooterMode footerModeFor(bool repairMode, bool atRoot);
+
+    std::string submenuFocusKey(const std::string& submenuKey);
+
+    void pushGroupLevel(std::vector<std::string>& activePath,
+                        std::vector<std::string>& returnFocusKeys,
+                        const std::string& submenuKey);
+
+    bool popGroupLevel(std::vector<std::string>& activePath,
+                       std::vector<std::string>& returnFocusKeys,
+                       std::string& focusKey);
+
+    void reconcileGroupPath(const MenuNode& root,
+                            std::vector<std::string>& activePath,
+                            std::vector<std::string>& returnFocusKeys);
+
+    std::string formatGroupPath(const std::vector<std::string>& activePath);
 } // namespace LaunchPresets
 
 #endif // ES_APP_PROFILES_OPTION_EDITOR_MENU_H

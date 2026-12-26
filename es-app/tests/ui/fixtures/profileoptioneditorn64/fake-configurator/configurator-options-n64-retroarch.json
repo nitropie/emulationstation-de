@@ -1,11 +1,17 @@
 {
   "schema": "nitropod.options",
-  "version": 1,
+  "version": 2,
   "system": "n64",
   "template": "n64-retroarch",
   "templates": [
-    { "id": "n64-mupen64plus-standalone", "label": "Mupen64Plus (standalone)" },
-    { "id": "n64-retroarch", "label": "RetroArch" }
+    {
+      "id": "n64-mupen64plus-standalone",
+      "label": "Mupen64Plus (standalone)"
+    },
+    {
+      "id": "n64-retroarch",
+      "label": "RetroArch"
+    }
   ],
   "rows": [
     {
@@ -13,40 +19,59 @@
       "widget": "choice",
       "label": "Emulator core",
       "choices": [
-        { "value": "mupen64plus-next@latest", "label": "Mupen64Plus-Next" }
+        {
+          "value": "mupen64plus-next@latest",
+          "label": "Mupen64Plus-Next"
+        }
       ],
       "value": "mupen64plus-next@latest",
       "explicit": false,
       "default": "mupen64plus-next@latest",
-      "availability": { "available": true },
+      "availability": {
+        "available": true
+      },
       "problems": []
     },
     {
       "path": "config.video_threaded",
       "widget": "switch",
       "label": "Threaded video",
-      "group": "Video",
+      "group": [
+        "Video"
+      ],
       "on": "true",
       "off": "false",
       "value": "true",
       "explicit": false,
       "default": "true",
-      "availability": { "available": true },
+      "availability": {
+        "available": true
+      },
       "problems": []
     },
     {
       "path": "config.video_driver",
       "widget": "choice",
       "label": "Video driver",
-      "group": "Video",
+      "group": [
+        "Video"
+      ],
       "choices": [
-        { "value": "gl", "label": "OpenGL" },
-        { "value": "vulkan", "label": "Vulkan" }
+        {
+          "value": "gl",
+          "label": "OpenGL"
+        },
+        {
+          "value": "vulkan",
+          "label": "Vulkan"
+        }
       ],
       "value": "gl",
       "explicit": false,
       "default": "gl",
-      "availability": { "available": true },
+      "availability": {
+        "available": true
+      },
       "problems": []
     },
     {
@@ -54,12 +79,17 @@
       "widget": "choice",
       "label": "Mupen64Plus data",
       "choices": [
-        { "value": "mupen64plus-data", "label": "Mupen64Plus data" }
+        {
+          "value": "mupen64plus-data",
+          "label": "Mupen64Plus data"
+        }
       ],
       "value": "mupen64plus-data",
       "explicit": false,
       "default": "mupen64plus-data",
-      "availability": { "available": true },
+      "availability": {
+        "available": true
+      },
       "problems": []
     }
   ]

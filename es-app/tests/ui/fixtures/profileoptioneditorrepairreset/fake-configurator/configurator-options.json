@@ -1,6 +1,6 @@
 {
   "schema": "nitropod.options",
-  "version": 1,
+  "version": 2,
   "system": "nes",
   "template": "nes-retroarch",
   "rows": [
@@ -30,7 +30,9 @@
       "path": "config.video_threaded",
       "widget": "choice",
       "label": "Threaded video",
-      "group": "Video",
+      "group": [
+        "Video"
+      ],
       "choices": [
         {
           "value": "true",

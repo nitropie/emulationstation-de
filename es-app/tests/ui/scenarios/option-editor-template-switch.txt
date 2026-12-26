@@ -22,10 +22,32 @@ key return up
 wait-text "LAUNCH OPTIONS" 3000
 wait-text "TEMPLATE" 3000
 wait-text "Mupen64Plus-Next" 3000
-assert-text "option-editor system=n64 source=aaaaaaaa-1111-4111-8111-111111111111 template=n64-retroarch templates=n64-mupen64plus-standalone:Mupen64Plus (standalone)|n64-retroarch:RetroArch"
+assert-text "option-editor system=n64 source=aaaaaaaa-1111-4111-8111-111111111111 template=n64-retroarch templates=n64-mupen64plus-standalone:Mupen64Plus (standalone)|n64-retroarch:RetroArch path=root"
 assert-text "config.video_threaded[explicit=1,available=1,value=false,default=true,problems=]"
+assert-text "submenu[label=Video,problems=0]"
+# Root rows: TEMPLATE, core, systemFiles.mupen64plus, Video submenu.
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "VIDEO" 3000
 assert-text "Threaded video [EXPLICIT]"
 capture option-editor-template-initial
+key backspace down
+key backspace up
+wait-text "LAUNCH OPTIONS" 3000
+key up down
+key up up
+key up down
+key up up
+key up down
+key up up
+wait-frames 5
 
 # The template chooser is the first row. Right selects the standalone template.
 key right down
@@ -33,19 +55,48 @@ key right up
 wait-text "template=n64-mupen64plus-standalone" 3000
 wait-text "executable[explicit=0,available=1,value=mupen64plus@latest,default=mupen64plus@latest,problems=]" 3000
 wait-text "options.gamemode[explicit=0,available=1,value=off,default=off,problems=]" 3000
-assert-text "Game mode"
+assert-text "submenu[label=General,problems=0]"
 assert-absent "Threaded video"
 assert-absent "Emulator core"
 assert-absent "UPDATING OPTIONS..."
+# Enter General submenu to verify Game mode is rendered.
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "GENERAL" 3000
+assert-text "Game mode"
 capture option-editor-template-standalone
+key backspace down
+key backspace up
+wait-text "LAUNCH OPTIONS" 3000
+key up down
+key up up
+key up down
+key up up
+wait-frames 5
 
 # Switching back clears the selection again and therefore shows the retroarch defaults.
 key right down
 key right up
 wait-text "template=n64-retroarch" 3000
 wait-text "config.video_threaded[explicit=0,available=1,value=true,default=true,problems=]" 3000
-wait-text "Threaded video" 3000
-assert-absent "Threaded video [EXPLICIT]"
+assert-text "submenu[label=Video,problems=0]"
 assert-absent "Game mode"
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "VIDEO" 3000
+assert-text "Threaded video"
+assert-absent "Threaded video [EXPLICIT]"
 capture option-editor-template-back
 quit

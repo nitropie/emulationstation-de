@@ -37,7 +37,7 @@ assert-text "problem[path=config.removed_flag,kind=removed-option]"
 assert-text "core[explicit=1,available=1,value=fceumm,default=fceumm,problems=]"
 capture option-editor-repair-drop-problem
 
-# Rows are Core, Threaded video, the unmatched removed-option row; down three reaches the
+# Rows are Core, the Video submenu, and the unmatched removed-option row; down three reaches the
 # FIX AUTOMATICALLY footer button.
 key down down
 key down up

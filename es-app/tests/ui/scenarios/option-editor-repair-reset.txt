@@ -31,14 +31,23 @@ key return up
 wait-text "REPAIR OPTIONS" 3000
 capture option-editor-repair-reset-initial
 
-assert-text "option-editor system=nes source=33333333-3333-4333-8333-333333333333 template=nes-retroarch repair=1"
+assert-text "option-editor system=nes source=33333333-3333-4333-8333-333333333333 template=nes-retroarch repair=1 path=root"
 assert-text "config.video_threaded[explicit=1,available=1,value=maybe,default=true,problems=value is not allowed]"
-assert-text "Threaded video [EXPLICIT] [value is not allowed]"
-capture option-editor-repair-reset-problem
-
-# Rows are Core and Threaded video; down twice reaches FIX AUTOMATICALLY.
+assert-text "submenu[label=Video,problems=1]"
+# Enter Video submenu to verify the rendered problem label, then step back (cursor on Video).
 key down down
 key down up
+wait-frames 5
+key return down
+key return up
+wait-text "REPAIR: VIDEO" 3000
+assert-text "Threaded video [EXPLICIT] [value is not allowed]"
+capture option-editor-repair-reset-problem
+key backspace down
+key backspace up
+wait-text "REPAIR OPTIONS" 3000
+
+# Cursor is restored on Video; down once reaches FIX AUTOMATICALLY.
 key down down
 key down up
 wait-frames 5
@@ -46,6 +55,7 @@ key return down
 key return up
 wait-text "repair=1 repaired=1" 3000
 assert-text "config.video_threaded[explicit=0,available=1,value=true,default=true,problems=]"
+assert-text "submenu[label=Video,problems=0]"
 assert-absent "Threaded video [EXPLICIT]"
 capture option-editor-repair-reset-fixed
 

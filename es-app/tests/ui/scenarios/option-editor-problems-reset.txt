@@ -23,12 +23,15 @@ key return up
 wait-text "LAUNCH OPTIONS" 3000
 wait-text "Emulator core" 3000
 assert-text "FCEUmm"
-assert-text "Lock-on Game Genie"
 assert-text "Game Genie ROM"
-assert-text "option-editor system=nes source=aaaaaaaa-1111-4111-8111-111111111111 template=nes-retroarch"
+assert-text "Video"
+assert-text "Cheats"
+assert-text "option-editor system=nes source=aaaaaaaa-1111-4111-8111-111111111111 template=nes-retroarch path=root"
 assert-text "core[explicit=1,available=1,value=fceumm,default=fceumm,problems=]"
 assert-text "config.video_threaded[explicit=0,available=1,value=true,default=true,problems=]"
 assert-text "coreOptions.fceumm.fceumm_game_genie[explicit=0,available=1,value=disabled,default=disabled,problems=]"
+assert-text "submenu[label=Video,problems=0]"
+assert-text "submenu[label=Cheats,problems=0]"
 assert-absent "Lock-on Game Genie needs the Game Genie ROM."
 
 # Row labels for choices come from the returned choices, not raw values.
@@ -40,9 +43,17 @@ key left down
 key left up
 wait-text "core[explicit=1,available=1,value=fceumm,default=fceumm,problems=]" 3000
 
-# Threaded video starts at its default; toggling marks it explicit, and Reset removes the value.
+# Drill into Video (Core -> Game Genie ROM -> Video). Threaded video starts at its default;
+# toggling marks it explicit, and Reset removes the value.
 key down down
 key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "VIDEO" 3000
+assert-text "path=video"
 key return down
 key return up
 wait-text "config.video_threaded[explicit=1,available=1,value=false,default=true,problems=]" 3000
@@ -54,17 +65,33 @@ wait-text "config.video_threaded[explicit=0,available=1,value=true,default=true,
 assert-absent "Threaded video [EXPLICIT]"
 capture option-editor-reset
 
-# Enabling the Game Genie without a Game Genie ROM reports the requires problem on its row.
+# Back to root (cursor restored on Video), down to Cheats, enter Cheats.
+key backspace down
+key backspace up
+wait-text "LAUNCH OPTIONS" 3000
 key down down
 key down up
+wait-frames 5
+key return down
+key return up
+wait-text "CHEATS" 3000
+assert-text "path=cheats"
+
+# Enabling the Game Genie without a Game Genie ROM reports the requires problem on the root row.
 key return down
 key return up
 wait-text "coreOptions.fceumm.fceumm_game_genie[explicit=1,available=1,value=enabled,default=disabled,problems=]" 3000
 wait-text "systemFiles.gamegenie[explicit=0,available=1,value=null,default=null,problems=Lock-on Game Genie needs the Game Genie ROM.]" 3000
+key backspace down
+key backspace up
+wait-text "LAUNCH OPTIONS" 3000
 assert-text "Game Genie ROM [Lock-on Game Genie needs the Game Genie ROM.]"
 capture option-editor-requires-problem
 
-# Resetting the Game Genie row removes the explicit value and the server drops the problem.
+# Re-enter Cheats (cursor restored on Cheats); resetting removes the explicit value and problem.
+key return down
+key return up
+wait-text "CHEATS" 3000
 key insert down
 key insert up
 wait-text "coreOptions.fceumm.fceumm_game_genie[explicit=0,available=1,value=disabled,default=disabled,problems=]" 3000

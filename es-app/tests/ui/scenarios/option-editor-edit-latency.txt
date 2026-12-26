@@ -21,23 +21,28 @@ wait-frames 5
 key return down
 key return up
 wait-text "LAUNCH OPTIONS" 3000
-wait-text "Threaded video" 3000
+wait-text "Video" 3000
 assert-text "config.video_threaded[explicit=0,available=1,value=true,default=true,problems=]"
 
-# Row 2 is Threaded video. Toggling it to false submits a slow options call.
+# Row 2 is the Video submenu. Enter it to reach Threaded video.
 key down down
 key down up
+wait-frames 5
+key return down
+key return up
+wait-text "VIDEO" 3000
+wait-text "Threaded video" 3000
 key return down
 key return up
 wait-text "UPDATING OPTIONS..." 3000
-wait-text "template=nes-retroarch updating=1" 3000
+wait-text "template=nes-retroarch updating=1 path=video" 3000
 wait-text "Threaded video [EXPLICIT]" 3000
 capture option-editor-latency-pending
 
 # Toggle it back while the first response is still pending; the newer epoch answers first.
 key return down
 key return up
-wait-text "template=nes-retroarch core[" 3000
+wait-text "template=nes-retroarch path=video core[" 3000
 wait-text "config.video_threaded[explicit=1,available=1,value=true,default=true,problems=]" 3000
 assert-absent "UPDATING OPTIONS..."
 

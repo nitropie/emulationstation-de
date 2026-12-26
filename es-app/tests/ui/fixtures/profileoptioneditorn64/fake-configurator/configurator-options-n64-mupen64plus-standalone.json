@@ -1,11 +1,17 @@
 {
   "schema": "nitropod.options",
-  "version": 1,
+  "version": 2,
   "system": "n64",
   "template": "n64-mupen64plus-standalone",
   "templates": [
-    { "id": "n64-mupen64plus-standalone", "label": "Mupen64Plus (standalone)" },
-    { "id": "n64-retroarch", "label": "RetroArch" }
+    {
+      "id": "n64-mupen64plus-standalone",
+      "label": "Mupen64Plus (standalone)"
+    },
+    {
+      "id": "n64-retroarch",
+      "label": "RetroArch"
+    }
   ],
   "rows": [
     {
@@ -13,25 +19,34 @@
       "widget": "choice",
       "label": "Emulator",
       "choices": [
-        { "value": "mupen64plus@latest", "label": "Mupen64Plus (standalone)" }
+        {
+          "value": "mupen64plus@latest",
+          "label": "Mupen64Plus (standalone)"
+        }
       ],
       "value": "mupen64plus@latest",
       "explicit": false,
       "default": "mupen64plus@latest",
-      "availability": { "available": true },
+      "availability": {
+        "available": true
+      },
       "problems": []
     },
     {
       "path": "options.gamemode",
       "widget": "switch",
       "label": "Game mode",
-      "group": "General",
+      "group": [
+        "General"
+      ],
       "on": "on",
       "off": "off",
       "value": "off",
       "explicit": false,
       "default": "off",
-      "availability": { "available": true },
+      "availability": {
+        "available": true
+      },
       "problems": []
     }
   ]

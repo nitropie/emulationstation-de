@@ -36,7 +36,7 @@ assert-text "core[explicit=1,available=1,value=fceumm@removed,default=fceumm@lat
 assert-text "Emulator core [EXPLICIT] [reference is missing]"
 capture option-editor-repair-repoint-problem
 
-# Rows are Core and Threaded video; down twice reaches FIX AUTOMATICALLY.
+# Rows are Core and the Video submenu; down twice reaches FIX AUTOMATICALLY.
 key down down
 key down up
 key down down

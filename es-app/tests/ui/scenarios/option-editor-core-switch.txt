@@ -22,22 +22,52 @@ wait-frames 5
 key return down
 key return up
 wait-text "LAUNCH OPTIONS" 3000
-wait-text "Lock-on Game Genie" 300
-assert-text "gamegenie.nes not installed"
+wait-text "Cheats" 300
+assert-text "path=root"
+assert-text "submenu[label=Video,problems=0]"
+assert-text "submenu[label=Cheats,problems=0]"
 assert-text "fceumm.game_genie[explicit=1,available=0,value=false,default=false,problems=]"
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "CHEATS" 300
+wait-text "Lock-on Game Genie" 300
+assert-text "path=cheats"
+assert-text "gamegenie.nes not installed"
 capture editor-initial
 
-# The core selector is the first row; Right switches fceumm -> nestopia.
+# Step back to root (cursor restored on Cheats) and up twice to the core selector.
+key backspace down
+key backspace up
+wait-text "LAUNCH OPTIONS" 300
+assert-text "path=root"
+key up down
+key up up
+key up down
+key up up
+wait-frames 5
 key right down
 key right up
 wait-text "core[explicit=1,available=1,value=nestopia,default=fceumm,problems=]" 3000
 assert-text "fceumm.game_genie[explicit=1,available=0,value=false,default=false,problems=]"
 capture editor-core-nestopia
 
-# Left switches back to fceumm.
+# Left switches back to fceumm; verify Cheats still holds Lock-on Game Genie.
 key left down
 key left up
 wait-text "core[explicit=1,available=1,value=fceumm,default=fceumm,problems=]" 3000
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "CHEATS" 300
 assert-text "Lock-on Game Genie"
 capture editor-core-fceumm
 quit

@@ -23,10 +23,10 @@ wait-frames 5
 key return down
 key return up
 wait-text "LAUNCH OPTIONS" 3000
-wait-text "Threaded video" 300
+wait-text "Video" 300
 
-# Phase 1: unedited clone save. From the first option row, down -> Threaded video,
-# down -> Lock-on Game Genie, down -> LAUNCH footer button, right -> SAVE AS PRESET button.
+# Phase 1: unedited clone save. From Core, down -> Video, down -> Cheats,
+# down -> LAUNCH footer button, right -> SAVE AS PRESET button.
 key down down
 key down up
 key down down
@@ -69,19 +69,26 @@ wait-frames 5
 key return down
 key return up
 wait-text "LAUNCH OPTIONS" 3000
-wait-text "Threaded video" 300
+wait-text "Video" 300
 
-# Threaded video is the second row; A toggles it from true to false.
+# Drill into Video submenu and toggle Threaded video from true to false.
 key down down
 key down up
-wait-frames 10
+wait-frames 5
+key return down
+key return up
+wait-text "VIDEO" 300
+wait-text "Threaded video" 300
 key return down
 key return up
 wait-text "retroarch.video_threaded[explicit=1,available=1,value=false,default=true,problems=]" 3000
 capture editor-edited
 
-# Cursor is on Threaded video: down -> Lock-on Game Genie, down -> LAUNCH footer button,
-# right -> SAVE AS PRESET footer button. Edit the prefilled clone name to Edited Preset.
+# Back to root (cursor restored on Video): down -> Cheats, down -> LAUNCH, right -> SAVE AS PRESET.
+key backspace down
+key backspace up
+wait-text "LAUNCH OPTIONS" 300
+assert-text "path=root"
 key down down
 key down up
 key down down
@@ -162,7 +169,7 @@ wait-frames 5
 key return down
 key return up
 wait-text "LAUNCH OPTIONS" 3000
-wait-text "Threaded video" 300
+wait-text "Video" 300
 
 # Save as again from the new clone: the prefill appends the copy suffix again.
 key down down

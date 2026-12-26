@@ -42,10 +42,16 @@ key return up
 wait-text "LAUNCH OPTIONS" 3000
 key down down
 key down up
-wait-frames 3
+wait-frames 5
+key return down
+key return up
+wait-text "VIDEO" 300
 key return down
 key return up
 wait-text "retroarch.video_threaded[explicit=1,available=1,value=false,default=true,problems=]" 3000
+key backspace down
+key backspace up
+wait-text "LAUNCH OPTIONS" 300
 wait-frames 5
 key down down
 key down up

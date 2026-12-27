@@ -118,7 +118,7 @@ void GuiSettings::save()
         mWindow->stopInfoPopup();
         //  Write any gamelist.xml changes before proceeding with the rescan.
         if (Settings::getInstance()->getString("SaveGamelistsMode") == "on exit") {
-            for (auto system : SystemData::sSystemVector)
+            for (SystemData* system : SystemData::allGameSystems())
                 system->writeMetaData();
         }
         // If a close menu function was passed to us, then run it.
@@ -135,6 +135,8 @@ void GuiSettings::save()
     }
 
     if (mNeedsSorting) {
+        for (SystemData* system : SystemData::sHiddenGameSystems)
+            system->sortSystem(false);
         for (auto it = SystemData::sSystemVector.cbegin(); it != SystemData::sSystemVector.cend();
              ++it) {
             if (!(!mNeedsSortingCollections && (*it)->isCollection()))
@@ -147,6 +149,8 @@ void GuiSettings::save()
     }
 
     if (mNeedsResetFilters) {
+        for (SystemData* system : SystemData::sHiddenGameSystems)
+            system->getIndex()->resetFilters();
         for (auto it = SystemData::sSystemVector.cbegin(); // Line break.
              it != SystemData::sSystemVector.cend(); ++it) {
             if ((*it)->getThemeFolder() == "custom-collections") {

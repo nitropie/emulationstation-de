@@ -1321,7 +1321,7 @@ void ViewController::cancelSplashLaunch()
 void ViewController::refreshAdHocMarkers()
 {
     std::vector<LaunchPresets::IntegratedSystemCommands> systems;
-    for (SystemData* system : SystemData::sSystemVector) {
+    for (SystemData* system : SystemData::allGameSystems()) {
         if (system == nullptr || system->isCollection())
             continue;
         SystemEnvironmentData* envData {system->getSystemEnvData()};
@@ -1366,6 +1366,11 @@ void ViewController::removeGamelistView(SystemData* system)
         exists->second.reset();
         mGamelistViews.erase(system);
     }
+}
+
+bool ViewController::hasGamelistView(SystemData* system) const
+{
+    return mGamelistViews.find(system) != mGamelistViews.cend();
 }
 
 std::shared_ptr<GamelistView> ViewController::getGamelistView(SystemData* system)

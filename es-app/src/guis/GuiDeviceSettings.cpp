@@ -5,6 +5,7 @@
 //
 
 #include "guis/GuiDeviceSettings.h"
+#include "profiles/PortsSmartFolder.h"
 
 #include "Log.h"
 #include "Window.h"
@@ -615,17 +616,6 @@ namespace
         return result;
     }
 
-    FileData* unifiedFindGame(SystemData* system, const std::string& path)
-    {
-        for (FileData* file : system->getRootFolder()->getFilesRecursive(GAME)) {
-            bool contains {false};
-            const std::string relative {Utils::FileSystem::removeCommonPath(
-                file->getPath(), system->getRootFolder()->getPath(), contains)};
-            if (contains && relative == path)
-                return file;
-        }
-        return nullptr;
-    }
 } // namespace
 
 void GuiUnifiedHistory::buildProfileRows()
@@ -719,7 +709,7 @@ std::string GuiUnifiedHistory::profileScopeLabel(const RevisionRecord& record) c
         case RevisionScopeType::profileMeta:
             return _("PROFILE");
         case RevisionScopeType::systemPrefs:
-            for (SystemData* system : SystemData::sSystemVector) {
+            for (SystemData* system : SystemData::allGameSystems()) {
                 if (system->getName() == record.scopeKey)
                     return system->getFullName();
             }
@@ -730,11 +720,11 @@ std::string GuiUnifiedHistory::profileScopeLabel(const RevisionRecord& record) c
             const std::string path {second == std::string::npos
                                         ? record.scopeKey
                                         : record.scopeKey.substr(second + 1)};
-            for (SystemData* system : SystemData::sSystemVector) {
+            for (SystemData* system : SystemData::allGameSystems()) {
                 if (first != std::string::npos &&
                     system->getName() != record.scopeKey.substr(0, first))
                     continue;
-                if (FileData* file = unifiedFindGame(system, path))
+                if (FileData* file = PortsSmartFolder::findGameByRelativePath(system, path))
                     return file->getDisplayName();
             }
             return path;
@@ -801,7 +791,7 @@ void GuiUnifiedHistory::restoreProfile(const RevisionRecord& record)
         }
         case RevisionScopeType::systemPrefs: {
             ProfileState::SqliteStore* store {nullptr};
-            for (SystemData* system : SystemData::sSystemVector) {
+            for (SystemData* system : SystemData::allGameSystems()) {
                 if (system->getName() == record.scopeKey) {
                     store = ProfileMode::sqliteStoreForSystem(system->getName(), false);
                     break;
@@ -923,20 +913,16 @@ void GuiUnifiedHistory::applyProfileEffects(const ProfileHistory::Effects& effec
             return;
         const std::string systemName {record.scopeKey.substr(0, first)};
         const std::string path {record.scopeKey.substr(second + 1)};
-        for (SystemData* system : SystemData::sSystemVector) {
+        for (SystemData* system : SystemData::allGameSystems()) {
             if (system->getName() != systemName)
                 continue;
             const auto key {ProfileRecordKey::fromPath(systemName, ProfileRecordType::game, path)};
             ProfileState::SqliteStore* store {
                 ProfileMode::sqliteStoreForSystem(systemName, false)};
-            FileData* file {unifiedFindGame(system, path)};
             FileData* root {system->getRootFolder()};
-            if (file == nullptr) {
-                const auto& byName {root->getChildrenByFilename()};
-                const auto found {byName.find(Utils::FileSystem::getFileName(path))};
-                if (found != byName.end())
-                    file = found->second;
-            }
+            FileData* file {PortsSmartFolder::findNodeIncludingHidden(system, path, root)};
+            if (root == nullptr)
+                root = system->getRootFolder();
             if (file != nullptr &&
                 std::find(root->getChildren().cbegin(), root->getChildren().cend(), file) ==
                     root->getChildren().cend()) {
@@ -950,16 +936,18 @@ void GuiUnifiedHistory::applyProfileEffects(const ProfileHistory::Effects& effec
                 system->onMetaDataSavePoint();
                 Window::getInstance()->invalidateCachedBackground();
             }
-            ViewController::getInstance()->reloadGamelistView(system);
+            if (ViewController::getInstance()->hasGamelistView(system))
+                ViewController::getInstance()->reloadGamelistView(system);
             break;
         }
         return;
     }
     if (record.scope == RevisionScopeType::systemPrefs) {
-        for (SystemData* system : SystemData::sSystemVector) {
+        for (SystemData* system : SystemData::allGameSystems()) {
             if (system->getName() != record.scopeKey)
                 continue;
-            ViewController::getInstance()->reloadGamelistView(system);
+            if (ViewController::getInstance()->hasGamelistView(system))
+                ViewController::getInstance()->reloadGamelistView(system);
             break;
         }
     }

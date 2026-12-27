@@ -41,6 +41,10 @@ void UIModeController::monitorUIMode()
     if (uimode != mCurrentUIMode && !ViewController::getInstance()->isCameraMoving()) {
         mCurrentUIMode = uimode;
         // Reset filters and sort gamelists (which will update the game counter).
+        for (SystemData* system : SystemData::sHiddenGameSystems) {
+            system->sortSystem(false);
+            system->getIndex()->resetFilters();
+        }
         for (auto it = SystemData::sSystemVector.cbegin(); // Line break.
              it != SystemData::sSystemVector.cend(); ++it) {
             (*it)->sortSystem(true);

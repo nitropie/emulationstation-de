@@ -348,11 +348,14 @@ void FileData::setPlayMetadata(const bool writeMetadata)
     gameToUpdate->metadata.set("lastplayed", Utils::Time::DateTime(Utils::Time::now()));
 
     // If the cursor is on a folder then a folder link must have been configured, so set the
-    // lastplayed timestamp for this folder to the same as the launched game.
-    FileData* cursor {
-        ViewController::getInstance()->getGamelistView(gameToUpdate->getSystem())->getCursor()};
-    if (cursor->getType() == FOLDER)
-        cursor->metadata.set("lastplayed", gameToUpdate->metadata.get("lastplayed"));
+    // lastplayed timestamp for this folder to the same as the launched game. Do not construct an
+    // off-screen gamelist view for a hidden port-only backing system.
+    if (ViewController::getInstance()->hasGamelistView(gameToUpdate->getSystem())) {
+        FileData* cursor {
+            ViewController::getInstance()->getGamelistView(gameToUpdate->getSystem())->getCursor()};
+        if (cursor->getType() == FOLDER)
+            cursor->metadata.set("lastplayed", gameToUpdate->metadata.get("lastplayed"));
+    }
 
     // If the parent is a folder and it's not the root of the system, then update its lastplayed
     // timestamp to the same time as the game that was just launched.

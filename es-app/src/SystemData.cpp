@@ -22,6 +22,7 @@
 #include "ThemeData.h"
 #include "UIModeController.h"
 #include "Window.h"
+#include "profiles/PortsSmartFolder.h"
 #include "profiles/ProfileMode.h"
 #include "profiles/ProfileStateStore.h"
 #include "resources/ResourceManager.h"
@@ -736,6 +737,46 @@ std::vector<SystemData*> SystemData::allGameSystems()
             systems.emplace_back(system);
     }
     return systems;
+}
+
+bool SystemData::isHiddenGameSystem(const SystemData* system)
+{
+    if (system == nullptr)
+        return false;
+    return std::find(sHiddenGameSystems.cbegin(), sHiddenGameSystems.cend(), system) !=
+           sHiddenGameSystems.cend();
+}
+
+void SystemData::refreshPortsSystem()
+{
+    static SystemEnvironmentData sPortsEnvData;
+    const std::vector<SystemData*> gameSystems {allGameSystems()};
+    if (!PortsSmartFolder::hasAnyPortEntries(gameSystems)) {
+        if (sPortsSystem != nullptr) {
+            auto it = std::find(sSystemVector.begin(), sSystemVector.end(), sPortsSystem);
+            if (it != sSystemVector.end())
+                sSystemVector.erase(it);
+            if (ViewController::getInstance()->hasGamelistView(sPortsSystem))
+                ViewController::getInstance()->removeGamelistView(sPortsSystem);
+            delete sPortsSystem;
+            sPortsSystem = nullptr;
+        }
+        return;
+    }
+
+    if (sPortsSystem == nullptr) {
+        sPortsSystem =
+            new SystemData("ports", "Ports", "Ports", &sPortsEnvData, "ports", true, false);
+        sSystemVector.emplace_back(sPortsSystem);
+    }
+    else if (std::find(sSystemVector.cbegin(), sSystemVector.cend(), sPortsSystem) ==
+             sSystemVector.cend()) {
+        sSystemVector.emplace_back(sPortsSystem);
+    }
+
+    PortsSmartFolder::populatePortsRoot(sPortsSystem, gameSystems);
+    if (ViewController::getInstance()->hasGamelistView(sPortsSystem))
+        ViewController::getInstance()->reloadGamelistView(sPortsSystem, false);
 }
 
 std::optional<ProfileRecordKey> SystemData::personalKey(FileData& record) const
@@ -1563,6 +1604,10 @@ bool SystemData::loadConfig()
     std::sort(std::begin(sSystemVector), std::end(sSystemVector), systemComparator);
     std::sort(std::begin(sHiddenGameSystems), std::end(sHiddenGameSystems), systemComparator);
 
+    // Populate the virtual Ports system BEFORE checking sSystemVector.size() > 0 so a ports-only
+    // fixture (0 top-level systems, >=1 port system) loads Ports and collections cleanly.
+    refreshPortsSystem();
+
     // Don't load any collections if there are no systems available.
     if (sSystemVector.size() > 0)
         CollectionSystemsManager::getInstance()->loadCollectionSystems();
@@ -1682,6 +1727,8 @@ void SystemData::deleteSystems()
         delete sHiddenGameSystems.at(i);
 
     sHiddenGameSystems.clear();
+    // sPortsSystem lived inside sSystemVector and was deleted above.
+    sPortsSystem = nullptr;
 }
 
 std::vector<std::string> SystemData::getConfigPath()
@@ -2284,15 +2331,15 @@ void SystemData::sortSystem(bool reloadGamelist, bool jumpToFirstRow)
             setupSystemSortType((*it)->getSystem()->getRootFolder());
         }
     }
-    setupSystemSortType(rootFolder);
+    for (FileData* root : getAllRootFolders()) {
+        setupSystemSortType(root);
+        root->sort(root->getSortTypeFromString(root->getSortTypeString()), favoritesSorting);
+    }
 
-    rootFolder->sort(rootFolder->getSortTypeFromString(rootFolder->getSortTypeString()),
-                     favoritesSorting);
-
-    if (reloadGamelist)
+    if (reloadGamelist && ViewController::getInstance()->hasGamelistView(this))
         ViewController::getInstance()->reloadGamelistView(this, false);
 
-    if (jumpToFirstRow) {
+    if (jumpToFirstRow && ViewController::getInstance()->hasGamelistView(this)) {
         GamelistView* gameList {ViewController::getInstance()->getGamelistView(this).get()};
         gameList->setCursor(gameList->getFirstEntry());
     }

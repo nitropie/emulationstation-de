@@ -5,6 +5,7 @@
 //
 
 #include "guis/GuiHistory.h"
+#include "profiles/PortsSmartFolder.h"
 
 #include "FileData.h"
 #include "Log.h"
@@ -35,18 +36,6 @@ namespace
 
     // The history stores the record path relative to the system's root; FileData paths are
     // absolute. The store normalizes the same way when it captures a record.
-    FileData* findGame(SystemData* system, const std::string& path)
-    {
-        for (FileData* file : system->getRootFolder()->getFilesRecursive(GAME)) {
-            bool contains {false};
-            const std::string relative {Utils::FileSystem::removeCommonPath(
-                file->getPath(), system->getRootFolder()->getPath(), contains)};
-            if (contains && relative == path)
-                return file;
-        }
-        return nullptr;
-    }
-
     std::string shortSummary(const std::string& text)
     {
         // The row text is a single line; the full text stays in the message dialog.
@@ -482,7 +471,7 @@ std::string GuiConfigurationHistory::scopeLabel(const RevisionRecord& record) co
         case RevisionScopeType::profileMeta:
             return _("PROFILE");
         case RevisionScopeType::systemPrefs:
-            for (SystemData* system : SystemData::sSystemVector) {
+            for (SystemData* system : SystemData::allGameSystems()) {
                 if (system->getName() == record.scopeKey)
                     return system->getFullName();
             }
@@ -494,11 +483,11 @@ std::string GuiConfigurationHistory::scopeLabel(const RevisionRecord& record) co
             const std::string path {second == std::string::npos
                                         ? record.scopeKey
                                         : record.scopeKey.substr(second + 1)};
-            for (SystemData* system : SystemData::sSystemVector) {
+            for (SystemData* system : SystemData::allGameSystems()) {
                 if (first != std::string::npos && system->getName() !=
                                                       record.scopeKey.substr(0, first))
                     continue;
-                if (FileData* file = findGame(system, path))
+                if (FileData* file = PortsSmartFolder::findGameByRelativePath(system, path))
                     return file->getDisplayName();
             }
             return path;
@@ -572,7 +561,7 @@ void GuiConfigurationHistory::restore(const RevisionRecord& record)
         }
         case RevisionScopeType::systemPrefs: {
             ProfileState::SqliteStore* store {nullptr};
-            for (SystemData* system : SystemData::sSystemVector) {
+            for (SystemData* system : SystemData::allGameSystems()) {
                 if (system->getName() == record.scopeKey) {
                     store = ProfileMode::sqliteStoreForSystem(system->getName(), false);
                     break;
@@ -651,23 +640,16 @@ void GuiConfigurationHistory::applyEffects(const ProfileHistory::Effects& effect
             return;
         const std::string systemName {record.scopeKey.substr(0, first)};
         const std::string path {record.scopeKey.substr(second + 1)};
-        for (SystemData* system : SystemData::sSystemVector) {
+        for (SystemData* system : SystemData::allGameSystems()) {
             if (system->getName() != systemName)
                 continue;
             const auto key {ProfileRecordKey::fromPath(systemName, ProfileRecordType::game, path)};
             ProfileState::SqliteStore* store {
                 ProfileMode::sqliteStoreForSystem(systemName, false)};
-            FileData* file {findGame(system, path)};
             FileData* root {system->getRootFolder()};
-            if (file == nullptr) {
-                // A hidden game is dropped from the children list by the sort, but the parent's
-                // file-name map keeps the live record. Recover it there so an unhide does not
-                // need a restart.
-                const auto& byName {root->getChildrenByFilename()};
-                const auto found {byName.find(Utils::FileSystem::getFileName(path))};
-                if (found != byName.end())
-                    file = found->second;
-            }
+            FileData* file {PortsSmartFolder::findNodeIncludingHidden(system, path, root)};
+            if (root == nullptr)
+                root = system->getRootFolder();
             if (file != nullptr &&
                 std::find(root->getChildren().cbegin(), root->getChildren().cend(), file) ==
                     root->getChildren().cend()) {
@@ -687,17 +669,19 @@ void GuiConfigurationHistory::applyEffects(const ProfileHistory::Effects& effect
                 system->onMetaDataSavePoint();
                 Window::getInstance()->invalidateCachedBackground();
             }
-            ViewController::getInstance()->reloadGamelistView(system);
+            if (ViewController::getInstance()->hasGamelistView(system))
+                ViewController::getInstance()->reloadGamelistView(system);
             break;
         }
         return;
     }
 
     if (record.scope == RevisionScopeType::systemPrefs) {
-        for (SystemData* system : SystemData::sSystemVector) {
+        for (SystemData* system : SystemData::allGameSystems()) {
             if (system->getName() != record.scopeKey)
                 continue;
-            ViewController::getInstance()->reloadGamelistView(system);
+            if (ViewController::getInstance()->hasGamelistView(system))
+                ViewController::getInstance()->reloadGamelistView(system);
             break;
         }
     }

@@ -1039,15 +1039,22 @@ void GuiMetaDataEd::save()
                 // get invalid gamelist cursor positions. A cursor pointing to a removed game
                 // would crash the application upon enabling the collections.
                 CollectionSystemsManager::getInstance()->refreshCollectionSystems(hideGame, true);
-                // Remove the game from the index of all systems.
+                // Remove the game from the index of all systems (including hidden port-only).
+                std::vector<SystemData*> targetSystems {SystemData::allGameSystems()};
                 for (SystemData* sys : SystemData::sSystemVector) {
+                    if (sys->isCollection())
+                        targetSystems.push_back(sys);
+                }
+                for (SystemData* sys : targetSystems) {
                     std::vector<FileData*> children;
-                    for (FileData* child : sys->getRootFolder()->getChildrenRecursive())
-                        children.push_back(child->getSourceFileData());
+                    for (FileData* root : sys->getAllRootFolders()) {
+                        for (FileData* child : root->getChildrenRecursive())
+                            children.push_back(child->getSourceFileData());
+                    }
                     if (std::find(children.begin(), children.end(), hideGame) != children.end()) {
                         sys->getIndex()->removeFromIndex(hideGame);
-                        // Reload the gamelist as well as the view style may need to change.
-                        ViewController::getInstance()->reloadGamelistView(sys);
+                        if (ViewController::getInstance()->hasGamelistView(sys))
+                            ViewController::getInstance()->reloadGamelistView(sys);
                     }
                 }
             }

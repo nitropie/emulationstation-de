@@ -201,7 +201,7 @@ GuiOrphanedDataCleanup::GuiOrphanedDataCleanup(std::function<void()> reloadCallb
         mButton2->setText(_("STOP"), _("stop processing"), true, false);
         // Write any gamelist.xml changes before proceeding with the cleanup.
         if (Settings::getInstance()->getString("SaveGamelistsMode") == "on exit") {
-            for (auto system : SystemData::sSystemVector)
+            for (SystemData* system : SystemData::allGameSystems())
                 system->writeMetaData();
         }
         mThread = std::make_unique<std::thread>(&GuiOrphanedDataCleanup::cleanupGamelists, this);
@@ -315,7 +315,7 @@ void GuiOrphanedDataCleanup::cleanupMediaFiles()
 
     int systemCounter {0};
 
-    for (auto system : SystemData::sSystemVector) {
+    for (SystemData* system : SystemData::allGameSystems()) {
         if (system->isCollection())
             continue;
 
@@ -514,7 +514,7 @@ void GuiOrphanedDataCleanup::cleanupGamelists()
 
     int systemCounter {0};
 
-    for (auto system : SystemData::sSystemVector) {
+    for (SystemData* system : SystemData::allGameSystems()) {
         if (system->isCollection())
             continue;
 

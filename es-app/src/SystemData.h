@@ -208,6 +208,13 @@ public:
     // Non-collection game systems that only have visible entries under ports/<name>. They stay
     // outside sSystemVector so sSystemVector remains the exact displayed carousel.
     static inline std::vector<SystemData*> sHiddenGameSystems;
+    // Virtual Ports smart folder system owned by SystemData (also placed in sSystemVector when
+    // non-empty so sSystemVector remains the exact displayed carousel).
+    static inline SystemData* sPortsSystem {nullptr};
+    static SystemData* getPortsSystem() { return sPortsSystem; }
+    static bool isHiddenGameSystem(const SystemData* system);
+    // Builds, refreshes, or removes sPortsSystem based on allGameSystems()'s port roots.
+    static void refreshPortsSystem();
     // Displayed non-collection game systems followed by sHiddenGameSystems, deterministic order.
     static std::vector<SystemData*> allGameSystems();
     // Returns <romsRoot>/ports/<systemName>, or "" when systemName is "ports" or startPath has

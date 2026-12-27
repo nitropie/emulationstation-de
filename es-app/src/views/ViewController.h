@@ -164,6 +164,7 @@ public:
     }
 
     std::shared_ptr<GamelistView> getGamelistView(SystemData* system);
+    bool hasGamelistView(SystemData* system) const;
     std::shared_ptr<SystemView> getSystemListView();
     void removeGamelistView(SystemData* system);
 

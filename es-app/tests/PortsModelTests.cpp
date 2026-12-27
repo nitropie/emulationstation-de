@@ -245,7 +245,8 @@ TEST_CASE(portOnlySystemGoesToHiddenSystemsAndFreesOnDelete)
 
     SystemData::loadConfig();
 
-    EXPECT(SystemData::sSystemVector.empty());
+    EXPECT(SystemData::sSystemVector.size() == 1);
+    EXPECT(SystemData::sSystemVector.front() == SystemData::getPortsSystem());
     EXPECT(SystemData::sHiddenGameSystems.size() == 1);
     const std::vector<SystemData*> all {SystemData::allGameSystems()};
     EXPECT(all.size() == 1);
@@ -280,7 +281,8 @@ TEST_CASE(mixedSystemStaysDisplayedWithBothRoots)
 
     SystemData::loadConfig();
 
-    EXPECT(SystemData::sSystemVector.size() == 1);
+    EXPECT(SystemData::sSystemVector.size() == 2);
+    EXPECT(SystemData::getPortsSystem() != nullptr);
     EXPECT(SystemData::sHiddenGameSystems.empty());
     EXPECT(SystemData::allGameSystems().size() == 1);
     SystemData* doom {SystemData::getSystemByName("doom")};
@@ -318,7 +320,8 @@ TEST_CASE(emptyAndAllHiddenRootsPlacement)
         roms, {{"empty-sys", ".wad"}, {"port-hidden", ".wad"}, {"mixed-vis", ".wad"}});
     SystemData::loadConfig();
 
-    EXPECT(SystemData::sSystemVector.empty());
+    EXPECT(SystemData::sSystemVector.size() == 1);
+    EXPECT(SystemData::sSystemVector.front() == SystemData::getPortsSystem());
     EXPECT(SystemData::getSystemByName("empty-sys") == nullptr);
     EXPECT(SystemData::getSystemByName("port-hidden") == nullptr);
     EXPECT(SystemData::sHiddenGameSystems.size() == 1);
@@ -340,7 +343,8 @@ TEST_CASE(portOnlyProfileStatePersistsAndSurvivesMove)
     writeExclusiveSystemsXml(roms, {{"doom-mv", ".wad"}});
 
     SystemData::loadConfig();
-    EXPECT(SystemData::sSystemVector.empty());
+    EXPECT(SystemData::sSystemVector.size() == 1);
+    EXPECT(SystemData::sSystemVector.front() == SystemData::getPortsSystem());
     EXPECT(SystemData::sHiddenGameSystems.size() == 1);
     SystemData* portSys {SystemData::getSystemByName("doom-mv")};
     EXPECT(portSys != nullptr);

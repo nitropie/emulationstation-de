@@ -143,6 +143,7 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/OptionEditorMenu.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/PasscodeEntry.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/PasscodeHash.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/PortsSmartFolder.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileDatabase.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSchema.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSnapshot.h
@@ -265,6 +266,7 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/LaunchPresetPicker.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/LaunchPresetResolver.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/OptionEditorMenu.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/PortsSmartFolder.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileDatabase.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSchema.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSnapshot.cpp
@@ -739,7 +741,8 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/src/UiTestScript.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/UiTestScriptTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/UiTestCaptureTests.cpp
-                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/PortsModelTests.cpp)
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/PortsModelTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/PortsSmartFolderTests.cpp)
     target_include_directories(es-app-tests PRIVATE
                                ${CMAKE_CURRENT_SOURCE_DIR}/src
                                ${CMAKE_CURRENT_SOURCE_DIR}/tests

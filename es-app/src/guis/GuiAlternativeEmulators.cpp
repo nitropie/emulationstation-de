@@ -24,7 +24,7 @@ GuiAlternativeEmulators::GuiAlternativeEmulators()
     // Horizontal sizes for the system and label entries.
     float systemSizeX {mMenu.getSize().x / 3.27f};
 
-    std::vector<SystemData*> sortedSystems {SystemData::sSystemVector};
+    std::vector<SystemData*> sortedSystems {SystemData::allGameSystems()};
 
     // Sort systems by short name.
     std::sort(std::begin(sortedSystems), std::end(sortedSystems), [](SystemData* a, SystemData* b) {
@@ -105,8 +105,7 @@ GuiAlternativeEmulators::GuiAlternativeEmulators()
 
         row.addElement(labelText, false);
 
-        SystemData* systemEntry {
-            *std::find(SystemData::sSystemVector.cbegin(), SystemData::sSystemVector.cend(), *it)};
+        SystemData* systemEntry {*it};
 
         row.makeAcceptInputHandler([this, systemEntry, labelText] {
             if (labelText->getValue() ==

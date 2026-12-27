@@ -1385,7 +1385,7 @@ int main(int argc, char* argv[])
         // any command tag in es_systems.xml. Profile mode shows an invalid stored label where the
         // choice is made, so this shared-gamelist diagnostic is legacy only.
         if (!ProfileMode::isMode()) {
-            for (auto system : SystemData::sSystemVector) {
+            for (SystemData* system : SystemData::allGameSystems()) {
                 if (system->getAlternativeEmulator().substr(0, 9) == "<INVALID>") {
                     ViewController::getInstance()->invalidAlternativeEmulatorDialog();
                     break;

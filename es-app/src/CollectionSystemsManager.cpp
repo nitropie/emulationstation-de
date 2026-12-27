@@ -310,17 +310,30 @@ void CollectionSystemsManager::refreshCollectionSystems(FileData* file,
     if (!file->getSystem()->isGameSystem() || file->getType() != GAME)
         return;
 
-    // If not a collection but rather a real system, then pretend to be a
+    // If not a collection and not a hidden port-only backing system, then pretend to be a
     // collection in order to be properly processed by updateCollectionSystem().
-    // It's seemingly a bit strange, but without rewriting a lot of code for how
-    // systems and collections are handled, it's likely the best approach.
-    if (!file->getSystem()->isCollection()) {
+    // Hidden backing systems have no gamelist view; Ports is refreshed below instead.
+    if (!file->getSystem()->isCollection() && !SystemData::isHiddenGameSystem(file->getSystem())) {
         CollectionSystemData realSys;
         realSys.system = file->getSystem();
         realSys.isEnabled = true;
         realSys.isPopulated = true;
         realSys.decl.isCustom = false;
         updateCollectionSystem(file, realSys);
+    }
+
+    if (SystemData * portsSystem {SystemData::getPortsSystem()}) {
+        const std::string key {file->getSourceFileData()->getFullPath()};
+        const auto& children {portsSystem->getRootFolder()->getChildrenByFilename()};
+        const auto it {children.find(key)};
+        if (it != children.cend()) {
+            FileData* portEntry {it->second};
+            portsSystem->getIndex()->removeFromIndex(portEntry);
+            portEntry->refreshMetadata();
+            portsSystem->getIndex()->addToIndex(portEntry);
+            if (ViewController::getInstance()->hasGamelistView(portsSystem))
+                ViewController::getInstance()->onFileChanged(portEntry, true);
+        }
     }
 
     std::map<std::string, CollectionSystemData> allCollections;
@@ -435,8 +448,9 @@ void CollectionSystemsManager::updateCollectionSystem(FileData* file, Collection
                 CollectionFileData* newGame {new CollectionFileData(file, curSys)};
                 rootFolder->addChild(newGame);
                 fileIndex->addToIndex(newGame);
-                ViewController::getInstance()->getGamelistView(curSys)->onFileChanged(newGame,
-                                                                                      true);
+                if (ViewController::getInstance()->hasGamelistView(curSys))
+                    ViewController::getInstance()->getGamelistView(curSys)->onFileChanged(newGame,
+                                                                                          true);
             }
         }
 
@@ -1255,38 +1269,39 @@ void CollectionSystemsManager::populateAutoCollection(CollectionSystemData* sysD
     CollectionSystemDecl sysDecl {sysData->decl};
     FileData* rootFolder {newSys->getRootFolder()};
     FileFilterIndex* index {newSys->getIndex()};
-    for (auto sysIt = SystemData::sSystemVector.cbegin(); // Line break.
-         sysIt != SystemData::sSystemVector.cend(); ++sysIt) {
-        // We won't iterate all collections.
-        if ((*sysIt)->isGameSystem() && !(*sysIt)->isCollection()) {
-            std::vector<FileData*> files = (*sysIt)->getRootFolder()->getFilesRecursive(GAME);
-            for (auto gameIt = files.cbegin(); gameIt != files.cend(); ++gameIt) {
-                bool include {includeFileInAutoCollections((*gameIt))};
+    for (SystemData* gameSystem : SystemData::allGameSystems()) {
+        // Iterate all non-collection game systems across both top-level and port roots.
+        if (gameSystem->isGameSystem() && !gameSystem->isCollection()) {
+            for (FileData* sysRoot : gameSystem->getAllRootFolders()) {
+                std::vector<FileData*> files {sysRoot->getFilesRecursive(GAME)};
+                for (auto gameIt = files.cbegin(); gameIt != files.cend(); ++gameIt) {
+                    bool include {includeFileInAutoCollections((*gameIt))};
 
-                switch (sysDecl.type) {
-                    case AUTO_LAST_PLAYED: {
-                        include = include && (*gameIt)->metadata.get("playcount") > "0";
-                        break;
+                    switch (sysDecl.type) {
+                        case AUTO_LAST_PLAYED: {
+                            include = include && (*gameIt)->metadata.get("playcount") > "0";
+                            break;
+                        }
+                        case AUTO_FAVORITES: {
+                            // We may still want to add files we don't want in auto collections
+                            // to "favorites".
+                            include = (*gameIt)->metadata.get("favorite") == "true";
+                            break;
+                        }
+                        default: {
+                            break;
+                        }
                     }
-                    case AUTO_FAVORITES: {
-                        // We may still want to add files we don't want in auto collections
-                        // to "favorites".
-                        include = (*gameIt)->metadata.get("favorite") == "true";
-                        break;
-                    }
-                    default: {
-                        break;
-                    }
-                }
 
-                if (include) {
-                    // Exclude files that are set not to be counted as games.
-                    if (!(*gameIt)->getCountAsGame())
-                        continue;
+                    if (include) {
+                        // Exclude files that are set not to be counted as games.
+                        if (!(*gameIt)->getCountAsGame())
+                            continue;
 
-                    CollectionFileData* newGame {new CollectionFileData(*gameIt, newSys)};
-                    rootFolder->addChild(newGame);
-                    index->addToIndex(newGame);
+                        CollectionFileData* newGame {new CollectionFileData(*gameIt, newSys)};
+                        rootFolder->addChild(newGame);
+                        index->addToIndex(newGame);
+                    }
                 }
             }
         }
@@ -1412,10 +1427,10 @@ void CollectionSystemsManager::populateCustomCollection(CollectionSystemData* sy
 
 void CollectionSystemsManager::removeCollectionsFromDisplayedSystems()
 {
-    // Remove all collection Systems.
+    // Remove all collection Systems except the SystemData-owned virtual Ports system.
     for (auto sysIt = SystemData::sSystemVector.cbegin();
          sysIt != SystemData::sSystemVector.cend();) {
-        if ((*sysIt)->isCollection()) {
+        if ((*sysIt)->isCollection() && (*sysIt) != SystemData::getPortsSystem()) {
             (*sysIt)->getRootFolder()->setUpdateListCallback(nullptr);
             sysIt = SystemData::sSystemVector.erase(sysIt);
         }
@@ -1609,11 +1624,12 @@ std::vector<std::string> CollectionSystemsManager::getCollectionsFromConfigFolde
                     Utils::String::endsWith(filename, ".cfg")) {
                     const std::string origFilename {filename};
                     filename = filename.substr(7, filename.size() - 11);
-                    if (std::find_if(
-                            SystemData::sSystemVector.cbegin(), SystemData::sSystemVector.cend(),
-                            [filename](SystemData* system) {
-                                return system->getThemeFolder() == Utils::String::toLower(filename);
-                            }) != SystemData::sSystemVector.cend()) {
+                    const std::vector<SystemData*> gameSystems {SystemData::allGameSystems()};
+                    if (std::find_if(gameSystems.cbegin(), gameSystems.cend(),
+                                     [filename](SystemData* system) {
+                                         return system->getThemeFolder() ==
+                                                Utils::String::toLower(filename);
+                                     }) != gameSystems.cend()) {
                         LOG(LogWarning)
                             << "Custom collection name conflicts with a theme folder for one of "
                                "the systems defined in es_systems.xml, skipping file \""

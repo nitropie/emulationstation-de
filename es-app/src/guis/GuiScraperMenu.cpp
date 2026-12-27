@@ -100,13 +100,15 @@ GuiScraperMenu::GuiScraperMenu(std::string title)
 
     // Add systems (all systems with an existing platform ID are listed).
     mSystems = std::make_shared<OptionListComponent<SystemData*>>(_("SCRAPE THESE SYSTEMS"), true);
-    for (unsigned int i {0}; i < SystemData::sSystemVector.size(); ++i) {
-        if (!SystemData::sSystemVector[i]->hasPlatformId(PlatformIds::PLATFORM_IGNORE)) {
-            mSystems->add(Utils::String::toUpper(SystemData::sSystemVector[i]->getFullName()),
-                          SystemData::sSystemVector[i],
-                          !SystemData::sSystemVector[i]->getPlatformIds().empty());
-            SystemData::sSystemVector[i]->getScrapeFlag() ? mSystems->selectEntry(i) :
-                                                            mSystems->unselectEntry(i);
+    const std::vector<SystemData*> scrapeSystems {SystemData::allGameSystems()};
+    int entryIndex {0};
+    for (SystemData* system : scrapeSystems) {
+        if (!system->hasPlatformId(PlatformIds::PLATFORM_IGNORE)) {
+            mSystems->add(Utils::String::toUpper(system->getFullName()), system,
+                          !system->getPlatformIds().empty());
+            system->getScrapeFlag() ? mSystems->selectEntry(entryIndex) :
+                                      mSystems->unselectEntry(entryIndex);
+            ++entryIndex;
         }
     }
     mMenu.addWithLabel(_("SCRAPE THESE SYSTEMS"), mSystems);
@@ -158,12 +160,11 @@ GuiScraperMenu::~GuiScraperMenu()
     // Save the scrape flags to the system settings so that they are
     // remembered throughout the program session.
     std::vector<SystemData*> sys {mSystems->getSelectedObjects()};
-    for (auto it = SystemData::sSystemVector.cbegin(); // Line break.
-         it != SystemData::sSystemVector.cend(); ++it) {
-        (*it)->setScrapeFlag(false);
+    for (SystemData* system : SystemData::allGameSystems()) {
+        system->setScrapeFlag(false);
         for (auto it_sys = sys.cbegin(); it_sys != sys.cend(); ++it_sys) {
-            if ((*it)->getFullName() == (*it_sys)->getFullName())
-                (*it)->setScrapeFlag(true);
+            if (system->getFullName() == (*it_sys)->getFullName())
+                system->setScrapeFlag(true);
         }
     }
 }

@@ -929,8 +929,14 @@ void GuiMenu::openUIOptions()
         if (CollectionSystemsManager::getInstance()->isEditing())
             CollectionSystemsManager::getInstance()->exitEditMode();
         UIModeController::getInstance()->setCurrentUIMode(selectedMode);
+        for (SystemData* system : SystemData::allGameSystems()) {
+            system->sortSystem();
+            system->getIndex()->resetFilters();
+        }
         for (auto it = SystemData::sSystemVector.cbegin(); it != SystemData::sSystemVector.cend();
              ++it) {
+            if (!(*it)->isCollection())
+                continue;
             if ((*it)->getThemeFolder() == "custom-collections") {
                 for (FileData* customSystem : (*it)->getRootFolder()->getChildrenListToDisplay())
                     customSystem->getSystem()->getIndex()->resetFilters();
@@ -1826,9 +1832,8 @@ void GuiMenu::openOtherOptions()
             // Always save the gamelist.xml files if switching to "always" as there may
             // be changes that will otherwise be lost.
             if (Settings::getInstance()->getString("SaveGamelistsMode") == "always") {
-                for (auto it = SystemData::sSystemVector.cbegin();
-                     it != SystemData::sSystemVector.cend(); ++it)
-                    (*it)->writeMetaData();
+                for (SystemData* system : SystemData::allGameSystems())
+                    system->writeMetaData();
             }
             s->setNeedsSaving();
         }
@@ -2416,7 +2421,7 @@ void GuiMenu::openUtilities()
                             // Write any gamelist.xml changes before proceeding with the rescan.
                             if (Settings::getInstance()->getString("SaveGamelistsMode") ==
                                 "on exit") {
-                                for (auto system : SystemData::sSystemVector)
+                                for (SystemData* system : SystemData::allGameSystems())
                                     system->writeMetaData();
                             }
                             ViewController::getInstance()->rescanROMDirectory();
@@ -2463,7 +2468,7 @@ void GuiMenu::openUtilities()
                 GuiMenu::close(true);
                 // Write any gamelist.xml changes before proceeding with the rescan.
                 if (Settings::getInstance()->getString("SaveGamelistsMode") == "on exit") {
-                    for (auto system : SystemData::sSystemVector)
+                    for (SystemData* system : SystemData::allGameSystems())
                         system->writeMetaData();
                 }
                 ViewController::getInstance()->rescanROMDirectory();
@@ -2715,7 +2720,7 @@ void GuiMenu::openScreenLaunchOptions()
         }
     });
 
-    std::vector<SystemData*> sortedSystems {SystemData::sSystemVector};
+    std::vector<SystemData*> sortedSystems {SystemData::allGameSystems()};
 
     // Sort systems by short name.
     std::sort(std::begin(sortedSystems), std::end(sortedSystems), [](SystemData* a, SystemData* b) {

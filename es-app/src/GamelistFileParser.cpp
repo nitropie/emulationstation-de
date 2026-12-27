@@ -409,10 +409,26 @@ namespace GamelistFileParser
 
                     validOnAnyRoot = true;
 
-                    const bool present {target.isPort ?
-                                            (Utils::FileSystem::exists(path) ||
-                                             hasLoadedEntry(target.folder, relative)) :
-                                            (trustGamelist || Utils::FileSystem::exists(path))};
+                    const bool existsAtTarget {Utils::FileSystem::exists(path)};
+                    bool existsOnlyInPortRoot {false};
+                    if (!target.isPort && trustGamelist && !existsAtTarget &&
+                        !hasLoadedEntry(target.folder, relative) &&
+                        system->getPortsRootFolder() != nullptr &&
+                        system->getPortSystemEnvData() != nullptr) {
+                        const std::string portPath {Utils::FileSystem::resolveRelativePath(
+                            rawPath, system->getPortsStartPath(), false)};
+                        bool portContains {false};
+                        const std::string portRel {Utils::FileSystem::removeCommonPath(
+                            portPath, system->getPortsStartPath(), portContains)};
+                        existsOnlyInPortRoot =
+                            portContains && Utils::FileSystem::isNormalizedRelativePath(portRel) &&
+                            (Utils::FileSystem::exists(portPath) ||
+                             hasLoadedEntry(system->getPortsRootFolder(), portRel));
+                    }
+                    const bool present {
+                        target.isPort ?
+                            (existsAtTarget || hasLoadedEntry(target.folder, relative)) :
+                            (!existsOnlyInPortRoot && (trustGamelist || existsAtTarget))};
                     if (!present)
                         continue;
 

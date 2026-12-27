@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gameList>
+    <game>
+        <path>./Quake Mission Pack.pak</path>
+        <name>Scourge of Armagon</name>
+        <desc>First mission pack archive.</desc>
+    </game>
+</gameList>

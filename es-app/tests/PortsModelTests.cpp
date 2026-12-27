@@ -624,5 +624,24 @@ TEST_CASE(twoRootGamelistRoundTripSameRelativePathNoLoadAndNegatives)
                nullptr);
     }
 
+    // (f) Under ParseGamelistOnly=true, a port-only file on disk binds to mPortsRootFolder rather
+    // than creating a phantom entry in mRootFolder.
+    {
+        const bool prevParseOnly {Settings::getInstance()->getBool("ParseGamelistOnly")};
+        Settings::getInstance()->setBool("ParseGamelistOnly", true);
+        fs::remove_all(roms / sysName, ignored);
+        fs::remove_all(roms / "ports" / sysName, ignored);
+        writeFile(roms / "ports" / sysName / "only-port.game", "p");
+        writeFile(glPath, "<gameList><game><path>./only-port.game</path><desc>Only Port</desc>"
+                          "</game></gameList>");
+        SystemData sys {sysName, sysName, sysName, makeEnv(roms / sysName, ".game"), sysName};
+        EXPECT(findRelative(sys.getRootFolder(), sys.getStartPath(), "only-port.game") == nullptr);
+        FileData* onlyPort {
+            findRelative(sys.getPortsRootFolder(), sys.getPortsStartPath(), "only-port.game")};
+        EXPECT(onlyPort != nullptr && onlyPort->metadata.get("desc") == "Only Port");
+        EXPECT(sys.getShadowedPortPaths().empty());
+        Settings::getInstance()->setBool("ParseGamelistOnly", prevParseOnly);
+    }
+
     fs::remove(glPath, ignored);
 }

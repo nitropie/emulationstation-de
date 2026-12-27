@@ -45,6 +45,7 @@ namespace
         std::string savedSaveMode;
         std::string savedAutoCollections;
         std::string savedCustomCollections;
+        bool savedGroupPortsByEngine;
         bool savedParseGamelistOnly;
         bool savedIgnoreGamelist;
         bool savedShowHiddenGames;
@@ -55,6 +56,7 @@ namespace
             : savedSaveMode {Settings::getInstance()->getString("SaveGamelistsMode")}
             , savedAutoCollections {Settings::getInstance()->getString("CollectionSystemsAuto")}
             , savedCustomCollections {Settings::getInstance()->getString("CollectionSystemsCustom")}
+            , savedGroupPortsByEngine {Settings::getInstance()->getBool("GroupPortsByEngine")}
             , savedParseGamelistOnly {Settings::getInstance()->getBool("ParseGamelistOnly")}
             , savedIgnoreGamelist {Settings::getInstance()->getBool("IgnoreGamelist")}
             , savedShowHiddenGames {Settings::getInstance()->getBool("ShowHiddenGames")}
@@ -64,6 +66,7 @@ namespace
             Settings::getInstance()->setString("SaveGamelistsMode", "never");
             Settings::getInstance()->setString("CollectionSystemsAuto", "");
             Settings::getInstance()->setString("CollectionSystemsCustom", "");
+            Settings::getInstance()->setBool("GroupPortsByEngine", false);
             Settings::getInstance()->setBool("ParseGamelistOnly", false);
             Settings::getInstance()->setBool("IgnoreGamelist", true);
             Settings::getInstance()->setBool("ShowHiddenGames", true);
@@ -80,6 +83,7 @@ namespace
             Settings::getInstance()->setString("SaveGamelistsMode", savedSaveMode);
             Settings::getInstance()->setString("CollectionSystemsAuto", savedAutoCollections);
             Settings::getInstance()->setString("CollectionSystemsCustom", savedCustomCollections);
+            Settings::getInstance()->setBool("GroupPortsByEngine", savedGroupPortsByEngine);
             Settings::getInstance()->setBool("ParseGamelistOnly", savedParseGamelistOnly);
             Settings::getInstance()->setBool("IgnoreGamelist", savedIgnoreGamelist);
             Settings::getInstance()->setBool("ShowHiddenGames", savedShowHiddenGames);
@@ -290,4 +294,92 @@ TEST_CASE(portsOnlyFixtureLoadsCleanlyWithAutoCollectionsAndSetPlayMetadataGuard
     EXPECT(SystemData::getPortsSystem() == nullptr);
     const std::vector<std::string> afterClear {systemNames(SystemData::sSystemVector)};
     EXPECT(std::find(afterClear.cbegin(), afterClear.cend(), "ports") == afterClear.cend());
+}
+
+TEST_CASE(groupedPortsProjectionUsesEngineFullNameAndTogglesWithoutRestart)
+{
+    ScopedPortsState state;
+    // Default must be false.
+    EXPECT(!Settings::getInstance()->getDefaultBool("GroupPortsByEngine"));
+
+    ProfileDatabaseTestSupport::TempDirectory temp {"es-de-grouped-ports"};
+    const fs::path roms {temp.path() / "roms"};
+    writeFile(roms / "snes" / "smw.sfc", "rom");
+    writeFile(roms / "doom" / "top.wad", "top");
+    writeFile(roms / "ports" / "doom" / "sigil.wad", "sigil");
+    writeFile(roms / "ports" / "quake" / "q1.pak", "q1");
+    writeExclusiveSystemsXml(
+        roms,
+        {{"snes", "Super Nintendo", ".sfc"}, {"doom", "Doom", ".wad"}, {"quake", "Quake", ".pak"}});
+
+    SystemData::loadConfig();
+    SystemData* doom {SystemData::getSystemByName("doom")};
+    SystemData* quake {SystemData::getSystemByName("quake")};
+    SystemData* ports {SystemData::getPortsSystem()};
+    EXPECT(doom != nullptr && quake != nullptr && ports != nullptr);
+    if (ports == nullptr)
+        return;
+
+    // Flat default: raw order {"q1", "sigil"}.
+    std::vector<std::string> flatRaw;
+    for (FileData* entry : ports->getRootFolder()->getChildren()) {
+        EXPECT(entry->getType() == GAME);
+        flatRaw.emplace_back(entry->getName());
+    }
+    EXPECT(flatRaw == (std::vector<std::string> {"q1", "sigil"}));
+
+    // Toggle GroupPortsByEngine=true and rebuild without restarting.
+    Settings::getInstance()->setBool("GroupPortsByEngine", true);
+    SystemData::refreshPortsSystem();
+    EXPECT(SystemData::getPortsSystem() == ports);
+
+    std::vector<std::string> folderNames;
+    for (FileData* child : ports->getRootFolder()->getChildren()) {
+        EXPECT(child->getType() == FOLDER);
+        folderNames.emplace_back(child->getName());
+        if (child->getName() == "Doom") {
+            EXPECT(child->getChildren().size() == 1);
+            FileData* game {child->getChildren().front()};
+            EXPECT(game->getName() == "sigil");
+            EXPECT(game->getSourceFileData()->getSystem() == doom);
+            const auto key {game->profileRecordKey()};
+            EXPECT(key.has_value() && key->system() == "doom" && key->path() == "sigil.wad");
+        }
+        else if (child->getName() == "Quake") {
+            EXPECT(child->getChildren().size() == 1);
+            FileData* game {child->getChildren().front()};
+            EXPECT(game->getName() == "q1");
+            EXPECT(game->getSourceFileData()->getSystem() == quake);
+            const auto key {game->profileRecordKey()};
+            EXPECT(key.has_value() && key->system() == "quake" && key->path() == "q1.pak");
+        }
+    }
+    // Only non-empty engine systems appear (no "Super Nintendo" folder).
+    EXPECT(folderNames == (std::vector<std::string> {"Doom", "Quake"}));
+
+    // Refresh metadata on a grouped source game propagates into the grouped projection.
+    FileData* sigil {PortsSmartFolder::findGameByRelativePath(doom, "sigil.wad")};
+    EXPECT(sigil != nullptr);
+    if (sigil != nullptr) {
+        sigil->metadata.set("desc", "Grouped Desc");
+        CollectionSystemsManager::getInstance()->refreshCollectionSystems(sigil);
+        bool sawGroupedUpdate {false};
+        for (FileData* entry : ports->getRootFolder()->getFilesRecursive(GAME)) {
+            if (entry->getSourceFileData() == sigil) {
+                sawGroupedUpdate = (entry->metadata.get("desc") == "Grouped Desc");
+                break;
+            }
+        }
+        EXPECT(sawGroupedUpdate);
+    }
+
+    // Toggle back to flat and rebuild without restarting.
+    Settings::getInstance()->setBool("GroupPortsByEngine", false);
+    SystemData::refreshPortsSystem();
+    std::vector<std::string> backToFlat;
+    for (FileData* entry : ports->getRootFolder()->getChildren()) {
+        EXPECT(entry->getType() == GAME);
+        backToFlat.emplace_back(entry->getName());
+    }
+    EXPECT(backToFlat == (std::vector<std::string> {"q1", "sigil"}));
 }

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gameList>
+    <game>
+        <path>./Super Mario World (USA).sfc</path>
+        <name>Super Mario World</name>
+        <desc>SNES fixture game.</desc>
+    </game>
+</gameList>

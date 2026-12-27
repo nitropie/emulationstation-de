@@ -323,16 +323,16 @@ void CollectionSystemsManager::refreshCollectionSystems(FileData* file,
     }
 
     if (SystemData * portsSystem {SystemData::getPortsSystem()}) {
-        const std::string key {file->getSourceFileData()->getFullPath()};
-        const auto& children {portsSystem->getRootFolder()->getChildrenByFilename()};
-        const auto it {children.find(key)};
-        if (it != children.cend()) {
-            FileData* portEntry {it->second};
-            portsSystem->getIndex()->removeFromIndex(portEntry);
-            portEntry->refreshMetadata();
-            portsSystem->getIndex()->addToIndex(portEntry);
-            if (ViewController::getInstance()->hasGamelistView(portsSystem))
-                ViewController::getInstance()->onFileChanged(portEntry, true);
+        FileData* source {file->getSourceFileData()};
+        for (FileData* portEntry : portsSystem->getRootFolder()->getFilesRecursive(GAME)) {
+            if (portEntry->getSourceFileData() == source) {
+                portsSystem->getIndex()->removeFromIndex(portEntry);
+                portEntry->refreshMetadata();
+                portsSystem->getIndex()->addToIndex(portEntry);
+                if (ViewController::getInstance()->hasGamelistView(portsSystem))
+                    ViewController::getInstance()->onFileChanged(portEntry, true);
+                break;
+            }
         }
     }
 

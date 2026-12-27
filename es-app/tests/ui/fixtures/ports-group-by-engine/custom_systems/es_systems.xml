@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<systemList>
+    <system>
+        <name>snes</name>
+        <fullname>Super Nintendo</fullname>
+        <path>%ROMPATH%/snes</path>
+        <extension>.sfc .SFC</extension>
+        <command>true %ROM%</command>
+        <platform>snes</platform>
+        <theme>snes</theme>
+    </system>
+    <system>
+        <name>doom</name>
+        <fullname>Doom</fullname>
+        <path>%ROMPATH%/doom</path>
+        <extension>.wad .WAD</extension>
+        <command>true %ROM%</command>
+        <platform>pc</platform>
+        <theme>doom</theme>
+    </system>
+    <system>
+        <name>quake</name>
+        <fullname>Quake</fullname>
+        <path>%ROMPATH%/quake</path>
+        <extension>.pak .PAK</extension>
+        <command>true %ROM%</command>
+        <platform>pc</platform>
+        <theme>quake</theme>
+    </system>
+</systemList>
+<loadExclusive/>

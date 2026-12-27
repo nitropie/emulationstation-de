@@ -774,9 +774,21 @@ void SystemData::refreshPortsSystem()
         sSystemVector.emplace_back(sPortsSystem);
     }
 
-    PortsSmartFolder::populatePortsRoot(sPortsSystem, gameSystems);
-    if (ViewController::getInstance()->hasGamelistView(sPortsSystem))
-        ViewController::getInstance()->reloadGamelistView(sPortsSystem, false);
+    const bool wasViewingPorts {
+        ViewController::getInstance()->hasGamelistView(sPortsSystem) &&
+        ViewController::getInstance()->getState().viewing == ViewController::ViewMode::GAMELIST &&
+        ViewController::getInstance()->getState().getSystem() == sPortsSystem};
+    const bool hadPortsView {ViewController::getInstance()->hasGamelistView(sPortsSystem)};
+    if (hadPortsView)
+        ViewController::getInstance()->removeGamelistView(sPortsSystem);
+
+    const bool groupByEngine {Settings::getInstance()->getBool("GroupPortsByEngine")};
+    PortsSmartFolder::populatePortsRoot(sPortsSystem, gameSystems, groupByEngine);
+
+    if (wasViewingPorts)
+        ViewController::getInstance()->goToGamelist(sPortsSystem);
+    else if (hadPortsView)
+        ViewController::getInstance()->getGamelistView(sPortsSystem);
 }
 
 std::optional<ProfileRecordKey> SystemData::personalKey(FileData& record) const

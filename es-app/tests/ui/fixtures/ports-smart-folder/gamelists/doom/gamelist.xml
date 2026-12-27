@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gameList>
+    <game>
+        <path>./SIGIL.wad</path>
+        <name>SIGIL</name>
+        <desc>Episode five megawad.</desc>
+    </game>
+</gameList>

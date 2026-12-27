@@ -31,9 +31,13 @@ namespace PortsSmartFolder
     // True when at least one non-collection system has a GAME entry in its port root.
     bool hasAnyPortEntries(const std::vector<SystemData*>& gameSystems);
 
-    // Rebuilds portsSystem's root folder as a flat sorted projection of CollectionFileData entries
-    // wrapping the real source FileData* nodes from each system's port root.
-    void populatePortsRoot(SystemData* portsSystem, const std::vector<SystemData*>& gameSystems);
+    // Rebuilds portsSystem's root folder as a projection of CollectionFileData entries wrapping
+    // the real source FileData* nodes from each system's port root. When groupByEngine is false,
+    // emits one flat sorted list; when true, emits one folder per non-empty engine system labeled
+    // with that system's fullName.
+    void populatePortsRoot(SystemData* portsSystem,
+                           const std::vector<SystemData*>& gameSystems,
+                           bool groupByEngine = false);
 
     // Finds a GAME entry matching `relativePath` in either `system`'s top-level root or its port
     // root. Returns nullptr if absent.

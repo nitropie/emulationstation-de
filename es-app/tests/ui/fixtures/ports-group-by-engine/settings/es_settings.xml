@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<settings>
+    <string name="SaveGamelistsMode" value="never" />
+    <bool name="ParseGamelistOnly" value="false" />
+    <bool name="GroupPortsByEngine" value="false" />
+</settings>

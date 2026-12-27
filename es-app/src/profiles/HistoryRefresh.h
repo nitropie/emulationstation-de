@@ -203,6 +203,7 @@ namespace ProfileHistory
         {"ForceKid", kGoToSystem | kInvalidateBackground | kReloading | kResetFilters | kSorting | kSortingCollections, kInvalidateBackground | kReloadAll | kUiMode},
         {"ForceKiosk", kGoToSystem | kInvalidateBackground | kReloading | kResetFilters | kSorting | kSortingCollections, kInvalidateBackground | kReloadAll | kUiMode},
         {"GamelistFilters", kReloading, kNoDirect},
+        {"GroupPortsByEngine", kInvalidateBackground | kReloading, kNoDirect},
         {"ImporterRemoveEntries", kNoFlag, kNoDirect},
         {"ImporterStripSpecialChars", kNoFlag, kNoDirect},
         {"ImporterTargetSystem", kNoFlag, kNoDirect},

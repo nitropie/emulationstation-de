@@ -1,0 +1,28 @@
+# Virtual Ports smart folder (flat default): hidden port-only systems do not appear in the
+# top-level carousel; Ports projects both games as a flat sorted list.
+wait-text "Super Nintendo" 600
+assert-absent "Doom"
+assert-absent "Quake"
+key right down
+key right up
+wait-frames 30
+assert-text "Ports"
+assert-absent "Doom"
+assert-absent "Quake"
+capture ports-system-view
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 120
+assert-text "First mission pack archive."
+assert-cursor "Scourge of Armagon"
+assert-absent "Doom"
+assert-absent "Quake"
+capture ports-flat-gamelist
+key down down
+key down up
+wait-frames 30
+assert-cursor "SIGIL"
+assert-text "Episode five megawad."
+capture ports-sigil-selected
+quit

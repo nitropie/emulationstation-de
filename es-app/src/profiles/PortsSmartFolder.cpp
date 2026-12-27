@@ -15,6 +15,7 @@
 #include "utils/FileSystemUtil.h"
 
 #include <algorithm>
+#include <map>
 #include <vector>
 
 namespace PortsSmartFolder
@@ -53,7 +54,9 @@ namespace PortsSmartFolder
         return false;
     }
 
-    void populatePortsRoot(SystemData* portsSystem, const std::vector<SystemData*>& gameSystems)
+    void populatePortsRoot(SystemData* portsSystem,
+                           const std::vector<SystemData*>& gameSystems,
+                           const bool groupByEngine)
     {
         if (portsSystem == nullptr)
             return;
@@ -72,7 +75,44 @@ namespace PortsSmartFolder
         if (index != nullptr)
             index->resetIndex();
 
+        const bool favoritesFirst {Settings::getInstance()->getBool("FavoritesFirst")};
         const std::vector<PortEntry> entries {collectPortEntries(gameSystems)};
+        if (groupByEngine) {
+            std::map<SystemData*, FileData*> engineFolders;
+            for (const PortEntry& entry : entries) {
+                auto found {engineFolders.find(entry.engineSystem)};
+                FileData* folder {nullptr};
+                if (found == engineFolders.cend()) {
+                    const std::string folderPath {portsSystem->getStartPath() + "/" +
+                                                  entry.engineSystem->getName()};
+                    folder = new FileData(FOLDER, folderPath, portsSystem->getSystemEnvData(),
+                                          portsSystem);
+                    folder->metadata.set("name", entry.engineSystem->getFullName());
+                    folder->metadata.resetChangedFlag();
+                    rootFolder->addChild(folder);
+                    engineFolders.emplace(entry.engineSystem, folder);
+                }
+                else {
+                    folder = found->second;
+                }
+                CollectionFileData* projected {
+                    new CollectionFileData(entry.sourceFile, portsSystem)};
+                folder->addChild(projected);
+                if (index != nullptr)
+                    index->addToIndex(projected);
+            }
+            portsSystem->setupSystemSortType(rootFolder);
+            const auto& sortType {
+                rootFolder->getSortTypeFromString(rootFolder->getSortTypeString())};
+            for (const auto& entry : engineFolders) {
+                FileData* folder {entry.second};
+                folder->setSortTypeString(rootFolder->getSortTypeString());
+                folder->sort(sortType, favoritesFirst);
+            }
+            rootFolder->sort(sortType, favoritesFirst);
+            return;
+        }
+
         for (const PortEntry& entry : entries) {
             CollectionFileData* projected {new CollectionFileData(entry.sourceFile, portsSystem)};
             rootFolder->addChild(projected);
@@ -82,7 +122,7 @@ namespace PortsSmartFolder
 
         portsSystem->setupSystemSortType(rootFolder);
         rootFolder->sort(rootFolder->getSortTypeFromString(rootFolder->getSortTypeString()),
-                         Settings::getInstance()->getBool("FavoritesFirst"));
+                         favoritesFirst);
     }
 
     FileData* findGameByRelativePath(SystemData* system, const std::string& relativePath)

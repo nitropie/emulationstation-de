@@ -318,6 +318,7 @@ void Settings::setDefaults()
     mStringMap["CollectionCustomGrouping"] = {"unthemed", "unthemed"};
     mBoolMap["FavFirstCustom"] = {false, false};
     mBoolMap["FavStarCustom"] = {false, false};
+    mBoolMap["GroupPortsByEngine"] = {false, false};
 
     // Other settings.
 #if !defined(__IOS__)

@@ -16,6 +16,7 @@
 #include "guis/GuiSettings.h"
 #include "guis/GuiTextEditKeyboardPopup.h"
 #include "guis/GuiTextEditPopup.h"
+#include "profiles/ProfileRbac.h"
 #include "utils/LocalizationUtil.h"
 #include "utils/StringUtil.h"
 #include "views/ViewController.h"
@@ -373,6 +374,24 @@ GuiCollectionSystemsOptions::GuiCollectionSystemsOptions(std::string title)
     addSaveFunc([this, fav_star_custom] {
         if (fav_star_custom->getState() != Settings::getInstance()->getBool("FavStarCustom")) {
             Settings::getInstance()->setBool("FavStarCustom", fav_star_custom->getState());
+            setNeedsSaving();
+            setNeedsReloading();
+            setInvalidateCachedBackground();
+        }
+    });
+
+    // Group ports by engine folder inside the virtual Ports smart folder.
+    auto groupPortsByEngine = std::make_shared<SwitchComponent>();
+    groupPortsByEngine->setState(Settings::getInstance()->getBool("GroupPortsByEngine"));
+    addWithLabel(_("GROUP PORTS BY ENGINE"), groupPortsByEngine);
+    lockPolicyRow("GroupPortsByEngine", groupPortsByEngine.get());
+    addSaveFunc([this, groupPortsByEngine] {
+        if (groupPortsByEngine->getState() !=
+            Settings::getInstance()->getBool("GroupPortsByEngine")) {
+            if (!ProfileRbac::canManageOwnSettings(ProfileRbac::current()))
+                return;
+            Settings::getInstance()->setBool("GroupPortsByEngine", groupPortsByEngine->getState());
+            SystemData::refreshPortsSystem();
             setNeedsSaving();
             setNeedsReloading();
             setInvalidateCachedBackground();

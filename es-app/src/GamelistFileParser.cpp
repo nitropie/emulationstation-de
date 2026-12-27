@@ -25,19 +25,106 @@
 
 namespace GamelistFileParser
 {
-    FileData* findOrCreateFile(SystemData* system, const std::string& path, FileType type)
+    namespace
     {
-        // First, verify that path is within the system's root folder.
-        FileData* root {system->getRootFolder()};
+        struct SystemRoot {
+            FileData* folder;
+            SystemEnvironmentData* env;
+            bool isPort;
+        };
+
+        std::vector<SystemRoot> systemRoots(SystemData* system)
+        {
+            std::vector<SystemRoot> roots;
+            if (system->getRootFolder() != nullptr && system->getSystemEnvData() != nullptr)
+                roots.push_back({system->getRootFolder(), system->getSystemEnvData(), false});
+            if (system->getPortsRootFolder() != nullptr &&
+                system->getPortSystemEnvData() != nullptr)
+                roots.push_back(
+                    {system->getPortsRootFolder(), system->getPortSystemEnvData(), true});
+            return roots;
+        }
+
+        const std::string& recordStartPath(const FileData* file, const SystemData& system)
+        {
+            if (file != nullptr && file->getSystemEnvData() != nullptr &&
+                !file->getSystemEnvData()->mStartPath.empty())
+                return file->getSystemEnvData()->mStartPath;
+            return system.getStartPath();
+        }
+
+        bool hasLoadedEntry(const FileData* root, const std::string& relative)
+        {
+            if (root == nullptr)
+                return false;
+            const Utils::FileSystem::StringList parts {Utils::FileSystem::getPathList(relative)};
+            const FileData* node {root};
+            for (const std::string& part : parts) {
+                const auto& children {node->getChildrenByFilename()};
+                const auto it {children.find(part)};
+                if (it == children.cend())
+                    return false;
+                node = it->second;
+            }
+            return true;
+        }
+
+        void removeOrphanedNoLoadFolders(const SystemData& system)
+        {
+            for (FileData* rootFolder : system.getAllRootFolders()) {
+                for (FileData* child : rootFolder->getChildrenRecursive()) {
+                    if (child->getNoLoad())
+                        delete child;
+                }
+            }
+        }
+
+        bool topRootOwnsRelative(const SystemData& system, const std::string& relative)
+        {
+            if (system.getRootFolder() == nullptr)
+                return false;
+            if (hasLoadedEntry(system.getRootFolder(), relative))
+                return true;
+            std::string topStart {Utils::FileSystem::getGenericPath(system.getStartPath())};
+            while (topStart.size() > 1 && topStart.back() == '/')
+                topStart.pop_back();
+            return Utils::FileSystem::exists((topStart == "/" ? "" : topStart) + "/" + relative);
+        }
+
+        // True when `file` lives in the port root and the top-level root owns an entry at the
+        // same normalized relative path. Top-level always wins "./<rel>" in gamelist.xml.
+        bool isShadowedPortRecord(const FileData* file, const SystemData& system)
+        {
+            if (file == nullptr || system.getPortsRootFolder() == nullptr)
+                return false;
+            bool contains {false};
+            const std::string portRel {Utils::FileSystem::removeCommonPath(
+                file->getPath(), system.getPortsStartPath(), contains)};
+            return contains && topRootOwnsRelative(system, portRel);
+        }
+    } // namespace
+
+    FileData* findOrCreateFile(SystemData* system,
+                               FileData* targetRootFolder,
+                               SystemEnvironmentData* targetEnvData,
+                               const std::string& path,
+                               FileType type)
+    {
+        // First, verify that path is within the target root folder.
+        FileData* root {targetRootFolder};
+        const std::string& startPath {targetEnvData->mStartPath};
         bool contains {false};
         std::string relative {Utils::FileSystem::removeCommonPath(path, root->getPath(), contains)};
 
         if (!contains || !Utils::FileSystem::isNormalizedRelativePath(relative)) {
-            LOG(LogError) << "Path \"" << path << "\" is outside system path \""
-                          << system->getStartPath() << "\"";
+            LOG(LogError) << "Path \"" << path << "\" is outside system path \"" << startPath
+                          << "\"";
             return nullptr;
         }
 
+        const bool flattenFolders {root == system->getPortsRootFolder() ?
+                                       system->getPortsFlattenFolders() :
+                                       system->getFlattenFolders()};
         const Utils::FileSystem::StringList& pathList {Utils::FileSystem::getPathList(relative)};
         auto path_it = pathList.begin();
         FileData* treeNode {root};
@@ -84,8 +171,7 @@ namespace GamelistFileParser
 
                 // Handle the special situation where a file exists and has an entry in the
                 // gamelist.xml file but the file extension is not configured in es_systems.xml.
-                const std::vector<std::string>& extensions {
-                    system->getSystemEnvData()->mSearchExtensions};
+                const std::vector<std::string>& extensions {targetEnvData->mSearchExtensions};
 
                 // A file without an extension is spelled "." in es_systems.xml.
                 const std::string extension {Utils::FileSystem::getExtension(path)};
@@ -101,12 +187,12 @@ namespace GamelistFileParser
                                     << "\" is present in gamelist.xml but the extension is not "
                                        "configured in es_systems.xml";
                     // In case there are no entries left in the folder.
-                    if (treeNode != system->getRootFolder() && treeNode->getChildren().empty())
+                    if (treeNode != root && treeNode->getChildren().empty())
                         delete treeNode;
                     return nullptr;
                 }
 
-                FileData* file {new FileData(type, path, system->getSystemEnvData(), system)};
+                FileData* file {new FileData(type, path, targetEnvData, system)};
 
                 // Skipping arcade assets from gamelist.
                 if (!file->isArcadeAsset())
@@ -124,10 +210,10 @@ namespace GamelistFileParser
                     return nullptr;
                 }
 
-                if (!system->getFlattenFolders()) {
+                if (!flattenFolders) {
                     // Create missing folder.
                     FileData* folder {new FileData(FOLDER, treeNode->getPath() + "/" + *path_it,
-                                                   system->getSystemEnvData(), system)};
+                                                   targetEnvData, system)};
                     treeNode->addChild(folder);
                     treeNode = folder;
                 }
@@ -211,21 +297,14 @@ namespace GamelistFileParser
         if (!Utils::FileSystem::exists(xmlpath)) {
             LOG(LogDebug) << "GamelistFileParser::parseGamelist(): System \"" << system->getName()
                           << "\" does not have a gamelist.xml file";
-            // Get rid of any orphaned noload.txt folder entries.
-            for (auto child : system->getRootFolder()->getChildrenRecursive()) {
-                if (child->getNoLoad())
-                    delete child;
-            }
+            removeOrphanedNoLoadFolders(*system);
             return;
         }
 
         if (Utils::FileSystem::getFileSize(xmlpath) == 0) {
             LOG(LogWarning) << "GamelistFileParser::parseGamelist(): System \"" << system->getName()
                             << "\" has an empty gamelist.xml file";
-            for (auto child : system->getRootFolder()->getChildrenRecursive()) {
-                if (child->getNoLoad())
-                    delete child;
-            }
+            removeOrphanedNoLoadFolders(*system);
             return;
         }
 
@@ -302,7 +381,7 @@ namespace GamelistFileParser
 #endif
         }
 
-        const std::string& relativeTo {system->getStartPath()};
+        const std::vector<SystemRoot> roots {systemRoots(system)};
         const bool showHiddenFiles {Settings::getInstance()->getBool("ShowHiddenFiles")};
 
         const std::vector<std::string> tagList {"game", "folder"};
@@ -313,111 +392,158 @@ namespace GamelistFileParser
             FileType type {typeList[i]};
             for (pugi::xml_node fileNode {root.child(tag.c_str())}; fileNode;
                  fileNode = fileNode.next_sibling(tag.c_str())) {
-                const std::string& path {Utils::FileSystem::resolveRelativePath(
-                    fileNode.child("path").text().get(), relativeTo, false)};
+                const std::string rawPath {fileNode.child("path").text().get()};
+                bool validOnAnyRoot {false};
+                bool matchedAnyRoot {false};
 
-                if (!trustGamelist && !Utils::FileSystem::exists(path)) {
-#if defined(_WIN64)
-                    LOG(LogWarning) << (type == GAME ? "File \"" : "Folder \"")
-                                    << Utils::String::replace(path, "/", "\\")
-#else
-                    LOG(LogWarning) << (type == GAME ? "File \"" : "Folder \"") << path
-#endif
-                                    << "\" does not exist, skipping entry";
-                    continue;
-                }
+                for (const SystemRoot& target : roots) {
+                    const std::string& relativeTo {target.env->mStartPath};
+                    const std::string path {
+                        Utils::FileSystem::resolveRelativePath(rawPath, relativeTo, false)};
 
-                // Skip hidden files, check both the file itself and the directory in which
-                // it is located.
-                if (!showHiddenFiles &&
-                    (Utils::FileSystem::isHidden(path) ||
-                     Utils::FileSystem::isHidden(Utils::FileSystem::getParent(path)))) {
-                    LOG(LogDebug) << "GamelistFileParser::parseGamelist(): Skipping hidden file \""
-                                  << path << "\"";
-                    continue;
-                }
+                    bool contains {false};
+                    const std::string relative {
+                        Utils::FileSystem::removeCommonPath(path, relativeTo, contains)};
+                    if (!contains || !Utils::FileSystem::isNormalizedRelativePath(relative))
+                        continue;
 
-                FileData* file {findOrCreateFile(system, path, type)};
+                    validOnAnyRoot = true;
 
-                if (file != nullptr && file->getNoLoad())
-                    continue;
+                    const bool present {target.isPort ?
+                                            (Utils::FileSystem::exists(path) ||
+                                             hasLoadedEntry(target.folder, relative)) :
+                                            (trustGamelist || Utils::FileSystem::exists(path))};
+                    if (!present)
+                        continue;
 
-                // Don't load entries with the wrong type. This should very rarely (if ever) happen.
-                if (file != nullptr && ((tag == "game" && file->getType() == FOLDER) ||
-                                        (tag == "folder" && file->getType() == GAME))) {
-                    LOG(LogWarning)
-                        << "Game/folder mismatch for \"" << path << "\", skipping entry";
-                    continue;
-                }
+                    matchedAnyRoot = true;
 
-                if (!file) {
-                    if (!Utils::FileSystem::exists(path + "/noload.txt")) {
-#if defined(_WIN64)
+                    // If the same relative path exists in both roots, top-level wins "./<rel>".
+                    // Warn once per shadowed port-root entry and do not bind shared metadata to it.
+                    if (target.isPort && topRootOwnsRelative(*system, relative)) {
+                        system->recordShadowedPortPath(relative);
                         LOG(LogWarning)
-                            << "Couldn't process \"" << Utils::String::replace(path, "/", "\\")
-                            << "\", skipping entry";
-#else
-                        LOG(LogWarning) << "Couldn't process \"" << path << "\", skipping entry";
-#endif
+                            << "GamelistFileParser::parseGamelist(): ignoring duplicate port-root "
+                               "entry \""
+                            << rawPath << "\" for system \"" << system->getName()
+                            << "\" because top-level root owns the same relative path";
+                        continue;
                     }
-                    continue;
-                }
-                else if (!file->isArcadeAsset()) {
-                    const std::string defaultName {file->metadata.get("name")};
-                    if (file->getType() == FOLDER) {
-                        file->metadata =
-                            MetaDataList::createFromXML(FOLDER_METADATA, fileNode, relativeTo);
+
+                    // Skip hidden files, check both the file itself and the directory in which
+                    // it is located.
+                    if (!showHiddenFiles &&
+                        (Utils::FileSystem::isHidden(path) ||
+                         Utils::FileSystem::isHidden(Utils::FileSystem::getParent(path)))) {
+                        LOG(LogDebug)
+                            << "GamelistFileParser::parseGamelist(): Skipping hidden file \""
+                            << path << "\"";
+                        continue;
+                    }
+
+                    FileData* file {
+                        findOrCreateFile(system, target.folder, target.env, path, type)};
+
+                    if (file != nullptr && file->getNoLoad())
+                        continue;
+
+                    // Don't load entries with the wrong type. This should very rarely (if ever)
+                    // happen.
+                    if (file != nullptr && ((tag == "game" && file->getType() == FOLDER) ||
+                                            (tag == "folder" && file->getType() == GAME))) {
+                        LOG(LogWarning)
+                            << "Game/folder mismatch for \"" << path << "\", skipping entry";
+                        continue;
+                    }
+
+                    if (!file) {
+                        if (!Utils::FileSystem::exists(path + "/noload.txt")) {
+#if defined(_WIN64)
+                            LOG(LogWarning)
+                                << "Couldn't process \"" << Utils::String::replace(path, "/", "\\")
+                                << "\", skipping entry";
+#else
+                            LOG(LogWarning)
+                                << "Couldn't process \"" << path << "\", skipping entry";
+#endif
+                        }
+                        continue;
+                    }
+                    else if (!file->isArcadeAsset()) {
+                        const std::string defaultName {file->metadata.get("name")};
+                        if (file->getType() == FOLDER) {
+                            file->metadata =
+                                MetaDataList::createFromXML(FOLDER_METADATA, fileNode, relativeTo);
+                        }
+                        else {
+                            file->metadata =
+                                MetaDataList::createFromXML(GAME_METADATA, fileNode, relativeTo);
+                        }
+
+                        // Make sure a name gets set if one doesn't exist.
+                        if (file->metadata.get("name").empty())
+                            file->metadata.set("name", defaultName);
+
+                        file->metadata.resetChangedFlag();
                     }
                     else {
-                        file->metadata =
-                            MetaDataList::createFromXML(GAME_METADATA, fileNode, relativeTo);
-                    }
-
-                    // Make sure a name gets set if one doesn't exist.
-                    if (file->metadata.get("name").empty())
-                        file->metadata.set("name", defaultName);
-
-                    file->metadata.resetChangedFlag();
-                }
-                else {
-                    // Skip arcade asset entries as these will not be used in any way inside
-                    // the application.
-                    LOG(LogDebug) << "GamelistFileParser::parseGamelist(): Skipping arcade asset \""
-                                  << file->getName() << "\"";
-                    delete file;
-                    continue;
-                }
-                // If the game is flagged as hidden and the option has not been set to show hidden
-                // games, then delete the entry. This leaves no trace of the entry at all in ES
-                // but that is fine as the option to show hidden files is defined as requiring an
-                // application restart.
-                // Profile mode keeps this order-dependent pruning off: hidden tags in the shared
-                // XML are stale personal data, and SystemData::pruneHiddenEntries() removes the
-                // entries in one pass after the overlay. The legacy path is unchanged.
-                if (!ProfileMode::isMode() &&
-                    !Settings::getInstance()->getBool("ShowHiddenGames")) {
-                    if (file->getHidden()) {
+                        // Skip arcade asset entries as these will not be used in any way inside
+                        // the application.
                         LOG(LogDebug)
-                            << "GamelistFileParser::parseGamelist(): Skipping hidden "
-                            << (type == GAME ? "file" : "folder") << " entry \"" << file->getName()
-                            << "\"" << " (\"" << file->getPath() << "\")";
-                        FileData* parent {file->getParent()};
+                            << "GamelistFileParser::parseGamelist(): Skipping arcade asset \""
+                            << file->getName() << "\"";
                         delete file;
-                        // In case there are no entries left in the folder.
-                        if (parent != system->getRootFolder() && parent->getChildren().empty())
-                            delete parent;
+                        continue;
                     }
-                    // Also delete any folders which are empty, i.e. all their entries are hidden.
-                    else if (file->getType() == FOLDER && file->getChildren().size() == 0) {
-                        delete file;
+                    // If the game is flagged as hidden and the option has not been set to show
+                    // hidden games, then delete the entry. This leaves no trace of the entry at
+                    // all in ES but that is fine as the option to show hidden files is defined as
+                    // requiring an application restart.
+                    // Profile mode keeps this order-dependent pruning off: hidden tags in the
+                    // shared XML are stale personal data, and SystemData::pruneHiddenEntries()
+                    // removes the entries in one pass after the overlay. The legacy path is
+                    // unchanged.
+                    if (!ProfileMode::isMode() &&
+                        !Settings::getInstance()->getBool("ShowHiddenGames")) {
+                        if (file->getHidden()) {
+                            LOG(LogDebug)
+                                << "GamelistFileParser::parseGamelist(): Skipping hidden "
+                                << (type == GAME ? "file" : "folder") << " entry \""
+                                << file->getName() << "\"" << " (\"" << file->getPath() << "\")";
+                            FileData* parent {file->getParent()};
+                            delete file;
+                            // In case there are no entries left in the folder.
+                            if (parent != target.folder && parent->getChildren().empty())
+                                delete parent;
+                        }
+                        // Also delete any folders which are empty, i.e. all their entries are
+                        // hidden.
+                        else if (file->getType() == FOLDER && file->getChildren().size() == 0) {
+                            delete file;
+                        }
                     }
                 }
+
+                if (!validOnAnyRoot) {
+                    LOG(LogError) << "Path \"" << rawPath << "\" is outside system path \""
+                                  << system->getStartPath() << "\"";
+                }
+                else if (!matchedAnyRoot) {
+#if defined(_WIN64)
+                    LOG(LogWarning)
+                        << (type == GAME ? "File \"" : "Folder \"")
+                        << Utils::String::replace(Utils::FileSystem::resolveRelativePath(
+                                                      rawPath, system->getStartPath(), false),
+                                                  "/", "\\")
+#else
+                    LOG(LogWarning) << (type == GAME ? "File \"" : "Folder \"")
+                                    << Utils::FileSystem::resolveRelativePath(
+                                           rawPath, system->getStartPath(), false)
+#endif
+                        << "\" does not exist, skipping entry";
+                }
             }
-            // Get rid of any orphaned noload.txt folder entries.
-            for (auto child : system->getRootFolder()->getChildrenRecursive()) {
-                if (child->getNoLoad())
-                    delete child;
-            }
+            removeOrphanedNoLoadFolders(*system);
         }
     }
 
@@ -426,11 +552,15 @@ namespace GamelistFileParser
                          const std::string& tag,
                          SystemData* system)
     {
+        if (isShadowedPortRecord(file, *system))
+            return;
+
         // Create game and add to parent node.
         pugi::xml_node newNode {parent.append_child(tag.c_str())};
 
-        // Write metadata.
-        file->metadata.appendToXML(newNode, true, system->getStartPath());
+        // Write metadata relative to the root that owns this record.
+        const std::string& recordRoot {recordStartPath(file, *system)};
+        file->metadata.appendToXML(newNode, true, recordRoot);
 
         // First element is "name", there's only one element and the name is the default.
         if (newNode.children().begin() == newNode.child("name") &&
@@ -447,9 +577,7 @@ namespace GamelistFileParser
             // Try and make the path relative if we can so things still
             // work if we change the ROM folder location in the future.
             newNode.prepend_child("path").text().set(
-                Utils::FileSystem::createRelativePath(file->getPath(), system->getStartPath(),
-                                                      false)
-                    .c_str());
+                Utils::FileSystem::createRelativePath(file->getPath(), recordRoot, false).c_str());
         }
     }
 
@@ -586,9 +714,15 @@ namespace GamelistFileParser
             EntryMap entryIndex {indexEntries(root, startPath, false)};
             EntryMap canonicalIndex;
             bool canonicalIndexBuilt {false};
+            EntryMap portCanonicalIndex;
+            bool portCanonicalIndexBuilt {false};
 
-            // Get only files, no folders.
-            std::vector<FileData*> files {rootFolder->getFilesRecursive(GAME | FOLDER)};
+            // Collect files across both top-level and port roots.
+            std::vector<FileData*> files;
+            for (FileData* currentRoot : system->getAllRootFolders()) {
+                std::vector<FileData*> rootFiles {currentRoot->getFilesRecursive(GAME | FOLDER)};
+                files.insert(files.end(), rootFiles.begin(), rootFiles.end());
+            }
             // Iterate through all files, checking if they're already in the XML file.
             for (std::vector<FileData*>::const_iterator fit {files.cbegin()}; // Line break.
                  fit != files.cend(); ++fit) {
@@ -598,20 +732,30 @@ namespace GamelistFileParser
                 if (!(*fit)->metadata.wasChanged() && !(*fit)->getDeletionFlag())
                     continue;
 
-                // Look the record up by its relative key first. The canonical index is only
-                // needed for an entry that cannot be expressed relative to the root, such as one
-                // written through a symlinked directory, so it is built at most once per call.
-                const std::string recordKey {entryKey((*fit)->getPath(), startPath)};
+                // Top-level owns "./<rel>" when the same relative path exists in both roots.
+                if (isShadowedPortRecord(*fit, *system))
+                    continue;
+
+                // Look the record up by its root-relative key first. The canonical index is only
+                // needed for an entry that cannot be expressed relative to its root, such as one
+                // written through a symlinked directory, so it is built at most once per root.
+                const std::string& recordRoot {recordStartPath(*fit, *system)};
+                const bool isPortRecord {system->getPortsRootFolder() != nullptr &&
+                                         recordRoot == system->getPortsStartPath()};
+                const std::string recordKey {entryKey((*fit)->getPath(), recordRoot)};
                 pugi::xml_node existing {findIndexedEntry(entryIndex, tag.c_str(), recordKey)};
 
                 if (!existing) {
-                    if (!canonicalIndexBuilt) {
-                        canonicalIndex = indexEntries(root, startPath, true);
-                        canonicalIndexBuilt = true;
+                    EntryMap& activeCanonical {isPortRecord ? portCanonicalIndex : canonicalIndex};
+                    bool& activeBuilt {isPortRecord ? portCanonicalIndexBuilt :
+                                                      canonicalIndexBuilt};
+                    if (!activeBuilt) {
+                        activeCanonical = indexEntries(root, recordRoot, true);
+                        activeBuilt = true;
                     }
 
                     existing =
-                        findIndexedEntry(canonicalIndex, tag.c_str(),
+                        findIndexedEntry(activeCanonical, tag.c_str(),
                                          Utils::FileSystem::getCanonicalPath((*fit)->getPath()));
                 }
 
@@ -622,9 +766,17 @@ namespace GamelistFileParser
                         existing.child("path").text().get(), startPath, true)};
 
                     entryIndex.erase(EntryKey {tag, entryKey(nodePath, startPath)});
-                    if (canonicalIndexBuilt)
+                    if (canonicalIndexBuilt) {
                         canonicalIndex.erase(
                             EntryKey {tag, Utils::FileSystem::getCanonicalPath(nodePath)});
+                    }
+                    if (portCanonicalIndexBuilt) {
+                        const std::string portNodePath {Utils::FileSystem::resolveRelativePath(
+                            existing.child("path").text().get(), system->getPortsStartPath(),
+                            true)};
+                        portCanonicalIndex.erase(
+                            EntryKey {tag, Utils::FileSystem::getCanonicalPath(portNodePath)});
+                    }
 
                     root.remove_child(existing);
                     if ((*fit)->getDeletionFlag())
@@ -748,31 +900,42 @@ namespace GamelistFileParser
         }
 
         // The index is built once for the document, exactly as updateGamelist builds it: the
-        // relative key first, and a canonical-path index for an entry written through a
-        // symlinked directory, which is built at most once and only when it is needed.
+        // root-relative key first, and a canonical-path index per root for an entry written
+        // through a symlinked directory, built at most once and only when it is needed.
         const std::string& startPath {system.getStartPath()};
         EntryMap entryIndex {indexEntries(root, startPath, false)};
         EntryMap canonicalIndex;
         bool canonicalIndexBuilt {false};
+        EntryMap portCanonicalIndex;
+        bool portCanonicalIndexBuilt {false};
 
         for (const FileData* record : records) {
             if (record == nullptr || record->getType() == PLACEHOLDER)
+                continue;
+
+            // Top-level owns "./<rel>" when the same relative path exists in both roots.
+            if (isShadowedPortRecord(record, system))
                 continue;
 
             const bool isGame {record->getType() == GAME};
             const char* tag {isGame ? "game" : "folder"};
             const MetaDataListType type {isGame ? GAME_METADATA : FOLDER_METADATA};
 
-            const std::string recordKey {entryKey(record->getPath(), startPath)};
+            const std::string& recordRoot {recordStartPath(record, system)};
+            const bool isPortRecord {system.getPortsRootFolder() != nullptr &&
+                                     recordRoot == system.getPortsStartPath()};
+            const std::string recordKey {entryKey(record->getPath(), recordRoot)};
             pugi::xml_node existing {findIndexedEntry(entryIndex, tag, recordKey)};
 
             if (!existing) {
-                if (!canonicalIndexBuilt) {
-                    canonicalIndex = indexEntries(root, startPath, true);
-                    canonicalIndexBuilt = true;
+                EntryMap& activeCanonical {isPortRecord ? portCanonicalIndex : canonicalIndex};
+                bool& activeBuilt {isPortRecord ? portCanonicalIndexBuilt : canonicalIndexBuilt};
+                if (!activeBuilt) {
+                    activeCanonical = indexEntries(root, recordRoot, true);
+                    activeBuilt = true;
                 }
 
-                existing = findIndexedEntry(canonicalIndex, tag,
+                existing = findIndexedEntry(activeCanonical, tag,
                                             Utils::FileSystem::getCanonicalPath(record->getPath()));
             }
 
@@ -788,9 +951,10 @@ namespace GamelistFileParser
             }
 
             pugi::xml_node node {root.append_child(tag)};
-            record->metadata.appendToXML(node, true, startPath, MD_FILTER_SHARED);
+            record->metadata.appendToXML(node, true, recordRoot, MD_FILTER_SHARED);
             node.prepend_child("path").text().set(
-                Utils::FileSystem::createRelativePath(record->getPath(), startPath, false).c_str());
+                Utils::FileSystem::createRelativePath(record->getPath(), recordRoot, false)
+                    .c_str());
 
             // The unrecognized children are handles into the old entry. Keep that entry alive
             // until their copies belong to the new node; removing it first invalidates them.
@@ -804,9 +968,16 @@ namespace GamelistFileParser
                     existing.child("path").text().get(), startPath, true)};
 
                 entryIndex.erase(EntryKey {tag, entryKey(nodePath, startPath)});
-                if (canonicalIndexBuilt)
+                if (canonicalIndexBuilt) {
                     canonicalIndex.erase(
                         EntryKey {tag, Utils::FileSystem::getCanonicalPath(nodePath)});
+                }
+                if (portCanonicalIndexBuilt) {
+                    const std::string portNodePath {Utils::FileSystem::resolveRelativePath(
+                        existing.child("path").text().get(), system.getPortsStartPath(), true)};
+                    portCanonicalIndex.erase(
+                        EntryKey {tag, Utils::FileSystem::getCanonicalPath(portNodePath)});
+                }
 
                 root.remove_child(existing);
             }

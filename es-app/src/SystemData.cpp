@@ -567,12 +567,34 @@ SystemData::SystemData(const std::string& name,
         mRootFolder = new FileData(FOLDER, mEnvData->mStartPath, mEnvData, this);
         mRootFolder->metadata.set("name", mFullName);
 
-        if (!Settings::getInstance()->getBool("ParseGamelistOnly")) {
-            // If there was an error populating the folder or if there were no games found,
-            // then don't continue with any additional process steps for this system.
-            if (!populateFolder(mRootFolder))
-                return;
+        const bool parseGamelistOnly {Settings::getInstance()->getBool("ParseGamelistOnly")};
+        bool topPopulated {false};
+        if (!parseGamelistOnly)
+            topPopulated = populateFolder(mRootFolder, mEnvData, mFlattenFolders);
+
+        const std::string portsPath {portsDirectoryForSystem(mEnvData->mStartPath, mName)};
+        if (!portsPath.empty() && Utils::FileSystem::isDirectory(portsPath)) {
+            mPortEnvData = new SystemEnvironmentData;
+            mPortEnvData->mStartPath = portsPath;
+            mPortEnvData->mSearchExtensions = mEnvData->mSearchExtensions;
+            mPortEnvData->mLaunchCommands = mEnvData->mLaunchCommands;
+            mPortEnvData->mPlatformIds = mEnvData->mPlatformIds;
+            mPortsRootFolder = new FileData(FOLDER, portsPath, mPortEnvData, this);
+            mPortsRootFolder->metadata.set("name", mFullName);
+
+            if (!parseGamelistOnly &&
+                (!populateFolder(mPortsRootFolder, mPortEnvData, mPortsFlattenFolders) ||
+                 mPortsRootFolder->getChildrenByFilename().empty())) {
+                delete mPortsRootFolder;
+                mPortsRootFolder = nullptr;
+                delete mPortEnvData;
+                mPortEnvData = nullptr;
+            }
         }
+
+        // If neither root has games (and we're not parsing gamelist-only), skip further loading.
+        if (!parseGamelistOnly && !topPopulated && mPortsRootFolder == nullptr)
+            return;
 
         if (!Settings::getInstance()->getBool("IgnoreGamelist"))
             GamelistFileParser::parseGamelist(this);
@@ -581,12 +603,19 @@ SystemData::SystemData(const std::string& name,
         // the metadata.
         loadPersonalState();
 
-        setupSystemSortType(mRootFolder);
+        if (mPortsRootFolder != nullptr && mPortsRootFolder->getChildrenByFilename().empty()) {
+            delete mPortsRootFolder;
+            mPortsRootFolder = nullptr;
+            delete mPortEnvData;
+            mPortEnvData = nullptr;
+        }
 
-        mRootFolder->sort(mRootFolder->getSortTypeFromString(mRootFolder->getSortTypeString()),
-                          Settings::getInstance()->getBool("FavoritesFirst"));
-
-        indexAllGameFilters(mRootFolder);
+        for (FileData* rootFolder : getAllRootFolders()) {
+            setupSystemSortType(rootFolder);
+            rootFolder->sort(rootFolder->getSortTypeFromString(rootFolder->getSortTypeString()),
+                             Settings::getInstance()->getBool("FavoritesFirst"));
+            indexAllGameFilters(rootFolder);
+        }
     }
     else {
         // Virtual systems are updated afterwards by CollectionSystemsManager.
@@ -612,13 +641,22 @@ SystemData::~SystemData()
         capturePersonalState();
     }
     else if (Settings::getInstance()->getString("SaveGamelistsMode") == "on exit") {
-        if (mRootFolder->getGameCount().first + mRootFolder->getGameCount().second != 0)
+        bool hasEntries {false};
+        for (FileData* rootFolder : getAllRootFolders()) {
+            if (rootFolder->getGameCount().first + rootFolder->getGameCount().second != 0) {
+                hasEntries = true;
+                break;
+            }
+        }
+        if (hasEntries)
             writeMetaData();
     }
 
     if (!mEnvData->mStartPath.empty())
         delete mEnvData;
+    delete mPortEnvData;
     delete mRootFolder;
+    delete mPortsRootFolder;
     delete mPlaceholder;
     delete mFilterIndex;
 }
@@ -630,33 +668,89 @@ void SystemData::setIsGameSystemStatus()
     mIsGameSystem = true;
 }
 
+std::vector<FileData*> SystemData::getAllRootFolders() const
+{
+    std::vector<FileData*> roots;
+    if (mRootFolder != nullptr)
+        roots.emplace_back(mRootFolder);
+    if (mPortsRootFolder != nullptr)
+        roots.emplace_back(mPortsRootFolder);
+    return roots;
+}
+
+const std::string& SystemData::getPortsStartPath() const
+{
+    static const std::string empty;
+    return mPortEnvData != nullptr ? mPortEnvData->mStartPath : empty;
+}
+
+std::string SystemData::portsDirectoryForSystem(const std::string& startPath,
+                                                const std::string& systemName)
+{
+    if (systemName.empty() || systemName == "ports" || startPath.empty())
+        return "";
+
+    std::string normalized {Utils::FileSystem::getGenericPath(startPath)};
+    while (normalized.size() > 1 && normalized.back() == '/')
+        normalized.pop_back();
+    if (normalized.empty() || normalized == "/")
+        return "";
+
+    std::string parent {
+        Utils::FileSystem::getGenericPath(Utils::FileSystem::getParent(normalized))};
+    while (parent.size() > 1 && parent.back() == '/')
+        parent.pop_back();
+    if (parent.empty() || parent == normalized)
+        return "";
+    if (Utils::FileSystem::getFileName(parent) == "ports")
+        return "";
+
+    return (parent == "/" ? "" : parent) + "/ports/" + systemName;
+}
+
+bool SystemData::hasVisibleGames(const FileData* root)
+{
+    if (root == nullptr || root->getChildrenByFilename().empty())
+        return false;
+
+    if (Settings::getInstance()->getBool("ShowHiddenGames"))
+        return true;
+
+    for (FileData* entry : root->getChildrenRecursive()) {
+        if (entry->getType() != FOLDER && !entry->getHidden())
+            return true;
+    }
+
+    return false;
+}
+
+std::vector<SystemData*> SystemData::allGameSystems()
+{
+    std::vector<SystemData*> systems;
+    for (SystemData* system : sSystemVector) {
+        if (system != nullptr && !system->isCollection())
+            systems.emplace_back(system);
+    }
+    for (SystemData* system : sHiddenGameSystems) {
+        if (system != nullptr && !system->isCollection())
+            systems.emplace_back(system);
+    }
+    return systems;
+}
+
 std::optional<ProfileRecordKey> SystemData::personalKey(FileData& record) const
 {
-    if (record.getType() != GAME && record.getType() != FOLDER)
-        return std::nullopt;
-
-    // A collection entry is a view over its source game and never owns a record of its own.
-    FileData& source {*record.getSourceFileData()};
-    const SystemData* system {source.getSystem()};
-    if (system == nullptr)
-        return std::nullopt;
-
-    // The system root has no record of its own.
-    const std::string& startPath {system->getStartPath()};
-    if (source.getPath() == startPath)
-        return std::nullopt;
-
-    // The key seam and the gamelist writer share one boundary rule: removeCommonPath() requires
-    // a directory separator after the root and rejects "." or ".." segments, so a sibling such
-    // as "/roms/snes-other/Game.sfc" stays outside and cannot alias "other/Game.sfc".
-    const std::optional<ProfileRecordKey> key {ProfileRecordKey::fromRootPath(
-        system->getName(),
-        source.getType() == GAME ? ProfileRecordType::game : ProfileRecordType::folder, startPath,
-        source.getPath())};
-    if (!key.has_value()) {
-        LOG(LogError) << "SystemData::personalKey(): \"" << source.getPath()
-                      << "\" is not a normalized record below the system root \"" << startPath
-                      << "\"";
+    const std::optional<ProfileRecordKey> key {record.profileRecordKey()};
+    if (!key.has_value() && (record.getType() == GAME || record.getType() == FOLDER)) {
+        FileData* source {record.getSourceFileData()};
+        const SystemEnvironmentData* envData {source != nullptr ? source->getSystemEnvData() :
+                                                                  nullptr};
+        const std::string& startPath {envData != nullptr ? envData->mStartPath : getStartPath()};
+        if (source != nullptr && source->getPath() != startPath) {
+            LOG(LogError) << "SystemData::personalKey(): \"" << source->getPath()
+                          << "\" is not a normalized record below the system root \"" << startPath
+                          << "\"";
+        }
     }
 
     return key;
@@ -710,7 +804,8 @@ void SystemData::pruneHiddenEntries()
     if (Settings::getInstance()->getBool("ShowHiddenGames"))
         return;
 
-    pruneFolder(mRootFolder);
+    for (FileData* rootFolder : getAllRootFolders())
+        pruneFolder(rootFolder);
 }
 
 void SystemData::loadPersonalState()
@@ -723,7 +818,8 @@ void SystemData::loadPersonalState()
     if (mPersonalStore == nullptr)
         return;
 
-    applyPersonalState(mRootFolder);
+    for (FileData* rootFolder : getAllRootFolders())
+        applyPersonalState(rootFolder);
 
     // Nothing personal is inherited from the shared gamelist: reset the system preferences, then
     // apply the profile's.
@@ -780,33 +876,35 @@ std::string SystemData::capturePersonalState()
 
     std::string rejection;
 
-    for (FileData* node : mRootFolder->getChildrenRecursive()) {
-        if (node->getType() != GAME && node->getType() != FOLDER)
-            continue;
+    for (FileData* rootFolder : getAllRootFolders()) {
+        for (FileData* node : rootFolder->getChildrenRecursive()) {
+            if (node->getType() != GAME && node->getType() != FOLDER)
+                continue;
 
-        if (!node->metadata.wasChanged())
-            continue;
+            if (!node->metadata.wasChanged())
+                continue;
 
-        const std::optional<ProfileRecordKey> key {personalKey(*node)};
-        if (!key.has_value()) {
-            // personalKey() reports why. A record that cannot be keyed has nothing to persist.
-            node->metadata.resetChangedFlag();
-            continue;
-        }
+            const std::optional<ProfileRecordKey> key {personalKey(*node)};
+            if (!key.has_value()) {
+                // personalKey() reports why. A record that cannot be keyed has nothing to persist.
+                node->metadata.resetChangedFlag();
+                continue;
+            }
 
-        // A record whose value cannot be written keeps its change flag: the stored value for
-        // that field is unchanged and the rejection stays reported, so the next save point
-        // retries instead of the edit being dropped without a failure.
-        if (mPersonalStore->capture(*key, node->metadata)) {
-            node->metadata.resetChangedFlag();
-        }
-        else if (rejection.empty()) {
-            // The store kept the stored value for the field it rejected. That is not a silent
-            // success: the save point reports it, and the flag stays set so a corrected value is
-            // written at the next one.
-            rejection = "the personal state of \"" + key->path() + "\" in system \"" + mName +
-                        "\" holds a value that cannot be stored";
-            LOG(LogWarning) << "SystemData::capturePersonalState(): " << rejection;
+            // A record whose value cannot be written keeps its change flag: the stored value for
+            // that field is unchanged and the rejection stays reported, so the next save point
+            // retries instead of the edit being dropped without a failure.
+            if (mPersonalStore->capture(*key, node->metadata)) {
+                node->metadata.resetChangedFlag();
+            }
+            else if (rejection.empty()) {
+                // The store kept the stored value for the field it rejected. That is not a silent
+                // success: the save point reports it, and the flag stays set so a corrected value
+                // is written at the next one.
+                rejection = "the personal state of \"" + key->path() + "\" in system \"" + mName +
+                            "\" holds a value that cannot be stored";
+                LOG(LogWarning) << "SystemData::capturePersonalState(): " << rejection;
+            }
         }
     }
 
@@ -848,7 +946,7 @@ void SystemData::captureAllPersonalStates()
     if (!ProfileMode::isMode())
         return;
 
-    for (SystemData* system : sSystemVector)
+    for (SystemData* system : allGameSystems())
         system->capturePersonalState();
 }
 
@@ -949,19 +1047,24 @@ namespace
     }
 } // namespace
 
-bool SystemData::populateFolder(FileData* folder)
+bool SystemData::populateFolder(FileData* folder,
+                                SystemEnvironmentData* envData,
+                                bool& flattenFolders)
 {
     // The root is the first ancestor of everything below it, so a symlink back to it is caught.
     DirectoryAncestors ancestors;
-    const auto rootIdentity {directoryIdentity(mEnvData->mStartPath)};
+    const auto rootIdentity {directoryIdentity(envData->mStartPath)};
 
     if (rootIdentity.has_value())
         ancestors.insert(*rootIdentity);
 
-    return populateFolder(folder, ancestors);
+    return populateFolder(folder, ancestors, envData, flattenFolders);
 }
 
-bool SystemData::populateFolder(FileData* folder, DirectoryAncestors& ancestors)
+bool SystemData::populateFolder(FileData* folder,
+                                DirectoryAncestors& ancestors,
+                                SystemEnvironmentData* envData,
+                                bool& flattenFolders)
 {
     std::string filePath;
     std::string extension;
@@ -974,17 +1077,17 @@ bool SystemData::populateFolder(FileData* folder, DirectoryAncestors& ancestors)
     if (dirContent.size() == 0)
         return false;
 
-    if (std::find(dirContent.cbegin(), dirContent.cend(), mEnvData->mStartPath + "/noload.txt") !=
+    if (std::find(dirContent.cbegin(), dirContent.cend(), envData->mStartPath + "/noload.txt") !=
         dirContent.cend()) {
         LOG(LogInfo) << "Not populating system \"" << mName << "\" as a noload.txt file is present";
         return false;
     }
 
-    if (std::find(dirContent.cbegin(), dirContent.cend(), mEnvData->mStartPath + "/flatten.txt") !=
+    if (std::find(dirContent.cbegin(), dirContent.cend(), envData->mStartPath + "/flatten.txt") !=
         dirContent.cend()) {
         LOG(LogInfo) << "A flatten.txt file is present for the \"" << mName
                      << "\" system, folder flattening will be applied";
-        mFlattenFolders = true;
+        flattenFolders = true;
     }
 
     for (Utils::FileSystem::StringList::const_iterator it {dirContent.cbegin()};
@@ -1008,10 +1111,10 @@ bool SystemData::populateFolder(FileData* folder, DirectoryAncestors& ancestors)
 
         isGame = false;
 
-        if (std::find(mEnvData->mSearchExtensions.cbegin(), mEnvData->mSearchExtensions.cend(),
-                      matchExtension) != mEnvData->mSearchExtensions.cend() &&
+        if (std::find(envData->mSearchExtensions.cbegin(), envData->mSearchExtensions.cend(),
+                      matchExtension) != envData->mSearchExtensions.cend() &&
             !(isDirectory && extension.empty())) {
-            FileData* newGame {new FileData(GAME, filePath, mEnvData, this)};
+            FileData* newGame {new FileData(GAME, filePath, envData, this)};
 
             if (newGame->metadata.get("name") == "") {
                 LOG(LogWarning) << "Skipped \"" << filePath << "\" as it has no filename";
@@ -1048,18 +1151,18 @@ bool SystemData::populateFolder(FileData* folder, DirectoryAncestors& ancestors)
                 LOG(LogInfo) << "Skipped folder \"" << filePath
                              << "\" as a noload.txt file is present";
 #endif
-                FileData* newFolder {new FileData(FOLDER, filePath, mEnvData, this)};
+                FileData* newFolder {new FileData(FOLDER, filePath, envData, this)};
                 newFolder->setNoLoad(true);
                 folder->addChild(newFolder);
                 continue;
             }
 
-            FileData* newFolder {new FileData(FOLDER, filePath, mEnvData, this)};
+            FileData* newFolder {new FileData(FOLDER, filePath, envData, this)};
             ancestors.insert(identity);
-            populateFolder(newFolder, ancestors);
+            populateFolder(newFolder, ancestors, envData, flattenFolders);
             ancestors.erase(identity);
 
-            if (mFlattenFolders) {
+            if (flattenFolders) {
                 for (auto& entry : newFolder->getChildrenByFilename())
                     folder->addChild(entry.second);
             }
@@ -1262,8 +1365,8 @@ bool SystemData::loadConfig()
             }
 
             auto nameFindFunc = [&] {
-                for (auto system : sSystemVector) {
-                    if (system->mName == name) {
+                for (SystemData* existing : allGameSystems()) {
+                    if (existing->mName == name) {
                         LOG(LogDebug) << "A system with the name \"" << name
                                       << "\" has already been loaded, skipping duplicate entry";
                         return true;
@@ -1289,9 +1392,11 @@ bool SystemData::loadConfig()
             // In case ~ is used, expand it to the home directory path.
             path = Utils::FileSystem::expandHomePath(path);
 
-            // Check that the ROM directory for the system is valid or otherwise abort the
-            // processing.
-            if (!Utils::FileSystem::exists(path)) {
+            // Check that at least one ROM directory (top-level or sibling ports/<name>) is valid.
+            const std::string portsPath {portsDirectoryForSystem(path, name)};
+            const bool hasPortsDir {!portsPath.empty() &&
+                                    Utils::FileSystem::isDirectory(portsPath)};
+            if (!Utils::FileSystem::exists(path) && !hasPortsDir) {
                 LOG(LogDebug) << "SystemData::loadConfig(): Skipping system \"" << name
 #if defined(_WIN64)
                               << "\" as the defined ROM directory \""
@@ -1302,7 +1407,7 @@ bool SystemData::loadConfig()
                               << "\" does not exist";
                 continue;
             }
-            if (!Utils::FileSystem::isDirectory(path)) {
+            if (Utils::FileSystem::exists(path) && !Utils::FileSystem::isDirectory(path)) {
                 LOG(LogDebug) << "SystemData::loadConfig(): Skipping system \"" << name
                               << "\" as the defined ROM directory \"" << path
                               << "\" is not actually a directory";
@@ -1398,31 +1503,23 @@ bool SystemData::loadConfig()
             envData->mPlatformIds = platformIds;
 
             SystemData* newSys {new SystemData(name, fullname, sortName, envData, themeFolder)};
-            bool onlyHidden {false};
+            const bool hasTopLevel {hasVisibleGames(newSys->getRootFolder())};
+            const bool hasPorts {hasVisibleGames(newSys->getPortsRootFolder())};
 
-            // If the option to show hidden games has been disabled, then check whether all
-            // games for the system are hidden. That will flag the system as empty.
-            if (!Settings::getInstance()->getBool("ShowHiddenGames")) {
-                std::vector<FileData*> recursiveGames {
-                    newSys->getRootFolder()->getChildrenRecursive()};
-                onlyHidden = true;
-                for (auto it = recursiveGames.cbegin(); it != recursiveGames.cend(); ++it) {
-                    if ((*it)->getType() != FOLDER) {
-                        onlyHidden = (*it)->getHidden();
-                        if (!onlyHidden)
-                            break;
-                    }
-                }
+            if (hasTopLevel) {
+                sSystemVector.emplace_back(newSys);
+                gameCount += newSys->getRootFolder()->getGameCount().first;
+                if (hasPorts)
+                    gameCount += newSys->getPortsRootFolder()->getGameCount().first;
             }
-
-            if (newSys->getRootFolder()->getChildrenByFilename().size() == 0 || onlyHidden) {
+            else if (hasPorts) {
+                sHiddenGameSystems.emplace_back(newSys);
+                gameCount += newSys->getPortsRootFolder()->getGameCount().first;
+            }
+            else {
                 LOG(LogDebug) << "SystemData::loadConfig(): Skipping system \"" << name
                               << "\" as no files matched any of the defined file extensions";
                 delete newSys;
-            }
-            else {
-                sSystemVector.emplace_back(newSys);
-                gameCount += newSys->getRootFolder()->getGameCount().first;
             }
         }
     }
@@ -1450,7 +1547,7 @@ bool SystemData::loadConfig()
     }
 
     // Sort systems by sortName, and always perform secondary sorting by the full name.
-    std::sort(std::begin(sSystemVector), std::end(sSystemVector), [](SystemData* a, SystemData* b) {
+    auto systemComparator = [](SystemData* a, SystemData* b) {
         if (Utils::String::toUpper(a->getSortName()) < Utils::String::toUpper(b->getSortName()))
             return true;
         if (Utils::String::toUpper(a->getSortName()) > Utils::String::toUpper(b->getSortName()))
@@ -1462,7 +1559,9 @@ bool SystemData::loadConfig()
             return false;
 
         return false;
-    });
+    };
+    std::sort(std::begin(sSystemVector), std::end(sSystemVector), systemComparator);
+    std::sort(std::begin(sHiddenGameSystems), std::end(sHiddenGameSystems), systemComparator);
 
     // Don't load any collections if there are no systems available.
     if (sSystemVector.size() > 0)
@@ -1549,11 +1648,13 @@ void SystemData::loadSortingConfig()
 
         systemName = Utils::String::replace(system.child("name").text().get(), "\n", "");
 
-        auto systemEntry = std::find_if(
-            sSystemVector.begin(), sSystemVector.end(),
-            [systemName](SystemData* system) { return system->getName() == systemName; });
+        const std::vector<SystemData*> gameSystems {allGameSystems()};
+        auto systemEntry =
+            std::find_if(gameSystems.begin(), gameSystems.end(), [systemName](SystemData* system) {
+                return system->getName() == systemName;
+            });
 
-        if (systemEntry != SystemData::sSystemVector.end())
+        if (systemEntry != gameSystems.end())
             (*systemEntry)->mSortName = sortName;
     }
 }
@@ -1576,6 +1677,11 @@ void SystemData::deleteSystems()
         delete sSystemVector.at(i);
 
     sSystemVector.clear();
+
+    for (unsigned int i {0}; i < sHiddenGameSystems.size(); ++i)
+        delete sHiddenGameSystems.at(i);
+
+    sHiddenGameSystems.clear();
 }
 
 std::vector<std::string> SystemData::getConfigPath()
@@ -1944,6 +2050,10 @@ bool SystemData::createSystemDirectories()
 SystemData* SystemData::getSystemByName(const std::string& systemName)
 {
     for (auto it : sSystemVector) {
+        if ((*it).getName() == systemName)
+            return it;
+    }
+    for (auto it : sHiddenGameSystems) {
         if ((*it).getName() == systemName)
             return it;
     }

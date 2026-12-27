@@ -101,8 +101,7 @@ namespace
         target.system = system;
         target.launcherPrefix = integrated->command;
         target.resolvedLauncherLabel = launcherLabel.empty() ? integrated->label : launcherLabel;
-        if (const auto key {ProfileRecordKey::fromRootPath(system, ProfileRecordType::game,
-                                                           envData->mStartPath, game->getPath())})
+        if (const auto key {game->profileRecordKey()})
             target.gameKey = key->path();
         return true;
     }

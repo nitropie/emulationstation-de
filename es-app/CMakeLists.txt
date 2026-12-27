@@ -738,7 +738,8 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/src/UiTestCapture.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/src/UiTestScript.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/UiTestScriptTests.cpp
-                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/UiTestCaptureTests.cpp)
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/UiTestCaptureTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/PortsModelTests.cpp)
     target_include_directories(es-app-tests PRIVATE
                                ${CMAKE_CURRENT_SOURCE_DIR}/src
                                ${CMAKE_CURRENT_SOURCE_DIR}/tests

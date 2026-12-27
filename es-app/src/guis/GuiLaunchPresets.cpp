@@ -190,9 +190,7 @@ GuiLaunchPresets::GuiLaunchPresets(FileData* game)
     if (gameSystem != nullptr && envData != nullptr) {
         mSystem = gameSystem->getName();
         mCommands = envData->mLaunchCommands;
-        const auto key {ProfileRecordKey::fromRootPath(mSystem, ProfileRecordType::game,
-                                                       envData->mStartPath, game->getPath())};
-        if (key)
+        if (const auto key {game->profileRecordKey()})
             mGameKey = key->path();
     }
     mStore = ProfileMode::presetStore();

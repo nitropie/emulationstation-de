@@ -247,23 +247,33 @@ const std::string& FileData::getSortName()
         return metadata.get("sortname");
 }
 
+std::optional<ProfileRecordKey> FileData::profileRecordKey()
+{
+    FileData* source {getSourceFileData()};
+    if (source == nullptr || (source->mType != GAME && source->mType != FOLDER))
+        return std::nullopt;
+    SystemData* gameSystem {source->mSystem};
+    SystemEnvironmentData* envData {source->mEnvData};
+    if (gameSystem == nullptr || envData == nullptr || envData->mStartPath.empty() ||
+        source->mPath == envData->mStartPath)
+        return std::nullopt;
+    const ProfileRecordType type {source->mType == GAME ? ProfileRecordType::game :
+                                                          ProfileRecordType::folder};
+    return ProfileRecordKey::fromRootPath(gameSystem->getName(), type, envData->mStartPath,
+                                          source->mPath);
+}
+
 std::string FileData::profileGameKey()
 {
+    if (const auto key {profileRecordKey()})
+        return key->path();
     FileData* source {getSourceFileData()};
     if (source == nullptr)
         return {};
-    SystemData* gameSystem {source->mSystem};
-    SystemEnvironmentData* envData {source->mEnvData};
-    const std::string systemName {gameSystem != nullptr ? gameSystem->getName() : std::string {}};
-    const auto key {ProfileRecordKey::fromRootPath(systemName, ProfileRecordType::game,
-                                                   envData != nullptr ? envData->mStartPath : "",
-                                                   source->mPath)};
-    if (key)
-        return key->path();
     std::string relative {source->mPath};
-    if (envData != nullptr && !envData->mStartPath.empty() &&
-        relative.rfind(envData->mStartPath, 0) == 0)
-        relative = relative.substr(envData->mStartPath.size());
+    const std::string startPath {source->mEnvData != nullptr ? source->mEnvData->mStartPath : ""};
+    if (!startPath.empty() && relative.rfind(startPath, 0) == 0)
+        relative = relative.substr(startPath.size());
     while (!relative.empty() && relative.front() == '/')
         relative.erase(relative.begin());
     return relative;

@@ -15,6 +15,7 @@
 #include "SystemData.h"
 #include "Window.h"
 #include "profiles/LaunchExecution.h"
+#include "profiles/ProfileRecordKey.h"
 #include "utils/FileSystemUtil.h"
 #include "utils/StringUtil.h"
 
@@ -169,6 +170,9 @@ public:
     virtual FileData* getSourceFileData() { return this; }
     const std::string& getSystemName() const { return mSystemName; }
 
+    std::optional<ProfileRecordKey> profileRecordKey();
+    std::string profileGameKey();
+
     enum class findEmulatorResult {
         FOUND_FILE,
         FOUND_ANDROID_PACKAGE,
@@ -234,7 +238,6 @@ protected:
 private:
     LaunchPresets::LaunchOutcome launchGameInternal(const std::string& selectedLabel,
                                                     const LaunchSelection* selection);
-    std::string profileGameKey();
 
     // The first existing media file of one media category for this game, or an empty string.
     const std::string findMediaFile(const std::string& subdirectory,

@@ -142,13 +142,24 @@ public:
     ~SystemData();
 
     FileData* getRootFolder() const { return mRootFolder; }
+    FileData* getPortsRootFolder() const { return mPortsRootFolder; }
+    std::vector<FileData*> getAllRootFolders() const;
     const std::string& getName() const { return mName; }
     const std::string& getFullName() const { return mFullName; }
     const std::string& getSortName() const { return mSortName; }
     const std::string& getStartPath() const { return mEnvData->mStartPath; }
+    const std::string& getPortsStartPath() const;
+    const std::vector<std::string>& getShadowedPortPaths() const { return mShadowedPortPaths; }
+    void recordShadowedPortPath(const std::string& relativePath)
+    {
+        if (std::find(mShadowedPortPaths.cbegin(), mShadowedPortPaths.cend(), relativePath) ==
+            mShadowedPortPaths.cend())
+            mShadowedPortPaths.emplace_back(relativePath);
+    }
     const std::vector<std::string>& getExtensions() const { return mEnvData->mSearchExtensions; }
     const std::string& getThemeFolder() const { return mThemeFolder; }
     SystemEnvironmentData* getSystemEnvData() const { return mEnvData; }
+    SystemEnvironmentData* getPortSystemEnvData() const { return mPortEnvData; }
     const std::vector<PlatformIds::PlatformId>& getPlatformIds() const
     {
         return mEnvData->mPlatformIds;
@@ -168,6 +179,7 @@ public:
 
     std::pair<unsigned int, unsigned int> getDisplayedGameCount() const;
     const bool getFlattenFolders() const { return mFlattenFolders; }
+    const bool getPortsFlattenFolders() const { return mPortsFlattenFolders; }
     const bool getScrapeFlag() const { return mScrapeFlag; }
     void setScrapeFlag(bool scrapeflag) { mScrapeFlag = scrapeflag; }
 
@@ -193,6 +205,16 @@ public:
     static bool createSystemDirectories();
 
     static inline std::vector<SystemData*> sSystemVector;
+    // Non-collection game systems that only have visible entries under ports/<name>. They stay
+    // outside sSystemVector so sSystemVector remains the exact displayed carousel.
+    static inline std::vector<SystemData*> sHiddenGameSystems;
+    // Displayed non-collection game systems followed by sHiddenGameSystems, deterministic order.
+    static std::vector<SystemData*> allGameSystems();
+    // Returns <romsRoot>/ports/<systemName>, or "" when systemName is "ports" or startPath has
+    // no valid parent outside a ports/ directory.
+    static std::string portsDirectoryForSystem(const std::string& startPath,
+                                               const std::string& systemName);
+    static bool hasVisibleGames(const FileData* root);
     static inline std::unique_ptr<FindRules> sFindRules;
     static inline std::unique_ptr<ImportRules> sImportRules;
     static inline bool sStartupExitSignal {false};
@@ -245,6 +267,7 @@ private:
     std::string mFullName;
     std::string mSortName;
     SystemEnvironmentData* mEnvData;
+    SystemEnvironmentData* mPortEnvData {nullptr};
     std::string mAlternativeEmulator;
     std::string mThemeFolder;
     std::shared_ptr<ThemeData> mTheme;
@@ -255,16 +278,22 @@ private:
     bool mIsGameSystem;
     bool mScrapeFlag; // Only used by scraper GUI to remember which systems to scrape.
     bool mFlattenFolders;
+    bool mPortsFlattenFolders {false};
     bool mLaunchOnOtherScreen;
 
-    bool populateFolder(FileData* folder);
-    bool populateFolder(FileData* folder, DirectoryAncestors& ancestors);
+    bool populateFolder(FileData* folder, SystemEnvironmentData* envData, bool& flattenFolders);
+    bool populateFolder(FileData* folder,
+                        DirectoryAncestors& ancestors,
+                        SystemEnvironmentData* envData,
+                        bool& flattenFolders);
     void indexAllGameFilters(const FileData* folder);
     void setIsGameSystemStatus();
 
     FileFilterIndex* mFilterIndex;
 
     FileData* mRootFolder;
+    FileData* mPortsRootFolder {nullptr};
+    std::vector<std::string> mShadowedPortPaths;
     FileData* mPlaceholder;
 
     // Profile mode only. Owned by ProfileMode and kept for the whole process.

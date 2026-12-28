@@ -290,6 +290,7 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/NitropiedMockServer.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/FileSystemUtilTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ImageIOTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/RendererOpenGLTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/WifiManagerNitropiedTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/SplashNeonAnimationTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/StringUtilTests.cpp

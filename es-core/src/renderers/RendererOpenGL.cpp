@@ -441,7 +441,7 @@ unsigned int RendererOpenGL::createTexture(const unsigned int texUnit,
     assert(texUnit < 32);
 
     const GLenum textureType {convertTextureType(type)};
-    unsigned int texture;
+    unsigned int texture {0};
 
     GL_CHECK_ERROR(glActiveTexture(GL_TEXTURE0 + texUnit));
     GL_CHECK_ERROR(glGenTextures(1, &texture));

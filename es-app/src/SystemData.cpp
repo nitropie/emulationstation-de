@@ -688,41 +688,12 @@ const std::string& SystemData::getPortsStartPath() const
 std::string SystemData::portsDirectoryForSystem(const std::string& startPath,
                                                 const std::string& systemName)
 {
-    if (systemName.empty() || systemName == "ports" || startPath.empty())
-        return "";
-
-    std::string normalized {Utils::FileSystem::getGenericPath(startPath)};
-    while (normalized.size() > 1 && normalized.back() == '/')
-        normalized.pop_back();
-    if (normalized.empty() || normalized == "/")
-        return "";
-
-    std::string parent {
-        Utils::FileSystem::getGenericPath(Utils::FileSystem::getParent(normalized))};
-    while (parent.size() > 1 && parent.back() == '/')
-        parent.pop_back();
-    if (parent.empty() || parent == normalized)
-        return "";
-    if (Utils::FileSystem::getFileName(parent) == "ports")
-        return "";
-
-    return (parent == "/" ? "" : parent) + "/ports/" + systemName;
+    return PortsSmartFolder::portsDirectoryForSystem(startPath, systemName);
 }
 
 bool SystemData::hasVisibleGames(const FileData* root)
 {
-    if (root == nullptr || root->getChildrenByFilename().empty())
-        return false;
-
-    if (Settings::getInstance()->getBool("ShowHiddenGames"))
-        return true;
-
-    for (FileData* entry : root->getChildrenRecursive()) {
-        if (entry->getType() != FOLDER && !entry->getHidden())
-            return true;
-    }
-
-    return false;
+    return PortsSmartFolder::hasVisibleGames(root);
 }
 
 std::vector<SystemData*> SystemData::allGameSystems()

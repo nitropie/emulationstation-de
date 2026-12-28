@@ -25,6 +25,13 @@ namespace PortsSmartFolder
         FileData* sourceFile;
     };
 
+    // Returns the sibling ports/<systemName> root for a top-level system ROM directory.
+    std::string portsDirectoryForSystem(const std::string& startPath,
+                                        const std::string& systemName);
+
+    // True when root has at least one visible entry for the current hidden-game setting.
+    bool hasVisibleGames(const FileData* root);
+
     // Collects every GAME entry from each non-collection system's port root (skipping "ports").
     std::vector<PortEntry> collectPortEntries(const std::vector<SystemData*>& gameSystems);
 

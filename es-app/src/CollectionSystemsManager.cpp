@@ -495,11 +495,13 @@ void CollectionSystemsManager::updateCollectionSystem(FileData* file, Collection
             // circumstances could cause a slight delay so let's keep a large margin.
             auto nTime = Utils::Time::now();
             if (nTime - Utils::Time::stringToTime(file->metadata.get("lastplayed")) < 2) {
-                // Select the first row of the gamelist (the game just played).
-                GamelistView* gameList {ViewController::getInstance()
-                                            ->getGamelistView(getSystemToView(sysData.system))
-                                            .get()};
-                gameList->setCursor(gameList->getFirstEntry());
+                // Select the first row of the gamelist (the game just played) when the view exists.
+                SystemData* viewSystem {getSystemToView(sysData.system)};
+                if (ViewController::getInstance()->hasGamelistView(viewSystem)) {
+                    GamelistView* gameList {
+                        ViewController::getInstance()->getGamelistView(viewSystem).get()};
+                    gameList->setCursor(gameList->getFirstEntry());
+                }
             }
         }
         else {

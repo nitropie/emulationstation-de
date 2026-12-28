@@ -76,7 +76,17 @@ namespace
 
         ~ScopedPortsState()
         {
-            CollectionSystemsManager::getInstance()->deinit(false);
+            ViewController* viewController {ViewController::getInstance()};
+            CollectionSystemsManager* csm {CollectionSystemsManager::getInstance()};
+            for (SystemData* system : SystemData::sSystemVector)
+                viewController->removeGamelistView(system);
+            for (SystemData* system : SystemData::sHiddenGameSystems)
+                viewController->removeGamelistView(system);
+            for (const auto& entry : csm->getAutoCollectionSystems())
+                viewController->removeGamelistView(entry.second.system);
+            for (const auto& entry : csm->getCustomCollectionSystems())
+                viewController->removeGamelistView(entry.second.system);
+            csm->deinit(false);
             SystemData::deleteSystems();
             std::error_code ignored;
             fs::remove(customSystemsFile, ignored);
@@ -264,6 +274,10 @@ TEST_CASE(portsOnlyFixtureLoadsCleanlyWithAutoCollectionsAndSetPlayMetadataGuard
         sigil->metadata.set("desc", "Updated Desc");
         sigil->setPlayMetadata(true);
         EXPECT(!ViewController::getInstance()->hasGamelistView(doom));
+        auto recentIt {autos.find("recent")};
+        EXPECT(recentIt != autos.cend());
+        if (recentIt != autos.cend())
+            EXPECT(!ViewController::getInstance()->hasGamelistView(recentIt->second.system));
         EXPECT(sigil->metadata.get("lastplayed") != "0");
 
         // Projected Ports entry refreshed its metadata from the source game.

@@ -76,16 +76,7 @@ namespace
 
         ~ScopedPortsState()
         {
-            ViewController* viewController {ViewController::getInstance()};
             CollectionSystemsManager* csm {CollectionSystemsManager::getInstance()};
-            for (SystemData* system : SystemData::sSystemVector)
-                viewController->removeGamelistView(system);
-            for (SystemData* system : SystemData::sHiddenGameSystems)
-                viewController->removeGamelistView(system);
-            for (const auto& entry : csm->getAutoCollectionSystems())
-                viewController->removeGamelistView(entry.second.system);
-            for (const auto& entry : csm->getCustomCollectionSystems())
-                viewController->removeGamelistView(entry.second.system);
             csm->deinit(false);
             SystemData::deleteSystems();
             std::error_code ignored;

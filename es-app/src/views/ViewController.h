@@ -25,12 +25,20 @@ class GamelistView;
 class SystemData;
 class SystemView;
 
+#if defined(ES_DE_VIEWCONTROLLER_TEST_ACCESS)
+namespace ViewControllerTestAccess
+{
+    class Access;
+}
+#endif
+
 // Handles transitions between views, e.g. from system to system and from gamelist to gamelist.
 // Also sets up the initial gamelists and refreshes and reloads them as required.
 class ViewController : public GuiComponent
 {
 public:
     static ViewController* getInstance();
+    static bool hasInstance();
 
     // These functions are called from main().
     void setMenuColors();
@@ -207,7 +215,11 @@ public:
 #endif
 
 private:
+#if defined(ES_DE_VIEWCONTROLLER_TEST_ACCESS)
+    friend class ViewControllerTestAccess::Access;
+#endif
     ViewController() noexcept;
+    ~ViewController();
 
     void launch(FileData* game);
     void launchGameWithOverrides(FileData* game,

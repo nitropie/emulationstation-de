@@ -1730,6 +1730,16 @@ std::string SystemData::getLaunchCommandFromLabel(const std::string& label)
 
 void SystemData::deleteSystems()
 {
+    if (ViewController::hasInstance()) {
+        ViewController* viewController {ViewController::getInstance()};
+        for (SystemData* system : sSystemVector)
+            viewController->removeGamelistView(system);
+        for (SystemData* system : sHiddenGameSystems)
+            viewController->removeGamelistView(system);
+        if (sPortsSystem != nullptr)
+            viewController->removeGamelistView(sPortsSystem);
+    }
+
     for (unsigned int i {0}; i < sSystemVector.size(); ++i)
         delete sSystemVector.at(i);
 

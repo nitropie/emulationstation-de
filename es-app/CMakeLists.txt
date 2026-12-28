@@ -681,7 +681,8 @@ if(BUILD_TESTS)
     target_compile_definitions(es-app-codec-test-objects PUBLIC ES_DE_CODEC_UI_TESTS
                                                               ES_DE_LAUNCH_TEST_HOOKS
                                                               ES_DE_PROFILE_DATABASE_TEST_HOOKS
-                                                              ES_DE_PROFILE_SNAPSHOT_TEST_HOOKS)
+                                                              ES_DE_PROFILE_SNAPSHOT_TEST_HOOKS
+                                                              ES_DE_VIEWCONTROLLER_TEST_ACCESS)
     add_dependencies(es-app-codec-test-objects es-profile-schema-generated)
 
     add_executable(es-app-tests
@@ -741,6 +742,7 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/src/UiTestScript.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/UiTestScriptTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/UiTestCaptureTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/ViewControllerLifecycleTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/PortsModelTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/PortsSmartFolderTests.cpp)
     target_include_directories(es-app-tests PRIVATE

@@ -51,6 +51,8 @@
 
 namespace
 {
+    bool sViewControllerInstanceExists {false};
+
     // The Start button opens the menu except in kid mode without EnableMenuKidMode, where
     // upstream hides the menu and its help prompt entirely.
     bool menuAvailable()
@@ -80,13 +82,18 @@ ViewController::ViewController() noexcept
 {
     mState.viewing = ViewMode::NOTHING;
     mState.previouslyViewed = ViewMode::NOTHING;
+    sViewControllerInstanceExists = true;
 }
+
+ViewController::~ViewController() { sViewControllerInstanceExists = false; }
 
 ViewController* ViewController::getInstance()
 {
     static ViewController instance;
     return &instance;
 }
+
+bool ViewController::hasInstance() { return sViewControllerInstanceExists; }
 
 void ViewController::setMenuColors()
 {
@@ -1362,10 +1369,18 @@ void ViewController::refreshAdHocGameViews(FileData* game)
 void ViewController::removeGamelistView(SystemData* system)
 {
     auto exists = mGamelistViews.find(system);
-    if (exists != mGamelistViews.cend()) {
-        exists->second.reset();
-        mGamelistViews.erase(system);
-    }
+    if (exists == mGamelistViews.cend())
+        return;
+
+    std::shared_ptr<GamelistView> view {exists->second};
+    mGamelistViews.erase(exists);
+
+    if (mCurrentView == view)
+        mCurrentView.reset();
+    if (mPreviousView == view)
+        mPreviousView.reset();
+    if (mSkipView == view)
+        mSkipView.reset();
 }
 
 bool ViewController::hasGamelistView(SystemData* system) const

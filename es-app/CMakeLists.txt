@@ -53,6 +53,7 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/FileData.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/FileFilterIndex.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/FileSorts.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/GamelistDualRoot.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/GamelistFileParser.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/MediaViewer.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/MetaData.h
@@ -183,6 +184,7 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/FileData.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/FileFilterIndex.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/FileSorts.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/GamelistDualRoot.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/GamelistFileParser.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/MediaViewer.cpp

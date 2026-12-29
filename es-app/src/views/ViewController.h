@@ -158,6 +158,9 @@ public:
 
     private:
         friend ViewController;
+#if defined(ES_DE_VIEWCONTROLLER_TEST_ACCESS)
+        friend class ViewControllerTestAccess::Access;
+#endif
         SystemData* system;
     };
 
@@ -217,6 +220,7 @@ public:
 private:
 #if defined(ES_DE_VIEWCONTROLLER_TEST_ACCESS)
     friend class ViewControllerTestAccess::Access;
+    static inline bool sTestReloadAllWithoutWindow {false};
 #endif
     ViewController() noexcept;
     ~ViewController();

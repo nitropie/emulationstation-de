@@ -101,32 +101,37 @@ CollectionSystemsManager* CollectionSystemsManager::getInstance()
 
 void CollectionSystemsManager::deinit(const bool shutdown)
 {
-    // Don't attempt to remove any collections if no systems exist.
-    if (SystemData::sSystemVector.size() > 0) {
+    // Don't attempt to remove collections from the displayed system list if no systems exist.
+    if (SystemData::sSystemVector.size() > 0)
         removeCollectionsFromDisplayedSystems();
 
-        // Delete all custom collections.
-        for (std::map<std::string, CollectionSystemData, StringComparator>::iterator it =
-                 mCustomCollectionSystemsData.begin();
-             it != mCustomCollectionSystemsData.end(); ++it) {
-            delete it->second.system;
-            it->second.system = nullptr;
-        }
+    // Delete all custom collections.
+    for (std::map<std::string, CollectionSystemData, StringComparator>::iterator it =
+             mCustomCollectionSystemsData.begin();
+         it != mCustomCollectionSystemsData.end(); ++it) {
+        if (ViewController::hasInstance())
+            ViewController::getInstance()->removeGamelistView(it->second.system);
+        delete it->second.system;
+        it->second.system = nullptr;
+    }
 
-        mCustomCollectionSystemsData.clear();
+    mCustomCollectionSystemsData.clear();
 
-        // Delete the custom collections bundle.
-        if (mCustomCollectionsBundle) {
-            delete mCustomCollectionsBundle;
-            mCustomCollectionsBundle = nullptr;
-        }
+    // Delete the custom collections bundle.
+    if (mCustomCollectionsBundle) {
+        if (ViewController::hasInstance())
+            ViewController::getInstance()->removeGamelistView(mCustomCollectionsBundle);
+        delete mCustomCollectionsBundle;
+        mCustomCollectionsBundle = nullptr;
+    }
 
-        // Delete the auto collections systems.
-        for (auto it = mAutoCollectionSystemsData.begin(); // Line break.
-             it != mAutoCollectionSystemsData.end(); ++it) {
-            delete (*it).second.system;
-            (*it).second.system = nullptr;
-        }
+    // Delete the auto collections systems.
+    for (auto it = mAutoCollectionSystemsData.begin(); // Line break.
+         it != mAutoCollectionSystemsData.end(); ++it) {
+        if (ViewController::hasInstance())
+            ViewController::getInstance()->removeGamelistView((*it).second.system);
+        delete (*it).second.system;
+        (*it).second.system = nullptr;
     }
 
     if (shutdown)
@@ -1453,7 +1458,8 @@ void CollectionSystemsManager::removeCollectionsFromDisplayedSystems()
     // Clear index.
     mCustomCollectionsBundle->getIndex()->resetIndex();
     // Remove view so it's re-created as needed.
-    ViewController::getInstance()->removeGamelistView(mCustomCollectionsBundle);
+    if (ViewController::hasInstance())
+        ViewController::getInstance()->removeGamelistView(mCustomCollectionsBundle);
 }
 
 void CollectionSystemsManager::addEnabledCollectionsToDisplayedSystems(

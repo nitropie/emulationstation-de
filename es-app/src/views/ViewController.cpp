@@ -1837,8 +1837,13 @@ void ViewController::reloadGamelistView(GamelistView* view, bool reloadTheme)
 
 void ViewController::reloadAll()
 {
+#if defined(ES_DE_VIEWCONTROLLER_TEST_ACCESS)
+    if (mRenderer->getSDLWindow() == nullptr && !sTestReloadAllWithoutWindow)
+        return;
+#else
     if (mRenderer->getSDLWindow() == nullptr)
         return;
+#endif
 
     cancelViewTransitions();
 
@@ -1852,6 +1857,10 @@ void ViewController::reloadAll()
 
     mGamelistViews.clear();
     mCurrentView = nullptr;
+    mPreviousView = nullptr;
+    mSkipView = nullptr;
+    mWrappedViews = false;
+    mWrapPreviousPositionX = 0.0f;
 
     // Load themes, create GamelistViews and reset filters.
     for (auto it = cursorMap.cbegin(); it != cursorMap.cend(); ++it) {

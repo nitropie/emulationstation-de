@@ -28,12 +28,8 @@
 namespace GamelistFileParser
 {
     using GamelistDualRoot::addFileDataNode;
-    using GamelistDualRoot::EntryKey;
-    using GamelistDualRoot::entryKey;
-    using GamelistDualRoot::EntryMap;
-    using GamelistDualRoot::findIndexedEntry;
+    using GamelistDualRoot::DocumentEntryIndex;
     using GamelistDualRoot::findOrCreateFile;
-    using GamelistDualRoot::indexEntries;
     using GamelistDualRoot::isShadowedPortRecord;
     using GamelistDualRoot::recordStartPath;
 
@@ -312,6 +308,248 @@ namespace GamelistFileParser
         }
     }
 
+    namespace
+    {
+        // Which system preference elements updateGamelist rewrites, and which of them the
+        // document held before.
+        struct PreferenceUpdate {
+            bool alternativeEmulator;
+            bool launchOnOtherScreen;
+            bool hadAlternativeEmulatorTag {false};
+            bool hadLaunchOnOtherScreenTag {false};
+        };
+
+        void updateAlternativeEmulatorTag(pugi::xml_document& doc,
+                                          pugi::xml_node root,
+                                          SystemData* system,
+                                          PreferenceUpdate& update)
+        {
+            // The long term plan is to move the alternativeEmulator element so it becomes a
+            // child to the gameList root element in order to become fully XML standards
+            // compliant. This code will allow ES-DE to read the alternativeEmulator element
+            // in either location during a transition period, so when a future ES-DE release
+            // saves it to the new location there is forward compatibility in place also for
+            // older releases.
+            pugi::xml_node alternativeEmulator {doc.child("alternativeEmulator") != nullptr ?
+                                                    doc.child("alternativeEmulator") :
+                                                    root.child("alternativeEmulator")};
+
+            if (alternativeEmulator)
+                update.hadAlternativeEmulatorTag = true;
+
+            if (system->getAlternativeEmulator() != "") {
+                if (!alternativeEmulator) {
+                    doc.prepend_child("alternativeEmulator");
+                    alternativeEmulator = doc.child("alternativeEmulator");
+                }
+
+                const pugi::xml_node& label {alternativeEmulator.child("label")};
+
+                if (label && system->getAlternativeEmulator() !=
+                                 alternativeEmulator.child("label").text().get()) {
+                    alternativeEmulator.remove_child(label);
+                    alternativeEmulator.prepend_child("label").text().set(
+                        system->getAlternativeEmulator().c_str());
+                }
+                else if (!label) {
+                    alternativeEmulator.prepend_child("label").text().set(
+                        system->getAlternativeEmulator().c_str());
+                }
+            }
+            else if (alternativeEmulator) {
+                alternativeEmulator.parent().remove_child(alternativeEmulator);
+            }
+        }
+
+        void updateLaunchOnOtherScreenTag(pugi::xml_node root,
+                                          SystemData* system,
+                                          PreferenceUpdate& update)
+        {
+            pugi::xml_node launchOnOtherScreen {root.child("launchOnOtherScreen")};
+
+            if (!system->getLaunchOnOtherScreen()) {
+                if (launchOnOtherScreen) {
+                    launchOnOtherScreen.parent().remove_child(launchOnOtherScreen);
+                    LOG(LogWarning) << "GamelistFileParser::updateGamelist(): Removed an extra "
+                                       "launchOnOtherScreen tag for system \""
+                                    << system->getName() << "\"";
+                }
+
+                root.prepend_child("launchOnOtherScreen").text().set("false");
+                launchOnOtherScreen = root.child("launchOnOtherScreen");
+            }
+            else if (launchOnOtherScreen) {
+                update.hadLaunchOnOtherScreenTag = true;
+                launchOnOtherScreen.parent().remove_child(launchOnOtherScreen);
+            }
+        }
+
+        // Parses the existing gamelist, or sets up an empty one to append to, and applies the
+        // system preference updates. False when the existing file cannot be used.
+        bool prepareDocumentForUpdate(SystemData* system,
+                                      pugi::xml_document& doc,
+                                      pugi::xml_node& root,
+                                      PreferenceUpdate& update)
+        {
+            const std::string& xmlReadPath {system->getGamelistPath(false)};
+
+            if (Utils::FileSystem::exists(xmlReadPath) &&
+                Utils::FileSystem::getFileSize(xmlReadPath) != 0) {
+                // Parse an existing file first.
+
+#if defined(_WIN64)
+                const pugi::xml_parse_result& result {
+                    doc.load_file(Utils::String::stringToWideString(xmlReadPath).c_str())};
+#else
+                const pugi::xml_parse_result& result {doc.load_file(xmlReadPath.c_str())};
+#endif
+
+                if (!result) {
+                    LOG(LogError) << "Error parsing gamelist file \"" << xmlReadPath
+                                  << "\": " << result.description();
+                    return false;
+                }
+
+                root = doc.child("gameList");
+                if (!root) {
+                    LOG(LogError) << "Couldn't find <gameList> node in gamelist \"" << xmlReadPath
+                                  << "\"";
+                    return false;
+                }
+                if (update.alternativeEmulator)
+                    updateAlternativeEmulatorTag(doc, root, system, update);
+                if (update.launchOnOtherScreen)
+                    updateLaunchOnOtherScreenTag(root, system, update);
+            }
+            else {
+                if (update.alternativeEmulator && system->getAlternativeEmulator() != "") {
+                    pugi::xml_node alternativeEmulator {doc.prepend_child("alternativeEmulator")};
+                    alternativeEmulator.prepend_child("label").text().set(
+                        system->getAlternativeEmulator().c_str());
+                }
+                // Set up an empty gamelist to append to.
+                root = doc.append_child("gameList");
+
+                if (update.launchOnOtherScreen && !system->getLaunchOnOtherScreen())
+                    root.prepend_child("launchOnOtherScreen").text().set("false");
+            }
+
+            return true;
+        }
+
+        // Replaces the entries of the changed records in the document and drops the entries of
+        // the records flagged for deletion. Returns the number of entities that were updated.
+        int applyRecordChanges(pugi::xml_node root, SystemData* system)
+        {
+            int numUpdated {0};
+
+            DocumentEntryIndex entryIndex {root, *system};
+
+            // Collect files across both top-level and port roots.
+            std::vector<FileData*> files;
+            for (FileData* currentRoot : system->getAllRootFolders()) {
+                std::vector<FileData*> rootFiles {currentRoot->getFilesRecursive(GAME | FOLDER)};
+                files.insert(files.end(), rootFiles.begin(), rootFiles.end());
+            }
+            // Iterate through all files, checking if they're already in the XML file.
+            for (std::vector<FileData*>::const_iterator fit {files.cbegin()}; // Line break.
+                 fit != files.cend(); ++fit) {
+                const std::string& tag {((*fit)->getType() == GAME) ? "game" : "folder"};
+
+                // Do not touch if it wasn't changed and is not flagged for deletion.
+                if (!(*fit)->metadata.wasChanged() && !(*fit)->getDeletionFlag())
+                    continue;
+
+                // Top-level owns "./<rel>" when the same relative path exists in both roots.
+                if (isShadowedPortRecord(*fit, *system))
+                    continue;
+
+                pugi::xml_node existing {entryIndex.findExisting(
+                    (*fit)->getPath(), recordStartPath(*fit, *system), tag.c_str())};
+
+                // If the record is already in the XML file, remove the entry before adding it
+                // back. Both indexes drop it, so a later record cannot match a removed node.
+                if (existing) {
+                    entryIndex.eraseExisting(existing, tag.c_str());
+
+                    root.remove_child(existing);
+                    if ((*fit)->getDeletionFlag())
+                        ++numUpdated;
+                }
+
+                // Add the game to the file, unless it's flagged for deletion.
+                if (!(*fit)->getDeletionFlag()) {
+                    addFileDataNode(root, *fit, tag, system);
+                    (*fit)->metadata.resetChangedFlag();
+                    ++numUpdated;
+                }
+            }
+
+            return numUpdated;
+        }
+
+        void logPreferenceUpdate(const SystemData* system, const PreferenceUpdate& update)
+        {
+            if (update.alternativeEmulator) {
+                if (update.hadAlternativeEmulatorTag && system->getAlternativeEmulator() == "") {
+                    LOG(LogDebug) << "GamelistFileParser::updateGamelist(): Removed the "
+                                     "alternativeEmulator tag for system \""
+                                  << system->getName() << "\" as the default emulator \""
+                                  << system->getSystemEnvData()->mLaunchCommands.front().label
+                                  << "\" was selected";
+                }
+                else if (system->getAlternativeEmulator() != "") {
+                    LOG(LogDebug) << "GamelistFileParser::updateGamelist(): "
+                                     "Added/updated the alternativeEmulator tag for system \""
+                                  << system->getName() << "\" to \""
+                                  << system->getAlternativeEmulator() << "\"";
+                }
+            }
+            if (update.launchOnOtherScreen) {
+                if (update.hadLaunchOnOtherScreenTag && system->getLaunchOnOtherScreen()) {
+                    LOG(LogDebug) << "GamelistFileParser::updateGamelist(): Removed the "
+                                     "launchOnOtherScreen tag for system \""
+                                  << system->getName() << "\"";
+                }
+                else if (!system->getLaunchOnOtherScreen()) {
+                    LOG(LogDebug) << "GamelistFileParser::updateGamelist(): "
+                                     "Added the launchOnOtherScreen tag for system \""
+                                  << system->getName() << "\"";
+                }
+            }
+        }
+
+        void saveUpdatedDocument(pugi::xml_document& doc,
+                                 SystemData* system,
+                                 const PreferenceUpdate& update,
+                                 const int numUpdated)
+        {
+            // Make sure the folders leading up to this path exist (or the write will fail).
+            const std::string& xmlWritePath {system->getGamelistPath(true)};
+            Utils::FileSystem::createDirectory(Utils::FileSystem::getParent(xmlWritePath));
+
+            logPreferenceUpdate(system, update);
+            if (numUpdated > 0) {
+                LOG(LogDebug) << "GamelistFileParser::updateGamelist(): Added/updated "
+                              << numUpdated
+                              << (numUpdated == 1 ? " entity in \"" : " entities in \"")
+#if defined(_WIN64)
+                              << Utils::String::replace(xmlWritePath, "/", "\\") << "\"";
+#else
+                              << xmlWritePath << "\"";
+#endif
+            }
+#if defined(_WIN64)
+            if (!doc.save_file(Utils::String::stringToWideString(xmlWritePath).c_str())) {
+#else
+            if (!doc.save_file(xmlWritePath.c_str())) {
+#endif
+                LOG(LogError) << "Error saving gamelist.xml to \"" << xmlWritePath
+                              << "\" (for system " << system->getName() << ")";
+            }
+        }
+    } // namespace
+
     void updateGamelist(SystemData* system,
                         bool updateAlternativeEmulator,
                         const bool updateScreenLaunch)
@@ -336,248 +574,23 @@ namespace GamelistFileParser
 
         pugi::xml_document doc;
         pugi::xml_node root;
-        const std::string& xmlReadPath {system->getGamelistPath(false)};
-        bool hasAlternativeEmulatorTag {false};
-        bool hasLaunchOnOtherScreenTag {false};
+        PreferenceUpdate update {updateAlternativeEmulator, updateScreenLaunch};
 
-        if (Utils::FileSystem::exists(xmlReadPath) &&
-            Utils::FileSystem::getFileSize(xmlReadPath) != 0) {
-            // Parse an existing file first.
-
-#if defined(_WIN64)
-            const pugi::xml_parse_result& result {
-                doc.load_file(Utils::String::stringToWideString(xmlReadPath).c_str())};
-#else
-            const pugi::xml_parse_result& result {doc.load_file(xmlReadPath.c_str())};
-#endif
-
-            if (!result) {
-                LOG(LogError) << "Error parsing gamelist file \"" << xmlReadPath
-                              << "\": " << result.description();
-                return;
-            }
-
-            root = doc.child("gameList");
-            if (!root) {
-                LOG(LogError) << "Couldn't find <gameList> node in gamelist \"" << xmlReadPath
-                              << "\"";
-                return;
-            }
-            if (updateAlternativeEmulator) {
-                // The long term plan is to move the alternativeEmulator element so it becomes a
-                // child to the gameList root element in order to become fully XML standards
-                // compliant. This code will allow ES-DE to read the alternativeEmulator element
-                // in either location during a transition period, so when a future ES-DE release
-                // saves it to the new location there is forward compatibility in place also for
-                // older releases.
-                pugi::xml_node alternativeEmulator {doc.child("alternativeEmulator") != nullptr ?
-                                                        doc.child("alternativeEmulator") :
-                                                        root.child("alternativeEmulator")};
-
-                if (alternativeEmulator)
-                    hasAlternativeEmulatorTag = true;
-
-                if (system->getAlternativeEmulator() != "") {
-                    if (!alternativeEmulator) {
-                        doc.prepend_child("alternativeEmulator");
-                        alternativeEmulator = doc.child("alternativeEmulator");
-                    }
-
-                    const pugi::xml_node& label {alternativeEmulator.child("label")};
-
-                    if (label && system->getAlternativeEmulator() !=
-                                     alternativeEmulator.child("label").text().get()) {
-                        alternativeEmulator.remove_child(label);
-                        alternativeEmulator.prepend_child("label").text().set(
-                            system->getAlternativeEmulator().c_str());
-                    }
-                    else if (!label) {
-                        alternativeEmulator.prepend_child("label").text().set(
-                            system->getAlternativeEmulator().c_str());
-                    }
-                }
-                else if (alternativeEmulator) {
-                    alternativeEmulator.parent().remove_child(alternativeEmulator);
-                }
-            }
-            if (updateScreenLaunch) {
-                pugi::xml_node launchOnOtherScreen {root.child("launchOnOtherScreen")};
-
-                if (!system->getLaunchOnOtherScreen()) {
-                    if (launchOnOtherScreen) {
-                        launchOnOtherScreen.parent().remove_child(launchOnOtherScreen);
-                        LOG(LogWarning) << "GamelistFileParser::updateGamelist(): Removed an extra "
-                                           "launchOnOtherScreen tag for system \""
-                                        << system->getName() << "\"";
-                    }
-
-                    root.prepend_child("launchOnOtherScreen").text().set("false");
-                    launchOnOtherScreen = root.child("launchOnOtherScreen");
-                }
-                else if (launchOnOtherScreen) {
-                    hasLaunchOnOtherScreenTag = true;
-                    launchOnOtherScreen.parent().remove_child(launchOnOtherScreen);
-                }
-            }
-        }
-        else {
-            if (updateAlternativeEmulator && system->getAlternativeEmulator() != "") {
-                pugi::xml_node alternativeEmulator {doc.prepend_child("alternativeEmulator")};
-                alternativeEmulator.prepend_child("label").text().set(
-                    system->getAlternativeEmulator().c_str());
-            }
-            // Set up an empty gamelist to append to.
-            root = doc.append_child("gameList");
-
-            if (updateScreenLaunch && !system->getLaunchOnOtherScreen())
-                root.prepend_child("launchOnOtherScreen").text().set("false");
-        }
+        if (!prepareDocumentForUpdate(system, doc, root, update))
+            return;
 
         // Now we have all the information from the XML file, so iterate
         // through all our games and add the information from there.
-        FileData* rootFolder {system->getRootFolder()};
-        if (rootFolder != nullptr) {
-            int numUpdated {0};
-
-            // Index the existing entries once. The linear scan this replaces compared every
-            // changed record against every node, which made an ordinary update quadratic.
-            const std::string& startPath {system->getStartPath()};
-            EntryMap entryIndex {indexEntries(root, startPath, false)};
-            EntryMap canonicalIndex;
-            bool canonicalIndexBuilt {false};
-            EntryMap portCanonicalIndex;
-            bool portCanonicalIndexBuilt {false};
-
-            // Collect files across both top-level and port roots.
-            std::vector<FileData*> files;
-            for (FileData* currentRoot : system->getAllRootFolders()) {
-                std::vector<FileData*> rootFiles {currentRoot->getFilesRecursive(GAME | FOLDER)};
-                files.insert(files.end(), rootFiles.begin(), rootFiles.end());
-            }
-            // Iterate through all files, checking if they're already in the XML file.
-            for (std::vector<FileData*>::const_iterator fit {files.cbegin()}; // Line break.
-                 fit != files.cend(); ++fit) {
-                const std::string& tag {((*fit)->getType() == GAME) ? "game" : "folder"};
-
-                // Do not touch if it wasn't changed and is not flagged for deletion.
-                if (!(*fit)->metadata.wasChanged() && !(*fit)->getDeletionFlag())
-                    continue;
-
-                // Top-level owns "./<rel>" when the same relative path exists in both roots.
-                if (isShadowedPortRecord(*fit, *system))
-                    continue;
-
-                // Look the record up by its root-relative key first. The canonical index is only
-                // needed for an entry that cannot be expressed relative to its root, such as one
-                // written through a symlinked directory, so it is built at most once per root.
-                const std::string& recordRoot {recordStartPath(*fit, *system)};
-                const bool isPortRecord {system->getPortsRootFolder() != nullptr &&
-                                         recordRoot == system->getPortsStartPath()};
-                const std::string recordKey {entryKey((*fit)->getPath(), recordRoot)};
-                pugi::xml_node existing {findIndexedEntry(entryIndex, tag.c_str(), recordKey)};
-
-                if (!existing) {
-                    EntryMap& activeCanonical {isPortRecord ? portCanonicalIndex : canonicalIndex};
-                    bool& activeBuilt {isPortRecord ? portCanonicalIndexBuilt :
-                                                      canonicalIndexBuilt};
-                    if (!activeBuilt) {
-                        activeCanonical = indexEntries(root, recordRoot, true);
-                        activeBuilt = true;
-                    }
-
-                    existing =
-                        findIndexedEntry(activeCanonical, tag.c_str(),
-                                         Utils::FileSystem::getCanonicalPath((*fit)->getPath()));
-                }
-
-                // If the record is already in the XML file, remove the entry before adding it
-                // back. Both indexes drop it, so a later record cannot match a removed node.
-                if (existing) {
-                    const std::string nodePath {Utils::FileSystem::resolveRelativePath(
-                        existing.child("path").text().get(), startPath, true)};
-
-                    entryIndex.erase(EntryKey {tag, entryKey(nodePath, startPath)});
-                    if (canonicalIndexBuilt) {
-                        canonicalIndex.erase(
-                            EntryKey {tag, Utils::FileSystem::getCanonicalPath(nodePath)});
-                    }
-                    if (portCanonicalIndexBuilt) {
-                        const std::string portNodePath {Utils::FileSystem::resolveRelativePath(
-                            existing.child("path").text().get(), system->getPortsStartPath(),
-                            true)};
-                        portCanonicalIndex.erase(
-                            EntryKey {tag, Utils::FileSystem::getCanonicalPath(portNodePath)});
-                    }
-
-                    root.remove_child(existing);
-                    if ((*fit)->getDeletionFlag())
-                        ++numUpdated;
-                }
-
-                // Add the game to the file, unless it's flagged for deletion.
-                if (!(*fit)->getDeletionFlag()) {
-                    addFileDataNode(root, *fit, tag, system);
-                    (*fit)->metadata.resetChangedFlag();
-                    ++numUpdated;
-                }
-            }
-
-            // Now write the file.
-            if (numUpdated > 0 || updateAlternativeEmulator || updateScreenLaunch) {
-                // Make sure the folders leading up to this path exist (or the write will fail).
-                const std::string& xmlWritePath {system->getGamelistPath(true)};
-                Utils::FileSystem::createDirectory(Utils::FileSystem::getParent(xmlWritePath));
-
-                if (updateAlternativeEmulator) {
-                    if (hasAlternativeEmulatorTag && system->getAlternativeEmulator() == "") {
-                        LOG(LogDebug) << "GamelistFileParser::updateGamelist(): Removed the "
-                                         "alternativeEmulator tag for system \""
-                                      << system->getName() << "\" as the default emulator \""
-                                      << system->getSystemEnvData()->mLaunchCommands.front().label
-                                      << "\" was selected";
-                    }
-                    else if (system->getAlternativeEmulator() != "") {
-                        LOG(LogDebug) << "GamelistFileParser::updateGamelist(): "
-                                         "Added/updated the alternativeEmulator tag for system \""
-                                      << system->getName() << "\" to \""
-                                      << system->getAlternativeEmulator() << "\"";
-                    }
-                }
-                if (updateScreenLaunch) {
-                    if (hasLaunchOnOtherScreenTag && system->getLaunchOnOtherScreen()) {
-                        LOG(LogDebug) << "GamelistFileParser::updateGamelist(): Removed the "
-                                         "launchOnOtherScreen tag for system \""
-                                      << system->getName() << "\"";
-                    }
-                    else if (!system->getLaunchOnOtherScreen()) {
-                        LOG(LogDebug) << "GamelistFileParser::updateGamelist(): "
-                                         "Added the launchOnOtherScreen tag for system \""
-                                      << system->getName() << "\"";
-                    }
-                }
-                if (numUpdated > 0) {
-                    LOG(LogDebug) << "GamelistFileParser::updateGamelist(): Added/updated "
-                                  << numUpdated
-                                  << (numUpdated == 1 ? " entity in \"" : " entities in \"")
-#if defined(_WIN64)
-                                  << Utils::String::replace(xmlWritePath, "/", "\\") << "\"";
-#else
-                                  << xmlWritePath << "\"";
-#endif
-                }
-#if defined(_WIN64)
-                if (!doc.save_file(Utils::String::stringToWideString(xmlWritePath).c_str())) {
-#else
-                if (!doc.save_file(xmlWritePath.c_str())) {
-#endif
-                    LOG(LogError) << "Error saving gamelist.xml to \"" << xmlWritePath
-                                  << "\" (for system " << system->getName() << ")";
-                }
-            }
-        }
-        else {
+        if (system->getRootFolder() == nullptr) {
             LOG(LogError) << "Found no root folder for system \"" << system->getName() << "\"";
+            return;
         }
+
+        const int numUpdated {applyRecordChanges(root, system)};
+
+        // Now write the file.
+        if (numUpdated > 0 || updateAlternativeEmulator || updateScreenLaunch)
+            saveUpdatedDocument(doc, system, update, numUpdated);
     }
 
     namespace
@@ -592,6 +605,52 @@ namespace GamelistFileParser
 
             return false;
         }
+
+        // Parses the existing shared document, or starts an empty one. False when the existing
+        // bytes cannot be used.
+        bool loadSharedDocument(const std::string& existingBytes,
+                                pugi::xml_document& document,
+                                pugi::xml_node& root)
+        {
+            if (existingBytes.empty()) {
+                root = document.append_child("gameList");
+                return true;
+            }
+
+            const pugi::xml_parse_result result {
+                document.load_buffer(existingBytes.data(), existingBytes.size())};
+            if (!result) {
+                LOG(LogError) << "GamelistFileParser::writeSharedDocument(): Could not parse the "
+                                 "existing gamelist: "
+                              << result.description();
+                return false;
+            }
+
+            root = document.child("gameList");
+            if (!root) {
+                LOG(LogError) << "GamelistFileParser::writeSharedDocument(): Couldn't find a "
+                                 "<gameList> node";
+                return false;
+            }
+
+            return true;
+        }
+
+        // The children of the old entry that the shared writer does not know. They are handles
+        // into the old entry, which has to stay alive until their copies belong to the new node.
+        std::vector<pugi::xml_node> unrecognizedChildren(pugi::xml_node existing,
+                                                         const MetaDataListType type)
+        {
+            std::vector<pugi::xml_node> unrecognized;
+            for (pugi::xml_node child {existing.first_child()}; child;
+                 child = child.next_sibling()) {
+                const std::string name {child.name()};
+                if (name != "path" && !isDeclaredKey(name, type))
+                    unrecognized.push_back(child);
+            }
+
+            return unrecognized;
+        }
     } // namespace
 
     std::string writeSharedDocument(const std::string& existingBytes,
@@ -601,26 +660,8 @@ namespace GamelistFileParser
         pugi::xml_document document;
         pugi::xml_node root;
 
-        if (!existingBytes.empty()) {
-            const pugi::xml_parse_result result {
-                document.load_buffer(existingBytes.data(), existingBytes.size())};
-            if (!result) {
-                LOG(LogError) << "GamelistFileParser::writeSharedDocument(): Could not parse the "
-                                 "existing gamelist: "
-                              << result.description();
-                return "";
-            }
-
-            root = document.child("gameList");
-            if (!root) {
-                LOG(LogError) << "GamelistFileParser::writeSharedDocument(): Couldn't find a "
-                                 "<gameList> node";
-                return "";
-            }
-        }
-        else {
-            root = document.append_child("gameList");
-        }
+        if (!loadSharedDocument(existingBytes, document, root))
+            return "";
 
         // System preferences are personal state, so the shared document carries none of them.
         for (pugi::xml_node preference :
@@ -630,15 +671,8 @@ namespace GamelistFileParser
                 preference.parent().remove_child(preference);
         }
 
-        // The index is built once for the document, exactly as updateGamelist builds it: the
-        // root-relative key first, and a canonical-path index per root for an entry written
-        // through a symlinked directory, built at most once and only when it is needed.
-        const std::string& startPath {system.getStartPath()};
-        EntryMap entryIndex {indexEntries(root, startPath, false)};
-        EntryMap canonicalIndex;
-        bool canonicalIndexBuilt {false};
-        EntryMap portCanonicalIndex;
-        bool portCanonicalIndexBuilt {false};
+        // The index is built once for the document, exactly as updateGamelist builds it.
+        DocumentEntryIndex entryIndex {root, system};
 
         for (const FileData* record : records) {
             if (record == nullptr || record->getType() == PLACEHOLDER)
@@ -653,33 +687,12 @@ namespace GamelistFileParser
             const MetaDataListType type {isGame ? GAME_METADATA : FOLDER_METADATA};
 
             const std::string& recordRoot {recordStartPath(record, system)};
-            const bool isPortRecord {system.getPortsRootFolder() != nullptr &&
-                                     recordRoot == system.getPortsStartPath()};
-            const std::string recordKey {entryKey(record->getPath(), recordRoot)};
-            pugi::xml_node existing {findIndexedEntry(entryIndex, tag, recordKey)};
-
-            if (!existing) {
-                EntryMap& activeCanonical {isPortRecord ? portCanonicalIndex : canonicalIndex};
-                bool& activeBuilt {isPortRecord ? portCanonicalIndexBuilt : canonicalIndexBuilt};
-                if (!activeBuilt) {
-                    activeCanonical = indexEntries(root, recordRoot, true);
-                    activeBuilt = true;
-                }
-
-                existing = findIndexedEntry(activeCanonical, tag,
-                                            Utils::FileSystem::getCanonicalPath(record->getPath()));
-            }
+            pugi::xml_node existing {entryIndex.findExisting(record->getPath(), recordRoot, tag)};
 
             // Unrecognized children survive the rewrite; the legacy writer drops them.
             std::vector<pugi::xml_node> unrecognized;
-            if (existing) {
-                for (pugi::xml_node child {existing.first_child()}; child;
-                     child = child.next_sibling()) {
-                    const std::string name {child.name()};
-                    if (name != "path" && !isDeclaredKey(name, type))
-                        unrecognized.push_back(child);
-                }
-            }
+            if (existing)
+                unrecognized = unrecognizedChildren(existing, type);
 
             pugi::xml_node node {root.append_child(tag)};
             record->metadata.appendToXML(node, true, recordRoot, MD_FILTER_SHARED);
@@ -692,24 +705,10 @@ namespace GamelistFileParser
             for (pugi::xml_node child : unrecognized)
                 node.append_copy(child);
 
-            // Drop the replaced entry from both indexes, as updateGamelist does, so a later
+            // Drop the replaced entry from the indexes, as updateGamelist does, so a later
             // record cannot match a removed node.
             if (existing) {
-                const std::string nodePath {Utils::FileSystem::resolveRelativePath(
-                    existing.child("path").text().get(), startPath, true)};
-
-                entryIndex.erase(EntryKey {tag, entryKey(nodePath, startPath)});
-                if (canonicalIndexBuilt) {
-                    canonicalIndex.erase(
-                        EntryKey {tag, Utils::FileSystem::getCanonicalPath(nodePath)});
-                }
-                if (portCanonicalIndexBuilt) {
-                    const std::string portNodePath {Utils::FileSystem::resolveRelativePath(
-                        existing.child("path").text().get(), system.getPortsStartPath(), true)};
-                    portCanonicalIndex.erase(
-                        EntryKey {tag, Utils::FileSystem::getCanonicalPath(portNodePath)});
-                }
-
+                entryIndex.eraseExisting(existing, tag);
                 root.remove_child(existing);
             }
         }

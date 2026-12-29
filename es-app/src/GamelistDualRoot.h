@@ -63,6 +63,35 @@ namespace GamelistDualRoot
     pugi::xml_node findIndexedEntry(const EntryMap& entries,
                                     const char* tag,
                                     const std::string& key);
+
+    // The entries of a gamelist document, indexed once so that an ordinary update is not
+    // quadratic. A record is looked up by its root-relative key first. The canonical index is only
+    // needed for an entry that cannot be expressed relative to its root, such as one written
+    // through a symlinked directory, so it is built at most once per root.
+    class DocumentEntryIndex
+    {
+    public:
+        DocumentEntryIndex(pugi::xml_node root, const SystemData& system);
+
+        // The node of the record at the path, which is relative to the given record root.
+        pugi::xml_node findExisting(const std::string& path,
+                                    const std::string& recordRoot,
+                                    const char* tag);
+
+        // Drops the node from every index that was built, so a later record cannot match it. The
+        // node itself is removed from the document by the caller.
+        void eraseExisting(pugi::xml_node existing, const char* tag);
+
+    private:
+        pugi::xml_node mRoot;
+        const SystemData& mSystem;
+        const std::string mStartPath;
+        EntryMap mEntryIndex;
+        EntryMap mCanonicalIndex;
+        bool mCanonicalIndexBuilt {false};
+        EntryMap mPortCanonicalIndex;
+        bool mPortCanonicalIndexBuilt {false};
+    };
 } // namespace GamelistDualRoot
 
 #endif // ES_APP_GAMELIST_DUAL_ROOT_H

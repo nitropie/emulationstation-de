@@ -327,4 +327,52 @@ namespace GamelistDualRoot
         return (it != entries.cend()) ? it->second : pugi::xml_node {};
     }
 
+    DocumentEntryIndex::DocumentEntryIndex(pugi::xml_node root, const SystemData& system)
+        : mRoot {root}
+        , mSystem {system}
+        , mStartPath {system.getStartPath()}
+        , mEntryIndex {indexEntries(root, mStartPath, false)}
+    {
+    }
+
+    pugi::xml_node DocumentEntryIndex::findExisting(const std::string& path,
+                                                    const std::string& recordRoot,
+                                                    const char* tag)
+    {
+        const bool isPortRecord {mSystem.getPortsRootFolder() != nullptr &&
+                                 recordRoot == mSystem.getPortsStartPath()};
+        const std::string recordKey {entryKey(path, recordRoot)};
+        pugi::xml_node existing {findIndexedEntry(mEntryIndex, tag, recordKey)};
+
+        if (!existing) {
+            EntryMap& activeCanonical {isPortRecord ? mPortCanonicalIndex : mCanonicalIndex};
+            bool& activeBuilt {isPortRecord ? mPortCanonicalIndexBuilt : mCanonicalIndexBuilt};
+            if (!activeBuilt) {
+                activeCanonical = indexEntries(mRoot, recordRoot, true);
+                activeBuilt = true;
+            }
+
+            existing =
+                findIndexedEntry(activeCanonical, tag, Utils::FileSystem::getCanonicalPath(path));
+        }
+
+        return existing;
+    }
+
+    void DocumentEntryIndex::eraseExisting(pugi::xml_node existing, const char* tag)
+    {
+        const std::string nodePath {Utils::FileSystem::resolveRelativePath(
+            existing.child("path").text().get(), mStartPath, true)};
+
+        mEntryIndex.erase(EntryKey {tag, entryKey(nodePath, mStartPath)});
+        if (mCanonicalIndexBuilt)
+            mCanonicalIndex.erase(EntryKey {tag, Utils::FileSystem::getCanonicalPath(nodePath)});
+        if (mPortCanonicalIndexBuilt) {
+            const std::string portNodePath {Utils::FileSystem::resolveRelativePath(
+                existing.child("path").text().get(), mSystem.getPortsStartPath(), true)};
+            mPortCanonicalIndex.erase(
+                EntryKey {tag, Utils::FileSystem::getCanonicalPath(portNodePath)});
+        }
+    }
+
 } // namespace GamelistDualRoot

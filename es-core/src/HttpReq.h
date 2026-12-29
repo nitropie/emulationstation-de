@@ -14,8 +14,10 @@
 
 #include <atomic>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <queue>
+#include <set>
 #include <sstream>
 #include <thread>
 
@@ -49,17 +51,7 @@ public:
     static std::string urlEncode(const std::string& s);
 
     // Called explicitly from any object that uses HttpReq.
-    static void cleanupCurlMulti()
-    {
-        if (sMultiHandle != nullptr) {
-            sStopPoll = true;
-            curl_multi_wakeup(sMultiHandle);
-            mPollThread->join();
-            mPollThread.reset();
-            curl_multi_cleanup(sMultiHandle);
-            sMultiHandle = nullptr;
-        }
-    }
+    static void cleanupCurlMulti();
 
 #if defined(__FreeBSD__)
     const static inline std::string sPlatformIdentifier {"B"};
@@ -93,13 +85,46 @@ private:
 
     void onError(const std::string& msg) { mErrorMsg = msg; }
 
-    // Poll constantly to maintain network throughput even during VSyncs and other waiting states.
-    void pollCurl();
+    // Sets one option on the easy handle. A failure is recorded as an I/O error of the request.
+    template <typename T> bool setOption(CURLoption option, T value)
+    {
+        const CURLcode err {curl_easy_setopt(mHandle, option, value)};
+        if (err != CURLE_OK) {
+            mStatus = REQ_IO_ERROR;
+            onError(curl_easy_strerror(err));
+            return false;
+        }
+        return true;
+    }
 
+    bool configureHandle(const std::string& url);
+
+    // Poll constantly to maintain network throughput even during VSyncs and other waiting states.
+    // The poll thread only uses static state, so it does not depend on the lifetime of any request.
+    static void pollCurl();
+
+    // These two are called from pollCurl() with sHandleMutex held.
+    static void addQueuedHandles();
+    static void removeQueuedHandles();
+
+    // Applies the result of every transfer that curl reports as finished.
+    static void completeRequests();
+
+    // Lock ordering: sHandleMutex is always taken before sRequestMutex when both are held, as
+    // curl_multi_perform() runs the write and progress callbacks (which take sRequestMutex) with
+    // sHandleMutex held. Never take sHandleMutex while holding sRequestMutex.
     static inline CURLM* sMultiHandle;
+    // Guarded by sRequestMutex. A request is registered before its handle is queued for adding,
+    // so the poll thread never sees a handle that has no entry here.
     static inline std::map<CURL*, HttpReq*> sRequests;
+    // The three below are guarded by sHandleMutex.
     static inline std::queue<CURL*> sAddHandleQueue;
     static inline std::queue<CURL*> sRemoveHandleQueue;
+    // Handles that are part of the multi handle.
+    static inline std::set<CURL*> sActiveHandles;
+    // Handles of destroyed requests that the poll thread has not cleaned up yet. A transfer that
+    // finishes in the meantime is expected and has no request to report to.
+    static inline std::set<CURL*> sCancelledHandles;
 
     std::atomic<Status> mStatus;
     CURL* mHandle;

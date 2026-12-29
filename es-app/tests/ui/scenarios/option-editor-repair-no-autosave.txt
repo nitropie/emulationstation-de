@@ -6,7 +6,7 @@ wait-view gamelist 300
 wait-frames 30
 key return down
 key return up
-wait-frames 5
+wait-frames 1
 key return down
 key return up
 wait-text "launch-presets screen=presets" 3000

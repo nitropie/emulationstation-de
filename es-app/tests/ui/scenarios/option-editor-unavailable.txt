@@ -9,7 +9,7 @@ wait-frames 30
 # Open the picker from the launch splash, choose fceumm and open its option editor.
 key return down
 key return up
-wait-frames 5
+wait-frames 1
 key return down
 key return up
 wait-text "launch-presets screen=presets" 3000

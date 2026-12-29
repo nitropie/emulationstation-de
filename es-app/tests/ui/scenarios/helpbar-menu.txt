@@ -21,7 +21,7 @@ wait-frames 30
 # The launch preset list over the gamelist draws the same black help bar strip.
 key return down
 key return up
-wait-frames 5
+wait-frames 1
 key return down
 key return up
 wait-text "launch-presets screen=presets" 3000

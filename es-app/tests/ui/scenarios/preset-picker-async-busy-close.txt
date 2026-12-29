@@ -10,7 +10,7 @@ wait-view gamelist 300
 wait-frames 30
 key return down
 key return up
-wait-frames 5
+wait-frames 1
 key return down
 key return up
 wait-text "OPENING LAUNCH PRESETS" 300
@@ -60,7 +60,7 @@ assert-absent "THE LAUNCH PRESETS COULD NOT BE CLASSIFIED"
 # presented: Return opens Preset Actions for fceumm.
 key return down
 key return up
-wait-frames 5
+wait-frames 1
 key return down
 key return up
 wait-text "OPENING LAUNCH PRESETS" 300

@@ -31,7 +31,7 @@ wait-frames 5
 capture pattern-b-modal
 key backspace down
 key backspace up
-wait-frames 20
+wait-text "UI SETTINGS" 200
 wait-text "LARGE" 200
 wait-frames 5
 capture settings-in-session-refresh

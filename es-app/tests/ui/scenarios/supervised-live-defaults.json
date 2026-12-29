@@ -12,6 +12,11 @@
         "name": "ThemeColorScheme",
         "type": "string",
         "value": "dark"
+      },
+      {
+        "name": "InputDeviceNotifications",
+        "type": "bool",
+        "value": "false"
       }
     ],
     "profiles": [
@@ -132,6 +137,10 @@
             "ThemeColorScheme": {
               "type": "string",
               "value": "dark"
+            },
+            "InputDeviceNotifications": {
+              "type": "bool",
+              "value": "false"
             }
           }
         },

@@ -75,6 +75,13 @@ namespace
 
 namespace LaunchPresets
 {
+    EditorLaunchMode editorLaunchMode(const bool adHocSource, const bool editedFromOpened)
+    {
+        if (adHocSource)
+            return {true, editedFromOpened};
+        return {editedFromOpened, editedFromOpened};
+    }
+
     std::string resolveDirectoryRomPath(const std::string& path, const bool isGame)
     {
         if (!isGame || !Utils::FileSystem::isDirectory(path))

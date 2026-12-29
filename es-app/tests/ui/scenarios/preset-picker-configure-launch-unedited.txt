@@ -1,0 +1,58 @@
+# Configuring fceumm and launching from the option editor without edits launches the source
+# device preset: no ad-hoc configuration row, no game default, and no asterisk on the gamelist
+# or in the picker.
+wait-text "Test Game" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+key return down
+key return up
+wait-frames 1
+key return down
+key return up
+wait-text "launch-presets screen=presets" 3000
+key return down
+key return up
+wait-text "PRESET ACTIONS: fceumm" 300
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "LAUNCH OPTIONS" 3000
+assert-text "option-editor system=nes source=aaaaaaaa-1111-4111-8111-111111111111"
+assert-text "retroarch.video_threaded[explicit=1,available=1,value=true,default=true,problems=]"
+
+# Cursor starts on Core: three rows down reaches LAUNCH.
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+assert-gui-stack 1
+assert-cursor "Test Game"
+assert-text "Test Game"
+assert-absent "Test Game*"
+assert-absent "AD-HOC LAUNCH FAILED"
+capture configure-launch-unedited-gamelist
+
+# Reopen the picker from the launch splash: the device preset remains unmarked by an ad-hoc row.
+key return down
+key return up
+wait-frames 1
+key return down
+key return up
+wait-text "launch-presets screen=presets" 3000
+assert-text "preset[uuid=aaaaaaaa-1111-4111-8111-111111111111,name=fceumm,kind=device,classification=compatible,effective=1,source=device-system,userGameDefault=0,userSystemDefault=0,integrated=1,reason=]"
+assert-text "] fceumm"
+assert-absent "fceumm*"
+assert-absent "Upgradable Choice*"
+capture configure-launch-unedited-picker
+quit

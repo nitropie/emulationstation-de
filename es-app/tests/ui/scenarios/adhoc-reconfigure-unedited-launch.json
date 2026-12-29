@@ -1,0 +1,52 @@
+{
+  "runs": 2,
+  "profile": {
+    "fixture": "profileadhocmarkerreset",
+    "id": "bbb35f7a-a579-4721-8510-2f777c27225a",
+    "metadata": "profile.json",
+    "role": "user"
+  },
+  "launch": ["adhoc-reconfigure-unedited-launch.txt"],
+  "files": [
+    {
+      "path": "fake-configurator/run-log.json",
+      "golden": "run-log.adhoc-success.golden.json",
+      "mask": [
+        {
+          "pattern": "/[^\"]*",
+          "replace": "<PATH>"
+        }
+      ]
+    }
+  ],
+  "database": [
+    {
+      "path": "profile/profile.db",
+      "golden": "dump-adhoc-reconfigure-unedited-launch.json",
+      "mask": [
+        {
+          "pattern": "\"lastplayed\": \"[0-9]{8}T[0-9]{6}\"",
+          "replace": "\"lastplayed\": \"<TS>\""
+        },
+        {
+          "pattern": "\"playtime_sec\": [01](?![0-9])",
+          "replace": "\"playtime_sec\": <PT>"
+        }
+      ]
+    }
+  ],
+  "sceneTextMasks": {
+    "reconfigure-unedited-before": [
+      {
+        "pattern": "\\[[0-9]+,[0-9]+ [0-9]+x[0-9]+\\] [0-9]{8}T[0-9]{6}",
+        "replace": "[RECT] <TS>"
+      }
+    ],
+    "reconfigure-unedited-after": [
+      {
+        "pattern": "\\[[0-9]+,[0-9]+ [0-9]+x[0-9]+\\] [0-9]{8}T[0-9]{6}",
+        "replace": "[RECT] <TS>"
+      }
+    ]
+  }
+}

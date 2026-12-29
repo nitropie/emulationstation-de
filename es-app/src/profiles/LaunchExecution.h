@@ -34,6 +34,16 @@ namespace LaunchPresets
         std::string optionSetJson;
     };
 
+    struct EditorLaunchMode {
+        bool adHoc {false};
+        bool editedAdHoc {false};
+    };
+
+    // Maps an option-editor launch to its ad-hoc flags: editing always creates an ad-hoc
+    // configuration; an unedited ad-hoc editor keeps its ad-hoc configuration without marking
+    // it edited; an unedited regular editor launches its source preset.
+    EditorLaunchMode editorLaunchMode(bool adHocSource, bool editedFromOpened);
+
     struct IntegratedLaunchPlan {
         PerLaunchOptionSetFile optionSetFile;
         std::string system;

@@ -117,6 +117,8 @@ namespace LaunchPresets
         mLauncherLabel = launcherLabel;
         mSourceOptionSetJson = sourcePresetJson;
         mPreset = std::move(parsed);
+        mInitialTemplateId = mPreset.templateId;
+        mInitialSelection = mPreset.selection;
         return copyRows(options);
     }
 
@@ -291,6 +293,11 @@ namespace LaunchPresets
     std::string PresetEditor::optionSetJson() const
     {
         return Configurator::serializePreset(mPreset);
+    }
+
+    bool PresetEditor::isEditedFromOpened() const
+    {
+        return mPreset.templateId != mInitialTemplateId || mPreset.selection != mInitialSelection;
     }
 
     bool PresetEditor::saveAsPreset(ProfilePresets::Store& store,

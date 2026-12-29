@@ -1,7 +1,7 @@
-# Configuring fceumm from PRESET ACTIONS and launching from the option editor with exit status 1
-# closes the picker/actions/editor stack before the display hand-off, so the AD-HOC LAUNCH FAILED
-# Reset/Reconfigure dialog is the only GUI above the base view. Reset closes the dialog back to
-# the gamelist.
+# Configuring fceumm from PRESET ACTIONS, editing Threaded video and launching from the option
+# editor with exit status 1 closes the picker/actions/editor stack before the display hand-off,
+# so the AD-HOC LAUNCH FAILED Reset/Reconfigure dialog is the only GUI above the base view. Reset
+# closes the dialog back to the gamelist.
 wait-text "Nintendo Entertainment System" 600
 key return down
 key return up
@@ -25,9 +25,23 @@ key return up
 wait-text "LAUNCH OPTIONS" 3000
 assert-text "option-editor system=nes source=aaaaaaaa-1111-4111-8111-111111111111"
 
-# Cursor starts on Core: three rows down reaches LAUNCH.
+# Edit Threaded video true -> false to create an ad-hoc configuration.
 key down down
 key down up
+wait-frames 5
+key return down
+key return up
+wait-text "VIDEO" 300
+key return down
+key return up
+wait-text "retroarch.video_threaded[explicit=1,available=1,value=false,default=true,problems=]" 3000
+wait-text "template=nes-retroarch path=video core[" 3000
+assert-absent "UPDATING OPTIONS..."
+key backspace down
+key backspace up
+wait-text "LAUNCH OPTIONS" 300
+
+# Back to root with Video restored: down -> Cheats, down -> LAUNCH.
 key down down
 key down up
 key down down

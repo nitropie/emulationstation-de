@@ -1,0 +1,67 @@
+# Configuring fceumm, changing Threaded video and launching from the option editor creates an
+# ad-hoc configuration with the asterisk while the source preset remains unchanged.
+wait-text "Test Game" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+key return down
+key return up
+wait-frames 1
+key return down
+key return up
+wait-text "launch-presets screen=presets" 3000
+key return down
+key return up
+wait-text "PRESET ACTIONS: fceumm" 300
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "LAUNCH OPTIONS" 3000
+assert-text "option-editor system=nes source=aaaaaaaa-1111-4111-8111-111111111111"
+
+# Enter Video submenu and toggle Threaded video true -> false.
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "VIDEO" 300
+key return down
+key return up
+wait-text "retroarch.video_threaded[explicit=1,available=1,value=false,default=true,problems=]" 3000
+wait-text "template=nes-retroarch path=video core[" 3000
+assert-absent "UPDATING OPTIONS..."
+key backspace down
+key backspace up
+wait-text "LAUNCH OPTIONS" 300
+
+# Back to root with Video restored: down -> Cheats, down -> LAUNCH.
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "Test Game*" 300
+wait-view gamelist 300
+wait-frames 30
+assert-gui-stack 1
+assert-cursor "Test Game"
+assert-text "Test Game*"
+capture configure-launch-edited-gamelist
+
+# Reopen the picker from the launch splash: the edited launch is the effective ad-hoc entry.
+key return down
+key return up
+wait-frames 1
+key return down
+key return up
+wait-text "launch-presets screen=presets" 3000
+assert-text "preset[uuid=aaaaaaaa-1111-4111-8111-111111111111,name=fceumm,kind=device,classification=compatible,effective=1,source=user-game,userGameDefault=1,userSystemDefault=0,integrated=1,reason=]"
+assert-text "] fceumm*"
+capture configure-launch-edited-picker
+quit

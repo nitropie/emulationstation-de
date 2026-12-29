@@ -1,0 +1,49 @@
+# Reconfigure opened from a stored ad-hoc default and launched without edits keeps adHoc=true
+# with editedAdHoc=false: the failed launch still shows the ad-hoc dialog, and Reset discards
+# the stored ad-hoc configuration so the asterisk disappears.
+wait-text "Test Game*" 600
+key return down
+key return up
+wait-view gamelist 300
+wait-frames 30
+assert-text "Test Game*"
+assert-cursor "Test Game"
+capture reconfigure-unedited-before
+
+# A normal launch fails with exit 1; RECONFIGURE is the second dialog button.
+key return down
+key return up
+wait-text "AD-HOC LAUNCH FAILED" 300
+wait-frames 30
+key right down
+key right up
+wait-frames 5
+key return down
+key return up
+wait-text "LAUNCH OPTIONS" 3000
+assert-text "option-editor system=nes source=22222222-2222-4222-8222-222222222222"
+assert-text "retroarch.video_threaded[explicit=1,available=1,value=false,default=true,problems=]"
+capture reconfigure-unedited-editor
+
+# Launch from the reopened editor without edits: the ad-hoc launch fails again, Reset discards it.
+key down down
+key down up
+key down down
+key down up
+key down down
+key down up
+wait-frames 5
+key return down
+key return up
+wait-text "AD-HOC LAUNCH FAILED" 300
+wait-frames 30
+assert-absent "LAUNCH OPTIONS"
+key return down
+key return up
+wait-frames 30
+assert-absent "AD-HOC LAUNCH FAILED"
+assert-text "Test Game"
+assert-absent "Test Game*"
+assert-cursor "Test Game"
+capture reconfigure-unedited-after
+quit

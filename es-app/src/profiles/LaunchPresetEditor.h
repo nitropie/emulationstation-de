@@ -101,6 +101,10 @@ namespace LaunchPresets
         // Compact, deterministic nitropod.preset JSON of the edited copy.
         std::string optionSetJson() const;
 
+        // True when the current canonical template and sparse selection differ from what the
+        // editor was opened with.
+        bool isEditedFromOpened() const;
+
         // Persists a new user preset with a fresh UUIDv4. Duplicate equivalent presets are
         // allowed and keep their distinct UUIDs.
         bool saveAsPreset(ProfilePresets::Store& store,
@@ -120,6 +124,8 @@ namespace LaunchPresets
         std::string mSourcePresetName;
         std::string mLauncherLabel;
         std::string mSourceOptionSetJson;
+        std::string mInitialTemplateId;
+        std::map<std::string, std::optional<std::string>> mInitialSelection;
         Configurator::Preset mPreset;
         std::vector<EditorOption> mOptions;
         std::vector<Configurator::TemplateInfo> mTemplates;

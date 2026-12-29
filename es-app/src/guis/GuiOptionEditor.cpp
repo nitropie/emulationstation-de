@@ -18,6 +18,7 @@
 #include "guis/GuiTextEditPopup.h"
 #include "profiles/ConfiguratorClient.h"
 #include "profiles/DevicePresets.h"
+#include "profiles/LaunchExecution.h"
 #include "profiles/ProfileMode.h"
 #include "profiles/ProfilePresetStore.h"
 #include "profiles/ProfileRecordKey.h"
@@ -386,20 +387,6 @@ void GuiOptionEditor::handleOptionsResult(const Configurator::CallResult& result
             mRepairProblems.clear();
         }
         mEditor = std::move(editor);
-        if (!mOnLaunch) {
-            FileData* game {mGame};
-            const std::string sourceUuid {mEditor.sourcePresetUuid()};
-            const std::string launcherLabel {mEditor.launcherLabel()};
-            mOnLaunch = [game, sourceUuid, launcherLabel](const std::string& editedJson) {
-                FileData::LaunchSelection selection;
-                selection.adHoc = true;
-                selection.editedAdHoc = true;
-                selection.launcherLabel = launcherLabel;
-                selection.presetUuid = sourceUuid;
-                selection.optionSetJson = editedJson;
-                ViewController::getInstance()->launchGameWithSelection(game, selection);
-            };
-        }
         mLoading = false;
         mRefreshing = false;
         mTemplateSwitching = false;
@@ -703,16 +690,40 @@ void GuiOptionEditor::saveAsPreset()
 
 void GuiOptionEditor::launch()
 {
-    const std::string optionSetJson {mEditor.optionSetJson()};
+    const std::string editedJson {mEditor.optionSetJson()};
     const auto callback {mOnLaunch};
-    queueAction([this, optionSetJson, callback] {
+    if (callback) {
+        queueAction([this, editedJson, callback] {
+            Window* window {mWindow};
+            // Close the editor and any picker/actions screen below it before the launch
+            // hand-off. Nothing from this stack may be alive across the DEINIT_ON_LAUNCH
+            // window deinit/init.
+            while (window->getGuiStackSize() > 1)
+                delete window->peekGui();
+            callback(editedJson);
+        });
+        return;
+    }
+    const bool edited {mEditor.isEditedFromOpened()};
+    const LaunchPresets::EditorLaunchMode mode {
+        LaunchPresets::editorLaunchMode(mAdHocSource, edited)};
+    const std::string launchedJson {edited ? editedJson : mEditor.sourceOptionSetJson()};
+    FileData* game {mGame};
+    const std::string sourceUuid {mEditor.sourcePresetUuid()};
+    const std::string launcherLabel {mEditor.launcherLabel()};
+    queueAction([this, launchedJson, game, sourceUuid, launcherLabel, mode] {
         Window* window {mWindow};
         // Close the editor and any picker/actions screen below it before the launch hand-off.
         // Nothing from this stack may be alive across the DEINIT_ON_LAUNCH window deinit/init.
         while (window->getGuiStackSize() > 1)
             delete window->peekGui();
-        if (callback)
-            callback(optionSetJson);
+        FileData::LaunchSelection selection;
+        selection.adHoc = mode.adHoc;
+        selection.editedAdHoc = mode.editedAdHoc;
+        selection.launcherLabel = launcherLabel;
+        selection.presetUuid = sourceUuid;
+        selection.optionSetJson = launchedJson;
+        ViewController::getInstance()->launchGameWithSelection(game, selection);
     });
 }
 

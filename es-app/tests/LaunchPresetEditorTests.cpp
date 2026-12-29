@@ -11,6 +11,7 @@
 #include "TestHarness.h"
 
 #include "guis/GuiOptionEditor.h"
+#include "profiles/LaunchExecution.h"
 #include "profiles/LaunchPresetEditor.h"
 #include "profiles/ProfileDatabase.h"
 #include "profiles/ProfilePresetStore.h"
@@ -110,6 +111,96 @@ TEST_CASE(optionEditorBindsRowsAndEditsSparseSelection)
            std::string::npos);
     EXPECT(editor.optionSetJson().find("\"schema\":\"nitropod.preset\"") != std::string::npos);
     EXPECT(editor.sourceOptionSetJson() == source);
+}
+
+TEST_CASE(optionEditorComparesCanonicalSelectionWithOpenedPreset)
+{
+    Configurator::OptionsDocument options {testOptions()};
+    options.templates = {{"nes-retroarch", "RetroArch"}, {"nes-standalone", "Standalone"}};
+    std::string error;
+
+    // JSON key order does not matter: the sparse selection is compared as a canonical map.
+    LaunchPresets::PresetEditor editor;
+    const std::string reorderedSource {
+        R"({"schema":"nitropod.preset","version":1,"uuid":"source-uuid","name":"Source","origin":"device","template":"nes-retroarch","selection":{"retroarch.video_threaded":"true","core":"fceumm"}})"};
+    EXPECT(
+        editor.load(options, "nes", "source-uuid", "Source", "RetroArch", reorderedSource, error));
+    EXPECT(error.empty());
+    EXPECT(!editor.isEditedFromOpened());
+    EXPECT(editor.setChoice("core", "nestopia", error));
+    EXPECT(editor.isEditedFromOpened());
+    EXPECT(editor.setChoice("core", "fceumm", error));
+    EXPECT(!editor.isEditedFromOpened());
+
+    // Per-row reset returns to the opened selection when the source omitted the value.
+    LaunchPresets::PresetEditor resetEditor;
+    const std::string withoutCore {
+        R"({"schema":"nitropod.preset","version":1,"uuid":"source-uuid","name":"Source","origin":"device","template":"nes-retroarch","selection":{"retroarch.video_threaded":"true"}})"};
+    EXPECT(
+        resetEditor.load(options, "nes", "source-uuid", "Source", "RetroArch", withoutCore, error));
+    EXPECT(!resetEditor.isEditedFromOpened());
+    EXPECT(resetEditor.setChoice("core", "nestopia", error));
+    EXPECT(resetEditor.isEditedFromOpened());
+    EXPECT(resetEditor.resetValue("core", error));
+    EXPECT(!resetEditor.isEditedFromOpened());
+
+    // Switching template away and back is unedited only when the restored selection matches.
+    LaunchPresets::PresetEditor templateEditor;
+    const std::string emptySelection {
+        R"({"schema":"nitropod.preset","version":1,"uuid":"source-uuid","name":"Source","origin":"device","template":"nes-retroarch","selection":{}})"};
+    EXPECT(templateEditor.load(options, "nes", "source-uuid", "Source", "RetroArch", emptySelection,
+                               error));
+    EXPECT(!templateEditor.isEditedFromOpened());
+    EXPECT(templateEditor.setTemplate("nes-standalone", error));
+    EXPECT(templateEditor.isEditedFromOpened());
+    EXPECT(templateEditor.setTemplate("nes-retroarch", error));
+    EXPECT(!templateEditor.isEditedFromOpened());
+
+    // An ad-hoc editor is compared with the ad-hoc configuration it opened with.
+    LaunchPresets::PresetEditor adHocEditor;
+    const std::string adHocJson {
+        R"({"schema":"nitropod.preset","version":1,"uuid":"source-uuid","name":"Source","origin":"user","template":"nes-retroarch","selection":{"core":"nestopia","retroarch.video_threaded":"false"}})"};
+    EXPECT(
+        adHocEditor.load(options, "nes", "source-uuid", "Source", "RetroArch", adHocJson, error));
+    EXPECT(!adHocEditor.isEditedFromOpened());
+    EXPECT(adHocEditor.setSwitch("retroarch.video_threaded", true, error));
+    EXPECT(adHocEditor.isEditedFromOpened());
+    EXPECT(adHocEditor.setSwitch("retroarch.video_threaded", false, error));
+    EXPECT(!adHocEditor.isEditedFromOpened());
+
+    // A repair that changes the selection counts as edited; an unchanged repair does not.
+    LaunchPresets::PresetEditor repairEditor;
+    EXPECT(repairEditor.load(options, "nes", "source-uuid", "Source", "RetroArch", sourcePreset(),
+                             error));
+    Configurator::Preset repaired;
+    repaired.templateId = "nes-retroarch";
+    repaired.selection = {{"core", "nestopia"}, {"retroarch.video_threaded", "true"}};
+    EXPECT(repairEditor.applyRepairedPreset(repaired, error));
+    EXPECT(error.empty());
+    EXPECT(repairEditor.isEditedFromOpened());
+    repaired.selection = {{"core", "fceumm"}, {"retroarch.video_threaded", "true"}};
+    EXPECT(repairEditor.applyRepairedPreset(repaired, error));
+    EXPECT(error.empty());
+    EXPECT(!repairEditor.isEditedFromOpened());
+}
+
+TEST_CASE(optionEditorLaunchModePreservesAdHocWithoutEditedFlag)
+{
+    const LaunchPresets::EditorLaunchMode sourceUnedited {
+        LaunchPresets::editorLaunchMode(false, false)};
+    EXPECT(!sourceUnedited.adHoc);
+    EXPECT(!sourceUnedited.editedAdHoc);
+    const LaunchPresets::EditorLaunchMode sourceEdited {
+        LaunchPresets::editorLaunchMode(false, true)};
+    EXPECT(sourceEdited.adHoc);
+    EXPECT(sourceEdited.editedAdHoc);
+    const LaunchPresets::EditorLaunchMode adHocUnedited {
+        LaunchPresets::editorLaunchMode(true, false)};
+    EXPECT(adHocUnedited.adHoc);
+    EXPECT(!adHocUnedited.editedAdHoc);
+    const LaunchPresets::EditorLaunchMode adHocEdited {LaunchPresets::editorLaunchMode(true, true)};
+    EXPECT(adHocEdited.adHoc);
+    EXPECT(adHocEdited.editedAdHoc);
 }
 
 TEST_CASE(optionEditorAppliesServerRowsProblemsAndResetsValues)

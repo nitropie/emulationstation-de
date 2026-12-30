@@ -201,7 +201,9 @@ TEST_CASE(optionEditorMenuFooterModesAndFocusKeys)
     EXPECT(LaunchPresets::footerModeFor(true, true) == LaunchPresets::FooterMode::rootRepair);
     EXPECT(LaunchPresets::footerModeFor(false, false) == LaunchPresets::FooterMode::submenu);
     EXPECT(LaunchPresets::footerModeFor(true, false) == LaunchPresets::FooterMode::submenu);
-    EXPECT(LaunchPresets::submenuFocusKey("core options") == "submenu:core options");
+    EXPECT(LaunchPresets::submenuFocusKey({}, "core options") == "submenu:core options");
+    EXPECT(LaunchPresets::submenuFocusKey({"core options", "advanced"}, "timing") ==
+           "submenu:core options/advanced/timing");
     EXPECT(LaunchPresets::formatGroupPath({}).compare("root") == 0);
     EXPECT(LaunchPresets::formatGroupPath({"core options"}) == "core options");
     EXPECT(LaunchPresets::formatGroupPath({"core options", "advanced", "timing"}) ==
@@ -222,11 +224,12 @@ TEST_CASE(optionEditorMenuStacksPushPopAndReconcileEdgeCases)
     LaunchPresets::pushGroupLevel(path, focusKeys, "core options");
     LaunchPresets::pushGroupLevel(path, focusKeys, "advanced");
     EXPECT(path == (std::vector<std::string> {"core options", "advanced"}));
-    EXPECT(focusKeys == (std::vector<std::string> {"submenu:core options", "submenu:advanced"}));
+    EXPECT(focusKeys ==
+           (std::vector<std::string> {"submenu:core options", "submenu:core options/advanced"}));
 
     popped = "stale";
     EXPECT(LaunchPresets::popGroupLevel(path, focusKeys, popped));
-    EXPECT(popped == "submenu:advanced");
+    EXPECT(popped == "submenu:core options/advanced");
     EXPECT(path == (std::vector<std::string> {"core options"}));
     EXPECT(focusKeys == (std::vector<std::string> {"submenu:core options"}));
 
@@ -257,4 +260,52 @@ TEST_CASE(optionEditorMenuStacksPushPopAndReconcileEdgeCases)
     LaunchPresets::reconcileGroupPath(root, active, returns);
     EXPECT(active == (std::vector<std::string> {"core options"}));
     EXPECT(returns == (std::vector<std::string> {"submenu:core options"}));
+}
+
+TEST_CASE(optionEditorMenuDrillDownNeverPreservesASameNamedNestedSubmenuRow)
+{
+    // A nested submenu shares its canonical key with the submenu that contains it, twice over.
+    const std::vector<LaunchPresets::EditorOption> options {
+        makeOption("a", {"Video"}),
+        makeOption("b", {"Video", "Video"}),
+        makeOption("c", {"Video", "Video", "Video"}),
+    };
+    const LaunchPresets::MenuNode root {LaunchPresets::buildOptionMenuTree(options)};
+    EXPECT(root.submenus.size() == 1);
+    if (root.submenus.size() != 1)
+        return;
+    const LaunchPresets::MenuNode& level1 {root.submenus[0]};
+    EXPECT(level1.submenus.size() == 1);
+    if (level1.submenus.size() != 1)
+        return;
+    const LaunchPresets::MenuNode& level2 {level1.submenus[0]};
+    EXPECT(level1.key == level2.key);
+
+    std::vector<std::string> path;
+    std::vector<std::string> returnKeys;
+
+    // The row that opens the first level, and the cursor key the editor preserves across the
+    // rebuild that follows the drill-down.
+    const std::string rootRowKey {LaunchPresets::submenuFocusKey(path, level1.key)};
+    LaunchPresets::pushGroupLevel(path, returnKeys, level1.key);
+
+    // The preserved key must not name any row of the level that was just opened, so the cursor
+    // lands on the first row.
+    const std::string nestedRowKey {LaunchPresets::submenuFocusKey(path, level2.key)};
+    EXPECT(nestedRowKey != rootRowKey);
+
+    const std::string firstLevelPreserved {nestedRowKey};
+    LaunchPresets::pushGroupLevel(path, returnKeys, level2.key);
+    const std::string deepestRowKey {LaunchPresets::submenuFocusKey(path, level2.key)};
+    EXPECT(deepestRowKey != firstLevelPreserved);
+    EXPECT(deepestRowKey != rootRowKey);
+
+    // Stepping back restores the row that opened each level.
+    std::string focusKey;
+    EXPECT(LaunchPresets::popGroupLevel(path, returnKeys, focusKey));
+    EXPECT(focusKey == nestedRowKey);
+    EXPECT(LaunchPresets::popGroupLevel(path, returnKeys, focusKey));
+    EXPECT(focusKey == rootRowKey);
+    EXPECT(path.empty());
+    EXPECT(returnKeys.empty());
 }

@@ -436,6 +436,10 @@ of a switch request and an ordinary exit.
   are used there.
 - Views change on wall-clock animations while the driver waits in frames. `wait-view` and
   `wait-text` are used instead of fixed frame counts where the view matters.
+- Footer button labels are not emitted in the scene text, so a scenario cannot assert which footer
+  buttons a menu shows. `option-editor-submenus` verifies the footer with behavioural key probes
+  (move to the button row, press accept, assert the resulting `path=` state) and the captured
+  screenshots; `UiTestDriver` is deliberately not widened to emit button labels.
 - Textlist entries, including game names in a textlist theme, are drawn by the list component and
   are not children of the GUI tree. Scenario assertions use the metadata panel, the theme's game
   and favourite counters, and the persisted gamelist instead.

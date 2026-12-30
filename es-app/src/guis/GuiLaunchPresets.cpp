@@ -40,8 +40,6 @@
 
 namespace
 {
-    constexpr float sMarkerGap {8.0f};
-
     struct PolicyGlyph {
         const std::string* glyph;
         const std::string* badge;
@@ -472,7 +470,7 @@ void GuiLaunchPresets::rebuildRows(const std::string& focusKey)
             ComponentListRow row;
             const auto addMarkerGap = [&row] {
                 auto gap {std::make_shared<GuiComponent>()};
-                gap->setSize(sMarkerGap, 0.0f);
+                gap->setSize(LaunchMenuLayout::sMarkerGap, 0.0f);
                 row.addElement(gap, false, false);
             };
             if (const std::string* source {sourceGlyph(preset)}) {

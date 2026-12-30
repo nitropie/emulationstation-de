@@ -45,7 +45,11 @@ namespace LaunchPresets
 
     FooterMode footerModeFor(bool repairMode, bool atRoot);
 
-    std::string submenuFocusKey(const std::string& submenuKey);
+    // The row key of a submenu row. It is qualified by the path of the level that shows the row,
+    // so a nested submenu that shares its canonical key with an ancestor never matches the row
+    // that opened it, and drilling down starts on the first row.
+    std::string submenuFocusKey(const std::vector<std::string>& parentPath,
+                                const std::string& submenuKey);
 
     void pushGroupLevel(std::vector<std::string>& activePath,
                         std::vector<std::string>& returnFocusKeys,

@@ -21,8 +21,6 @@
 
 namespace
 {
-    constexpr float sMarkerGap {8.0f};
-
     std::string optionValueText(const std::optional<std::string>& value)
     {
         return value.has_value() ? *value : "null";
@@ -256,7 +254,7 @@ void GuiOptionEditor::addSubmenuRow(const LaunchPresets::MenuNode& submenu)
         badge->setSelectable(false);
         row.addElement(badge, false, false);
         auto gap {std::make_shared<GuiComponent>()};
-        gap->setSize(sMarkerGap, 0.0f);
+        gap->setSize(LaunchMenuLayout::sMarkerGap, 0.0f);
         row.addElement(gap, false, false);
     }
     row.addElement(mMenu.makeArrow(), false);
@@ -271,7 +269,7 @@ void GuiOptionEditor::addSubmenuRow(const LaunchPresets::MenuNode& submenu)
             rebuildRows("");
         });
     });
-    mRows.addRow(row, LaunchPresets::submenuFocusKey(submenu.key));
+    mRows.addRow(row, LaunchPresets::submenuFocusKey(mActiveGroupPath, submenu.key));
 }
 
 void GuiOptionEditor::addUnmatchedProblemRows()

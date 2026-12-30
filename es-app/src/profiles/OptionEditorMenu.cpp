@@ -112,14 +112,21 @@ namespace LaunchPresets
         return repairMode ? FooterMode::rootRepair : FooterMode::rootNormal;
     }
 
-    std::string submenuFocusKey(const std::string& submenuKey) { return "submenu:" + submenuKey; }
+    std::string submenuFocusKey(const std::vector<std::string>& parentPath,
+                                const std::string& submenuKey)
+    {
+        std::string key {"submenu:"};
+        for (const std::string& segment : parentPath)
+            key += segment + "/";
+        return key + submenuKey;
+    }
 
     void pushGroupLevel(std::vector<std::string>& activePath,
                         std::vector<std::string>& returnFocusKeys,
                         const std::string& submenuKey)
     {
+        returnFocusKeys.push_back(submenuFocusKey(activePath, submenuKey));
         activePath.push_back(submenuKey);
-        returnFocusKeys.push_back(submenuFocusKey(submenuKey));
     }
 
     bool popGroupLevel(std::vector<std::string>& activePath,

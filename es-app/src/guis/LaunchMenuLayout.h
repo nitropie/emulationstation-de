@@ -19,6 +19,9 @@ class MenuComponent;
 
 namespace LaunchMenuLayout
 {
+    // The gap between a row's problem marker and the element that follows it.
+    inline constexpr float sMarkerGap {8.0f};
+
     // Positions a modal menu centered on the screen, reserving enough width for option reasons.
     void applyLayout(GuiComponent& owner, MenuComponent& menu);
 

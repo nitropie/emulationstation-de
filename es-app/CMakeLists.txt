@@ -71,6 +71,8 @@ set(ES_HEADERS
     # GUIs
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiAlternativeEmulators.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiBluetoothSettings.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiDisplayConfirmation.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiGraphicsSettings.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiWifiSettings.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiApplicationUpdater.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiCollectionSystemsOptions.h
@@ -133,6 +135,7 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DaemonRpcClient.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DevicePresets.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DeviceSettingsStore.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DisplaySettingsModel.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/GuestExit.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/IntegratedLaunch.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/KioskExit.h
@@ -201,6 +204,8 @@ set(ES_SOURCES
     # GUIs
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiAlternativeEmulators.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiBluetoothSettings.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiDisplayConfirmation.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiGraphicsSettings.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiWifiSettings.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiApplicationUpdater.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiCollectionSystemsOptions.cpp
@@ -293,6 +298,7 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/GuestExit.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DaemonRpcClient.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DeviceSettingsStore.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DisplaySettingsModel.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/KioskExit.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSwitch.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/ProfileSwitchUi.cpp
@@ -729,6 +735,7 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/GuestExitTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/KioskExitTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/DeviceSettingsStoreTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/DisplaySettingsModelTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/DaemonRpcClientTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileRbacTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ProfileSwitchUiTests.cpp

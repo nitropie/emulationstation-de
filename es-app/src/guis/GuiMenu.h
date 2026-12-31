@@ -41,6 +41,7 @@ private:
     void openScreensaverOptions();
     void openScreenLaunchOptions();
     void openSoundOptions();
+    void openGraphicsSettings();
     void openInputDeviceOptions();
     void openBluetoothSettings();
     void openWifiSettings();

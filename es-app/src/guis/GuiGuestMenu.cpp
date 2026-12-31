@@ -13,6 +13,8 @@
 #include "Window.h"
 #include "components/SliderComponent.h"
 #include "components/TextComponent.h"
+#include "display/DisplayManager.h"
+#include "guis/GuiGraphicsSettings.h"
 #include "guis/GuiMsgBox.h"
 #include "guis/GuiPasscodePrompt.h"
 #include "guis/MainMenuFooter.h"
@@ -46,10 +48,20 @@ GuiGuestMenu::GuiGuestMenu()
     });
 #endif
 
+    if (DisplayManager::hasBackend()) {
+        ComponentListRow graphicsRow;
+        graphicsRow.makeAcceptInputHandler([this] { mWindow->pushGui(new GuiGraphicsSettings()); });
+        auto graphicsText = std::make_shared<TextComponent>(
+            _("GRAPHICS SETTINGS"), Font::get(FONT_SIZE_MEDIUM), mMenuColorPrimary);
+        graphicsText->setSelectable(true);
+        graphicsRow.addElement(graphicsText, true);
+        addRow(graphicsRow);
+    }
+
     ComponentListRow row;
     row.makeAcceptInputHandler([this] { requestLogout(); });
-    auto logoutText = std::make_shared<TextComponent>(
-        _("LOGOUT"), Font::get(FONT_SIZE_MEDIUM), mMenuColorPrimary);
+    auto logoutText = std::make_shared<TextComponent>(_("LOGOUT"), Font::get(FONT_SIZE_MEDIUM),
+                                                      mMenuColorPrimary);
     logoutText->setSelectable(true);
     row.addElement(logoutText, true);
     addRow(row);
@@ -90,8 +102,8 @@ void GuiGuestMenu::requestLogout()
     }
 
     mWindow->pushGui(new GuiPasscodePrompt(
-        GuestExit::hash(),
-        [this](const std::string& digits) { warnAndSubmit(digits); }, [] {}, true));
+        GuestExit::hash(), [this](const std::string& digits) { warnAndSubmit(digits); }, [] {},
+        true));
 }
 
 void GuiGuestMenu::warnAndSubmit(const std::string& passcode)

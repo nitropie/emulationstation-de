@@ -23,6 +23,8 @@ public:
         std::string ssid;
         std::string passphrase;
         std::string devicePath;
+        std::string output;
+        std::string mode;
         bool powered {false};
         bool hasPowered {false};
         bool enabled {false};

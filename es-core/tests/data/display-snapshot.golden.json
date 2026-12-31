@@ -1,0 +1,107 @@
+{
+  "outputs": [
+    {
+      "name": "HDMI-A-1",
+      "card": "/dev/dri/card1",
+      "connected": true,
+      "index": 0,
+      "preferred": {
+        "id": "1920x1080@60",
+        "width": 1920,
+        "height": 1080,
+        "refreshHz": 60,
+        "refreshMilliHz": 60000,
+        "interlaced": false
+      },
+      "modes": [
+        {
+          "id": "1920x1080@60",
+          "width": 1920,
+          "height": 1080,
+          "refreshHz": 60,
+          "refreshMilliHz": 60000,
+          "interlaced": false
+        },
+        {
+          "id": "1280x720@60",
+          "width": 1280,
+          "height": 720,
+          "refreshHz": 60,
+          "refreshMilliHz": 60000,
+          "interlaced": false
+        },
+        {
+          "id": "1280x720@50",
+          "width": 1280,
+          "height": 720,
+          "refreshHz": 50,
+          "refreshMilliHz": 50000,
+          "interlaced": false
+        }
+      ]
+    },
+    {
+      "name": "HDMI-A-2",
+      "card": "/dev/dri/card1",
+      "connected": false,
+      "index": null,
+      "preferred": null,
+      "modes": []
+    }
+  ],
+  "cap": {
+    "width": 1920,
+    "height": 1080
+  },
+  "capIgnored": false,
+  "defaultMode": "1920x1080@60",
+  "stored": {
+    "output": "HDMI-A-1",
+    "mode": "1920x1080@60",
+    "updatedBy": "profile-admin",
+    "updatedAt": "2026-12-31T18:00:00Z"
+  },
+  "pending": null,
+  "device": {
+    "output": {
+      "name": "HDMI-A-1",
+      "card": "/dev/dri/card1",
+      "index": 0
+    },
+    "mode": {
+      "id": "1920x1080@60",
+      "width": 1920,
+      "height": 1080,
+      "refreshHz": 60,
+      "refreshMilliHz": 60000,
+      "interlaced": false
+    },
+    "validModes": [
+      {
+        "id": "1920x1080@60",
+        "width": 1920,
+        "height": 1080,
+        "refreshHz": 60,
+        "refreshMilliHz": 60000,
+        "interlaced": false
+      },
+      {
+        "id": "1280x720@60",
+        "width": 1280,
+        "height": 720,
+        "refreshHz": 60,
+        "refreshMilliHz": 60000,
+        "interlaced": false
+      },
+      {
+        "id": "1280x720@50",
+        "width": 1280,
+        "height": 720,
+        "refreshHz": 50,
+        "refreshMilliHz": 50000,
+        "interlaced": false
+      }
+    ]
+  },
+  "problem": null
+}

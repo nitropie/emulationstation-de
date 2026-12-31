@@ -292,6 +292,12 @@ void NitropiedMockServer::handleConnection(const int fd)
         const auto device {payload->value.FindMember("devicePath")};
         if (device != payload->value.MemberEnd() && device->value.IsString())
             request.devicePath = device->value.GetString();
+        const auto output {payload->value.FindMember("output")};
+        if (output != payload->value.MemberEnd() && output->value.IsString())
+            request.output = output->value.GetString();
+        const auto mode {payload->value.FindMember("mode")};
+        if (mode != payload->value.MemberEnd() && mode->value.IsString())
+            request.mode = mode->value.GetString();
         const auto powered {payload->value.FindMember("powered")};
         if (powered != payload->value.MemberEnd() && powered->value.IsBool()) {
             request.hasPowered = true;

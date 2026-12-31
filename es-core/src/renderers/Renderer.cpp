@@ -11,6 +11,8 @@
 #include "ImageIO.h"
 #include "Log.h"
 #include "Settings.h"
+#include "display/DisplayManager.h"
+#include "display/DisplayMode.h"
 #include "renderers/RendererOpenGL.h"
 #include "renderers/ShaderOpenGL.h"
 #include "resources/ResourceManager.h"
@@ -69,32 +71,69 @@ bool Renderer::createWindow()
 
     mInitialCursorState = (SDL_ShowCursor(0) != 0);
 
+    const std::optional<DisplayModeRequest> startupDisplayMode {DisplayStartup::resolveStartup()};
+    SDL_DisplayMode startupMode {};
+
 #if defined(__ANDROID__) || defined(__IOS__)
     int displayIndex {0};
 #else
-    int displayIndex {Settings::getInstance()->getInt("DisplayIndex")};
-    // Check that an invalid value has not been manually entered in the es_settings.xml file.
-    if (displayIndex != 1 && displayIndex != 2 && displayIndex != 3 && displayIndex != 4) {
-        Settings::getInstance()->setInt("DisplayIndex", 1);
-        displayIndex = 0;
+    int displayIndex {0};
+    if (startupDisplayMode.has_value()) {
+        const int availableDisplays {SDL_GetNumVideoDisplays()};
+        const DisplayIndexResolution resolution {
+            DisplayStartup::resolveIndex(startupDisplayMode->displayIndex, availableDisplays)};
+        displayIndex = resolution.index;
+        if (resolution.fallback) {
+            LOG(LogWarning) << "Requested display index "
+                            << std::to_string(startupDisplayMode->displayIndex)
+                            << " does not exist, changing to display 0";
+        }
+        else {
+            LOG(LogInfo) << "Using display: " << std::to_string(displayIndex + 1);
+        }
     }
     else {
-        --displayIndex;
-    }
+        displayIndex = Settings::getInstance()->getInt("DisplayIndex");
+        // Check that an invalid value has not been manually entered in the es_settings.xml file.
+        if (displayIndex != 1 && displayIndex != 2 && displayIndex != 3 && displayIndex != 4) {
+            Settings::getInstance()->setInt("DisplayIndex", 1);
+            displayIndex = 0;
+        }
+        else {
+            --displayIndex;
+        }
 
-    int availableDisplays = SDL_GetNumVideoDisplays();
-    if (displayIndex > availableDisplays - 1) {
-        LOG(LogWarning) << "Requested display " << std::to_string(displayIndex + 1)
-                        << " does not exist, changing to display 1";
-        displayIndex = 0;
-    }
-    else {
-        LOG(LogInfo) << "Using display: " << std::to_string(displayIndex + 1);
+        int availableDisplays = SDL_GetNumVideoDisplays();
+        if (displayIndex > availableDisplays - 1) {
+            LOG(LogWarning) << "Requested display " << std::to_string(displayIndex + 1)
+                            << " does not exist, changing to display 1";
+            displayIndex = 0;
+        }
+        else {
+            LOG(LogInfo) << "Using display: " << std::to_string(displayIndex + 1);
+        }
     }
 #endif
 
-    SDL_DisplayMode displayMode;
-    SDL_GetDesktopDisplayMode(displayIndex, &displayMode);
+    SDL_DisplayMode displayMode {};
+    if (startupDisplayMode.has_value()) {
+        SDL_DisplayMode wanted {};
+        wanted.w = startupDisplayMode->width;
+        wanted.h = startupDisplayMode->height;
+        wanted.refresh_rate = startupDisplayMode->refreshHz;
+        if (SDL_GetClosestDisplayMode(displayIndex, &wanted, &startupMode) == nullptr) {
+            LOG(LogWarning) << "Display: no mode close to " << startupDisplayMode->width << "x"
+                            << startupDisplayMode->height << "@" << startupDisplayMode->refreshHz
+                            << ", using the requested mode";
+            startupMode.w = wanted.w;
+            startupMode.h = wanted.h;
+            startupMode.refresh_rate = wanted.refresh_rate;
+        }
+        displayMode = startupMode;
+    }
+    else {
+        SDL_GetDesktopDisplayMode(displayIndex, &displayMode);
+    }
 
 #if defined(_WIN64)
     // Tell Windows that we're DPI aware so that we can set a physical resolution and
@@ -121,12 +160,18 @@ bool Renderer::createWindow()
         sScreenHeight = displayMode.h;
     }
 #else
-    sScreenWidth = Settings::getInstance()->getInt("ScreenWidth") ?
-                       Settings::getInstance()->getInt("ScreenWidth") :
-                       displayMode.w;
-    sScreenHeight = Settings::getInstance()->getInt("ScreenHeight") ?
-                        Settings::getInstance()->getInt("ScreenHeight") :
-                        displayMode.h;
+    if (startupDisplayMode.has_value()) {
+        sScreenWidth = startupDisplayMode->width;
+        sScreenHeight = startupDisplayMode->height;
+    }
+    else {
+        sScreenWidth = Settings::getInstance()->getInt("ScreenWidth") ?
+                           Settings::getInstance()->getInt("ScreenWidth") :
+                           displayMode.w;
+        sScreenHeight = Settings::getInstance()->getInt("ScreenHeight") ?
+                            Settings::getInstance()->getInt("ScreenHeight") :
+                            displayMode.h;
+    }
 #endif
 
     mScreenOffsetX = glm::clamp((Settings::getInstance()->getInt("ScreenOffsetX") ?
@@ -239,7 +284,9 @@ bool Renderer::createWindow()
     else
         windowFlags = SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_OPENGL;
 #else
-    if (!userResolution)
+    if (startupDisplayMode.has_value())
+        windowFlags = SDL_WINDOW_OPENGL;
+    else if (!userResolution)
         windowFlags = SDL_WINDOW_FULLSCREEN_DESKTOP | SDL_WINDOW_OPENGL;
     else
         windowFlags = SDL_WINDOW_OPENGL;
@@ -253,6 +300,31 @@ bool Renderer::createWindow()
     }
 
     mDisplayIndex = displayIndex;
+
+    if (startupDisplayMode.has_value()) {
+        if (SDL_SetWindowDisplayMode(mSDLWindow, &startupMode) != 0) {
+            LOG(LogWarning) << "Display: could not set the start-up mode: " << SDL_GetError();
+        }
+        else if (SDL_SetWindowFullscreen(mSDLWindow, SDL_WINDOW_FULLSCREEN) != 0) {
+            LOG(LogWarning) << "Display: could not enter fullscreen in the start-up mode: "
+                            << SDL_GetError();
+        }
+    }
+
+    DisplayModeRequest currentMode;
+    currentMode.displayIndex = displayIndex;
+    currentMode.width = startupDisplayMode.has_value() ? startupDisplayMode->width : displayMode.w;
+    currentMode.height =
+        startupDisplayMode.has_value() ? startupDisplayMode->height : displayMode.h;
+    currentMode.refreshHz =
+        startupDisplayMode.has_value() ? startupDisplayMode->refreshHz : displayMode.refresh_rate;
+    if (currentMode.width > 0 && currentMode.height > 0 && currentMode.refreshHz > 0)
+        mDisplayModeTracker.reset(currentMode);
+
+    if (DisplayManager::hasBackend()) {
+        DisplayManager::getInstance().setChangeCallback(
+            [this] { mDisplayChangePending.store(true); });
+    }
 
 #if defined(__APPLE__)
     // The code below is required as the high DPI scaling on macOS and iOS is measured in "points"
@@ -300,14 +372,7 @@ bool Renderer::createWindow()
                  << std::to_string(sScreenHeight);
 #endif
 
-    sScreenHeightModifier = static_cast<float>(sScreenHeight) / 1080.0f;
-    sScreenWidthModifier = static_cast<float>(sScreenWidth) / 1920.0f;
-    sScreenAspectRatio = static_cast<float>(sScreenWidth) / static_cast<float>(sScreenHeight);
-
-    if (sIsVerticalOrientation)
-        sScreenResolutionModifier = sScreenWidth / 1080.0f;
-    else
-        sScreenResolutionModifier = sScreenHeight / 1080.0f;
+    updateScreenMetrics();
 
     if (Settings::getInstance()->getBool("FullscreenPadding")) {
         if (!fullscreenPadding) {
@@ -362,6 +427,18 @@ bool Renderer::init()
     if (!createWindow())
         return false;
 
+    updateProjection();
+
+    // This is required to avoid a brief white screen flash during startup on some systems.
+    drawRect(0.0f, 0.0f, static_cast<float>(getScreenWidth()),
+             static_cast<float>(getScreenHeight()), 0x000000FF, 0x000000FF);
+    swapBuffers();
+
+    return true;
+}
+
+void Renderer::updateProjection()
+{
     glm::mat4 projection {getIdentity()};
 
     if (mScreenRotation == 0) {
@@ -407,13 +484,89 @@ bool Renderer::init()
     mProjectionMatrixNormal = glm::ortho(0.0f, static_cast<float>(sScreenWidth),
                                          static_cast<float>(sScreenHeight), 0.0f, -1.0f, 1.0f);
     setViewport(mViewport);
+}
 
-    // This is required to avoid a brief white screen flash during startup on some systems.
-    drawRect(0.0f, 0.0f, static_cast<float>(getScreenWidth()),
-             static_cast<float>(getScreenHeight()), 0x000000FF, 0x000000FF);
-    swapBuffers();
+void Renderer::updateScreenMetrics()
+{
+    sScreenHeightModifier = static_cast<float>(sScreenHeight) / 1080.0f;
+    sScreenWidthModifier = static_cast<float>(sScreenWidth) / 1920.0f;
+    sScreenAspectRatio = static_cast<float>(sScreenWidth) / static_cast<float>(sScreenHeight);
 
+    if (sIsVerticalOrientation)
+        sScreenResolutionModifier = sScreenWidth / 1080.0f;
+    else
+        sScreenResolutionModifier = sScreenHeight / 1080.0f;
+}
+
+bool Renderer::switchDisplayMode(const DisplayModeRequest& mode)
+{
+    if (mSDLWindow == nullptr) {
+        LOG(LogError) << "Display: cannot switch the mode without a window";
+        return false;
+    }
+    const int availableDisplays {SDL_GetNumVideoDisplays()};
+    const DisplayIndexResolution resolution {
+        DisplayStartup::resolveIndex(mode.displayIndex, availableDisplays)};
+    if (resolution.fallback) {
+        LOG(LogWarning) << "Requested display index " << std::to_string(mode.displayIndex)
+                        << " does not exist, changing to display 0";
+    }
+
+    SDL_DisplayMode wanted {};
+    wanted.w = mode.width;
+    wanted.h = mode.height;
+    wanted.refresh_rate = mode.refreshHz;
+    SDL_DisplayMode closest {};
+    if (SDL_GetClosestDisplayMode(resolution.index, &wanted, &closest) == nullptr) {
+        LOG(LogError) << "Display: no mode close to " << mode.width << "x" << mode.height << "@"
+                      << mode.refreshHz << ": " << SDL_GetError();
+        return false;
+    }
+    if (SDL_SetWindowFullscreen(mSDLWindow, 0) != 0) {
+        LOG(LogError) << "Display: could not leave fullscreen for a mode switch: "
+                      << SDL_GetError();
+        return false;
+    }
+    if (SDL_SetWindowDisplayMode(mSDLWindow, &closest) != 0) {
+        LOG(LogError) << "Display: could not set the display mode: " << SDL_GetError();
+        SDL_SetWindowFullscreen(mSDLWindow, SDL_WINDOW_FULLSCREEN);
+        return false;
+    }
+    if (SDL_SetWindowFullscreen(mSDLWindow, SDL_WINDOW_FULLSCREEN) != 0) {
+        LOG(LogError) << "Display: could not enter fullscreen after a mode switch: "
+                      << SDL_GetError();
+        return false;
+    }
+
+    mDisplayIndex = resolution.index;
+    const int width {closest.w > 0 ? closest.w : mode.width};
+    const int height {closest.h > 0 ? closest.h : mode.height};
+    mWindowWidth = width;
+    mWindowHeight = height;
+    sScreenWidth = width;
+    sScreenHeight = height;
+    sIsVerticalOrientation = sScreenHeight >= sScreenWidth;
+    updateScreenMetrics();
+    updateProjection();
+    LOG(LogInfo) << "Display: switched to " << width << "x" << height << "@" << closest.refresh_rate
+                 << " Hz on display " << (resolution.index + 1);
     return true;
+}
+
+bool Renderer::processDisplayChanges()
+{
+    if (!mDisplayChangePending.exchange(false))
+        return false;
+    if (!DisplayManager::hasBackend())
+        return false;
+    const std::shared_ptr<const DisplaySnapshot> snapshot {
+        DisplayManager::getInstance().getSnapshot()};
+    if (snapshot == nullptr)
+        return false;
+    const std::optional<DisplayModeRequest> target {DisplayStartup::snapshotRequest(*snapshot)};
+    if (!mDisplayModeTracker.update(target))
+        return false;
+    return switchDisplayMode(*target);
 }
 
 void Renderer::deinit()

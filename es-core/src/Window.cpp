@@ -439,6 +439,11 @@ void Window::logInput(InputConfig* config, Input input)
 
 void Window::update(int deltaTime)
 {
+    if (mRenderer->processDisplayChanges()) {
+        Font::updateFontSizes();
+        invalidateCachedBackground();
+    }
+
     if (!mDeferred.empty()) {
         std::vector<std::function<void()>> deferred;
         deferred.swap(mDeferred);

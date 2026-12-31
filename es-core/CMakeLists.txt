@@ -37,8 +37,15 @@ set(CORE_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/bluetooth/BluetoothManager.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/bluetooth/BluetoothManagerNitropied.h
 
-    # Daemon session credentials, shared by the request writer and the Bluetooth thin client
+    # Daemon session credentials and shared RPC wire helpers
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DaemonRpcSession.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DaemonRpcWire.h
+
+    # Display
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/display/DisplayManager.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/display/DisplayManagerNitropied.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/display/DisplayMode.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/display/DisplaySnapshotParser.h
 
     # Wi-Fi
     ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiManager.h
@@ -199,8 +206,14 @@ set(CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/resources/TextureData.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/resources/TextureDataManager.cpp
 
-    # Daemon session credentials
+    # Daemon session credentials and shared RPC wire helpers
     ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DaemonRpcSession.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/DaemonRpcWire.cpp
+
+    # Display
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/display/DisplayManager.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/display/DisplayMode.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/display/DisplaySnapshotParser.cpp
 
     # Utils
     ${CMAKE_CURRENT_SOURCE_DIR}/src/utils/CImgUtil.cpp
@@ -247,6 +260,11 @@ if(WIFI_MANAGER)
                      ${CMAKE_CURRENT_SOURCE_DIR}/src/wifi/WifiSecretBuffer.cpp)
 endif()
 
+if(DISPLAY_MANAGER_NITROPIED)
+    set(CORE_SOURCES ${CORE_SOURCES}
+                     ${CMAKE_CURRENT_SOURCE_DIR}/src/display/DisplayManagerNitropied.cpp)
+endif()
+
 #---------------------------------------------------------------------------------------------------
 # Audio output device management.
 #
@@ -287,6 +305,8 @@ if(BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/AudioRecoveryTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/AudioSinkListTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/BluetoothManagerTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/DisplayModeTests.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/DisplayManagerNitropiedTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/NitropiedMockServer.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/FileSystemUtilTests.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/HttpReqTests.cpp

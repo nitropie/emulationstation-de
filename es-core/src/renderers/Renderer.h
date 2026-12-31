@@ -10,8 +10,10 @@
 #define ES_CORE_RENDERER_RENDERER_H
 
 #include "Log.h"
+#include "display/DisplayMode.h"
 #include "utils/MathUtil.h"
 
+#include <atomic>
 #include <stack>
 #include <string>
 #include <vector>
@@ -161,6 +163,8 @@ public:
     void destroyWindow();
     bool init();
     void deinit();
+    bool switchDisplayMode(const DisplayModeRequest& mode);
+    bool processDisplayChanges();
 
     virtual bool loadShaders() = 0;
 
@@ -243,10 +247,15 @@ protected:
     int mScreenOffsetY {0};
 
 private:
+    void updateProjection();
+    void updateScreenMetrics();
+
     std::stack<Rect> mClipStack;
     SDL_Window* mSDLWindow {nullptr};
     glm::mat4 mProjectionMatrix {};
     glm::mat4 mProjectionMatrixNormal {};
+    DisplayModeTracker mDisplayModeTracker;
+    std::atomic<bool> mDisplayChangePending {false};
 
     static inline int sScreenWidth {0};
     static inline int sScreenHeight {0};

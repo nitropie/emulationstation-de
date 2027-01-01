@@ -1,5 +1,6 @@
-# The Guest Start menu is the dedicated Guest menu: audio volume and LOGOUT
-# only, with no settings, network, kiosk, profile or power surface.
+# The Guest Start menu is the dedicated Guest menu: audio volume, read-only
+# graphics settings and LOGOUT, with no general settings, network, kiosk,
+# profile or power surface.
 wait-text "Super Nintendo Entertainment System" 600
 key return down
 key return up
@@ -8,6 +9,7 @@ wait-frames 60
 key escape down
 key escape up
 wait-text "SYSTEM VOLUME" 200
+assert-text "GRAPHICS SETTINGS"
 assert-text "LOGOUT"
 assert-absent "SOUND SETTINGS"
 assert-absent "PROFILE"

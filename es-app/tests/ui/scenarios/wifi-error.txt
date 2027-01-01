@@ -5,7 +5,9 @@ wait-text "MAIN MENU" 200
 assert-text "WI-FI"
 capture wifi-menu
 
-# SCRAPER, UI SETTINGS, SOUND SETTINGS, INPUT DEVICE SETTINGS, BLUETOOTH, WI-FI.
+# SCRAPER, UI SETTINGS, SOUND SETTINGS, GRAPHICS SETTINGS, INPUT DEVICE SETTINGS, BLUETOOTH, WI-FI.
+controller down down
+controller down up
 controller down down
 controller down up
 controller down down

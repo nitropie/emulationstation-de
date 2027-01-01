@@ -4,6 +4,8 @@ key escape up
 wait-text "SYSTEM VOLUME" 200
 key down down
 key down up
+key down down
+key down up
 key return down
 key return up
 wait-text "ENTER PASSCODE" 200

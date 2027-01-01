@@ -13,6 +13,8 @@ controller down down
 controller down up
 controller down down
 controller down up
+controller down down
+controller down up
 controller a down
 controller a up
 

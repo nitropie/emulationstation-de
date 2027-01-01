@@ -69,7 +69,7 @@ private:
     bool readFrame(const int fd, std::string& body);
     void handleConnection(const int fd);
     bool writeFrame(const int fd, const std::string& body);
-    std::string subscribeReply(const std::string& requestId) const;
+    std::string subscribeReply(const std::string& requestId, const Request& request) const;
     std::string commandReply(const std::string& requestId, const std::string& action) const;
     void acceptLoop();
 

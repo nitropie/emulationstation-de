@@ -2150,14 +2150,56 @@ def check_request(run_dir, fixture_root, request, nonce):
     return {"expect": "bytes", "bytes": normalized}
 
 
+def display_snapshot():
+    mode = {
+        "id": "1920x1080@60",
+        "width": 1920,
+        "height": 1080,
+        "refreshHz": 60,
+        "refreshMilliHz": 60000,
+        "interlaced": False,
+    }
+    smaller = {
+        "id": "1280x720@60",
+        "width": 1280,
+        "height": 720,
+        "refreshHz": 60,
+        "refreshMilliHz": 60000,
+        "interlaced": False,
+    }
+    output_ref = {"name": "HDMI-A-1", "card": "/dev/dri/card1", "index": 0}
+    return {
+        "outputs": [{
+            "name": "HDMI-A-1",
+            "card": "/dev/dri/card1",
+            "connected": True,
+            "index": 0,
+            "preferred": dict(mode),
+            "modes": [dict(mode), dict(smaller)],
+        }],
+        "cap": {"width": 1920, "height": 1080},
+        "capIgnored": False,
+        "defaultMode": "1920x1080@60",
+        "stored": None,
+        "pending": None,
+        "device": {
+            "output": dict(output_ref),
+            "mode": dict(mode),
+            "validModes": [dict(mode), dict(smaller)],
+        },
+        "problem": None,
+    }
+
+
 def start_daemon_server(path, refusal=None, defaults=None, revisions=None, head=None):
     """A nitropied stand-in for a non-supervised launch that performs a live action.
 
-    The frontend opens the persistent Bluetooth subscribe at startup, so the stand-in speaks the
-    real protocol: it answers subscribe with an unavailable canonical snapshot and keeps that
-    connection open, answers device-settings reads from the scenario fixture, then records the one
-    live-action request for the golden and returns the fixture's reply. The UI test driver never
-    talks to it; only the frontend client does.
+    The frontend opens persistent subscriptions at startup (Bluetooth, and the display status
+    stream when the build includes it), so the stand-in speaks the real protocol: it answers each
+    subscribe with the requested canonical snapshots and keeps the connection open, answers
+    device-settings and display-status reads, then records the one live-action request for the
+    golden and returns the fixture's reply. The UI test driver never talks to it; only the
+    frontend client does.
     """
     captured = {}
     ready = threading.Event()
@@ -2165,7 +2207,7 @@ def start_daemon_server(path, refusal=None, defaults=None, revisions=None, head=
     subscribers = []
     subscriber_lock = threading.Lock()
 
-    unavailable_snapshot = {
+    unavailable_bluetooth_snapshot = {
         "available": False,
         "powered": False,
         "adapterPath": "",
@@ -2196,18 +2238,44 @@ def start_daemon_server(path, refusal=None, defaults=None, revisions=None, head=
         request = json.loads(body)
         action = request.get("action")
         if action == "subscribe":
+            topics = (request.get("payload") or {}).get("topics") or ["bluetooth"]
+            subscribed = []
+            snapshots = {}
+            for topic in dict.fromkeys(topics):
+                if topic == "bluetooth":
+                    subscribed.append("bluetooth")
+                    snapshots["bluetooth"] = unavailable_bluetooth_snapshot
+                elif topic == "display":
+                    subscribed.append("display")
+                    snapshots["display"] = display_snapshot()
+            if not subscribed:
+                send_response(connection, {
+                    "schema": "nitropie.rpc-response",
+                    "version": 1,
+                    "requestId": request["requestId"],
+                    "status": "refused",
+                    "error": "the mock daemon serves the bluetooth and display topics",
+                })
+                return
             send_response(connection, {
                 "schema": "nitropie.rpc-response",
                 "version": 1,
                 "requestId": request["requestId"],
                 "status": "ok",
-                "result": {
-                    "subscribed": ["bluetooth"],
-                    "snapshots": {"bluetooth": unavailable_snapshot},
-                },
+                "result": {"subscribed": subscribed, "snapshots": snapshots},
             })
             with subscriber_lock:
                 subscribers.append(connection)
+            return
+        if action == "display-status":
+            send_response(connection, {
+                "schema": "nitropie.rpc-response",
+                "version": 1,
+                "requestId": request["requestId"],
+                "status": "ok",
+                "result": display_snapshot(),
+            })
+            connection.close()
             return
         if action is not None and action.startswith("device-settings-"):
             scope = (request.get("payload") or {}).get("scope", "defaults")
@@ -2281,7 +2349,12 @@ def start_daemon_server(path, refusal=None, defaults=None, revisions=None, head=
     thread.start()
     if not ready.wait(5):
         fail("the fake daemon did not start")
-    return {"path": path, "thread": thread, "captured": captured}
+
+    def stop():
+        finished.set()
+        thread.join(10)
+
+    return {"path": path, "thread": thread, "captured": captured, "stop": stop}
 
 
 def check_daemon_request(server, golden_path, nonce):
@@ -2321,6 +2394,7 @@ class WifiMockDaemon:
         self.config = config
         self.lock = threading.RLock()
         self.subscribers = []
+        self.passive_subscribers = []
         self.requests = []
         self.timers = []
         self.stopping = False
@@ -2386,7 +2460,8 @@ class WifiMockDaemon:
                 timer.cancel()
             self.timers = []
             subscribers, self.subscribers = self.subscribers, []
-        for connection in subscribers:
+            passive, self.passive_subscribers = self.passive_subscribers, []
+        for connection in subscribers + passive:
             try:
                 connection.close()
             except OSError:
@@ -2453,13 +2528,16 @@ class WifiMockDaemon:
                             "sequence": 0,
                             "devices": [],
                         }
+                    if "display" in topics:
+                        subscribed.append("display")
+                        snapshots["display"] = display_snapshot()
                     if not subscribed:
                         self._send(connection, {
                             "schema": "nitropie.rpc-response",
                             "version": 1,
                             "requestId": request["requestId"],
                             "status": "refused",
-                            "error": "the mock daemon serves the wifi and bluetooth topics",
+                            "error": "the mock daemon serves the wifi, bluetooth and display topics",
                         })
                         return
                     self._send(connection, {
@@ -2471,7 +2549,18 @@ class WifiMockDaemon:
                     })
                     if "wifi" in topics:
                         self.subscribers.append(connection)
+                    if "bluetooth" in topics or "display" in topics:
+                        self.passive_subscribers.append(connection)
                 keep_open = True
+                return
+            if action == "display-status":
+                self._send(connection, {
+                    "schema": "nitropie.rpc-response",
+                    "version": 1,
+                    "requestId": request["requestId"],
+                    "status": "ok",
+                    "result": display_snapshot(),
+                })
                 return
             self._record(request)
             if action == "wifi-snapshot":
@@ -5903,6 +5992,7 @@ def main():
                 manifest_before = manifest_of_paths(run_dir, manifest_relative)
 
             wifi_daemon = None
+            daemon_server = None
             if wifi_backend == "required":
                 mock_path = os.path.join(fixture_root, wifi.get("mock", "wifi-mock.json"))
                 if not os.path.isfile(mock_path):
@@ -5960,14 +6050,17 @@ def main():
                     expected_shutdown = expectations.get("shutdownCommand", "none")
                     if expected_shutdown not in ("none", "poweroff", "reboot"):
                         fail(f"{name}: shutdownCommand must be none, poweroff or reboot")
-                    daemon_server = None
                     daemon_request = expectations.get("daemonRequest")
+                    display_mock = expectations.get("displayMock", False)
+                    if not isinstance(display_mock, bool):
+                        fail(f"{name}: displayMock must be a boolean")
                     if daemon_request is not None:
                         if (not isinstance(daemon_request, dict) or "golden" not in daemon_request
                                 or set(daemon_request) -
                                 {"golden", "refusal", "defaults", "revisions", "head"}):
                             fail(f"{name}: daemonRequest needs golden and only accepts refusal, "
                                  "defaults, revisions and head")
+                    if daemon_request is not None or display_mock:
                         socket_path = os.path.join(
                             tempfile.gettempdir(),
                             f"esde-daemon-{os.getpid()}-{index}.sock")
@@ -5975,12 +6068,13 @@ def main():
                             os.unlink(socket_path)
                         except FileNotFoundError:
                             pass
+                        request = daemon_request or {}
                         daemon_server = start_daemon_server(
                             socket_path,
-                            daemon_request.get("refusal"),
-                            daemon_request.get("defaults"),
-                            daemon_request.get("revisions"),
-                            daemon_request.get("head"))
+                            request.get("refusal"),
+                            request.get("defaults"),
+                            request.get("revisions"),
+                            request.get("head"))
                         env["NITROPIE_DAEMON_SOCKET"] = socket_path
                     for launch_index, script_name in enumerate(script_names, start=1):
                         script = os.path.join(args.scenarios, script_name)
@@ -5995,7 +6089,7 @@ def main():
                                                expectations.get("sceneTextMasks", {}),
                                                name)
                         launch_captures.append(captures)
-                        if daemon_server is not None:
+                        if daemon_server is not None and daemon_request is not None:
                             check_daemon_request(
                                 daemon_server,
                                 os.path.join(fixture_root, daemon_request["golden"]), nonce)
@@ -6038,6 +6132,13 @@ def main():
             finally:
                 if wifi_daemon is not None:
                     wifi_daemon.stop()
+                if daemon_server is not None:
+                    daemon_server["stop"]()
+                    try:
+                        os.unlink(daemon_server["path"])
+                    except FileNotFoundError:
+                        pass
+                    daemon_server = None
 
             unchanged_state = {}
             if chooser is not None and manifest_before is not None:

@@ -185,7 +185,14 @@ bool NitropiedMockServer::writeFrame(const int fd, const std::string& body)
     return writeBody(fd, body);
 }
 
-std::string NitropiedMockServer::subscribeReply(const std::string& requestId) const
+static std::string unavailableDisplaySnapshot()
+{
+    return R"({"outputs":[],"cap":null,"capIgnored":false,"defaultMode":null,"stored":null,)"
+           R"("pending":null,"device":null,"problem":"no display output is connected"})";
+}
+
+std::string NitropiedMockServer::subscribeReply(const std::string& requestId,
+                                                const Request& request) const
 {
     std::string snapshot;
     std::string error;
@@ -200,9 +207,38 @@ std::string NitropiedMockServer::subscribeReply(const std::string& requestId) co
         return "{\"schema\":";
     if (!error.empty())
         return refusedEnvelope(requestId, error);
-    const std::string result {"{\"subscribed\":[\"" + mTopic + "\"],\"snapshots\":{\"" + mTopic +
-                              "\":" + snapshot + "}}"};
-    return replyEnvelope(requestId, result);
+    std::vector<std::string> topics;
+    for (const std::string& topic : request.topics) {
+        if (topic.empty() || std::find(topics.cbegin(), topics.cend(), topic) != topics.cend())
+            continue;
+        if (topic == mTopic || topic == "display")
+            topics.push_back(topic);
+    }
+    if (topics.empty())
+        topics.push_back(mTopic);
+    rapidjson::StringBuffer result;
+    rapidjson::Writer<rapidjson::StringBuffer> writer {result};
+    writer.StartObject();
+    writer.Key("subscribed");
+    writer.StartArray();
+    for (const std::string& topic : topics)
+        writer.String(topic.c_str());
+    writer.EndArray();
+    writer.Key("snapshots");
+    writer.StartObject();
+    for (const std::string& topic : topics) {
+        writer.Key(topic.c_str());
+        const std::string& value {topic == mTopic ? snapshot : unavailableDisplaySnapshot()};
+        rapidjson::Document document;
+        document.Parse(value.c_str(), value.size());
+        if (document.HasParseError())
+            writer.String(value.c_str());
+        else
+            document.Accept(writer);
+    }
+    writer.EndObject();
+    writer.EndObject();
+    return replyEnvelope(requestId, std::string {result.GetString(), result.GetSize()});
 }
 
 std::string NitropiedMockServer::commandReply(const std::string& requestId,
@@ -218,6 +254,8 @@ std::string NitropiedMockServer::commandReply(const std::string& requestId,
         const auto configured {mActionResults.find(action)};
         if (configured != mActionResults.end())
             result = configured->second;
+        else if (action == "display-status")
+            result = mTopic == "display" ? mInitialSnapshot : unavailableDisplaySnapshot();
     }
     if (malformed)
         return "{\"schema\":";
@@ -330,7 +368,7 @@ void NitropiedMockServer::handleConnection(const int fd)
         mSubscriberFd = fd;
         mSubscriberConnected = true;
         mSubscriberClosed = false;
-        if (!writeBody(fd, subscribeReply(id))) {
+        if (!writeBody(fd, subscribeReply(id, request))) {
             ::close(fd);
             mSubscriberFd = -1;
             mSubscriberConnected = false;

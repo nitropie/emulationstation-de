@@ -19,7 +19,9 @@ capture ports-before-group
 key escape down
 key escape up
 wait-text "MAIN MENU" 200
-# SCRAPER -> UI -> SOUND -> INPUT -> BLUETOOTH -> WI-FI -> GAME COLLECTION SETTINGS.
+# SCRAPER -> UI -> SOUND -> GRAPHICS -> INPUT -> BLUETOOTH -> WI-FI -> GAME COLLECTION SETTINGS.
+controller down down
+controller down up
 controller down down
 controller down up
 controller down down
